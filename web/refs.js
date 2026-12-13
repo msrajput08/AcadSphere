@@ -48,7 +48,7 @@ function draw(refs, insert) {
    style,
  )}<div id="bib"></div>
  ${refs.length ? '<div class="actions"><button class="primary" id="use">' + (insert ? "Insert bibliography" : "Add to report") + '</button><button id="bibtex">BibTeX</button><button id="ris">RIS</button>' + (user && !insert ? '<button id="store">Save collection</button>' : "") + "</div>" : ""}
- <small>Review missing fields and the order of numeric citations before submission. Entries are inserted as text.</small></section></div>`;
+ <small>Review missing fields and the order of numeric citations before submission. Entries are inserted as text.</small><small>Formatting by <a href="https://github.com/Juris-M/citeproc-js" rel="noreferrer">citeproc-js</a> © Frank Bennett, 2009–2019. <a href="https://github.com/citation-style-language/styles" rel="noreferrer">CSL styles</a> under <a href="https://creativecommons.org/licenses/by-sa/3.0/" rel="noreferrer">CC BY-SA 3.0</a>.</small></section></div>`;
   if (inside) modal("Citations", markup);
   else app.innerHTML = markup;
   function add(list) {

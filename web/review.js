@@ -97,6 +97,44 @@ function assess(body, r, explicit) {
       x.evidence += x.requirement.startsWith("Heading")
         ? " · Add a marked heading using # or the editor."
         : " · Revise the length or check counting rules.";
+  const normalize = (value) =>
+    value.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+  let sections = new Map(),
+    active = null,
+    offset = 0,
+    line = 0;
+  for (const part of text.split("\n")) {
+    line++;
+    const heading = part.match(/^#{1,6}\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      active = {
+        start: offset,
+        end: offset + part.length,
+        line,
+        filled: false,
+      };
+      const key = normalize(heading[1]);
+      if (!sections.has(key)) sections.set(key, active);
+    } else if (active && part.trim()) active.filled = true;
+    offset += part.length + 1;
+  }
+  for (const item of checks) {
+    if (!item.requirement.startsWith("Heading: ")) continue;
+    const title = item.requirement.slice(9),
+      position = sections.get(normalize(title));
+    if (!position) continue;
+    item.position = position;
+    item.evidence = "Matching heading on line " + position.line;
+    if (!position.filled) {
+      add(
+        "Section text: " + title,
+        null,
+        "No paragraph text found before the next heading",
+        "Review any figures or subsections and add an explanation if required.",
+      );
+      checks.at(-1).position = position;
+    }
+  }
   const images = [...doc.images];
   for (let [k, n] of [
     ["figures", images.length],
@@ -195,7 +233,17 @@ function result(body, r, explicit) {
           e(x.requirement) +
           "<br><small>" +
           e(x.evidence) +
-          "</small></div>",
+          "</small>" +
+          (explicit != null && x.position
+            ? '<button type="button" data-jump="' +
+              x.position.start +
+              '" data-stop="' +
+              x.position.end +
+              '">Go to line ' +
+              x.position.line +
+              "</button>"
+            : "") +
+          "</div>",
       )
       .join("")
   );
@@ -234,6 +282,17 @@ function checker() {
     ) +
     (body.back ? '<a id="back" href="#">Return to editor</a>' : "") +
     '<div aria-live="polite" id="findings"></div></div></div>';
+  on("#findings", (ev) => {
+    const button = ev.target.closest("[data-jump]");
+    if (!button) return;
+    const work = $("[name=work]");
+    work.focus();
+    work.setSelectionRange(
+      Number(button.dataset.jump),
+      Number(button.dataset.stop),
+    );
+    work.scrollIntoView({ block: "center" });
+  });
   const run = () => {
     $("#findings").innerHTML = result(
       body,

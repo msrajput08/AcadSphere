@@ -2,6 +2,7 @@
 
 from playwright.sync_api import sync_playwright
 from pathlib import Path
+from datetime import date, timedelta
 import os, re, time, json, secrets, uuid, tempfile, zipfile, email, email.policy
 
 base = "http://127.0.0.1:8000"
@@ -96,7 +97,7 @@ def flows(b):
         "[name=instructions]",
         "Compare predicted ranges. Explain why the maximum occurs near 45 degrees.",
     )
-    teacher.fill("[name=due]", "2027-04-10T12:00")
+    teacher.fill("[name=due]", f"{date.today() + timedelta(days=30)}T12:00")
     teacher.select_option("[name=simulation]", "/simulations/projectile-motion/")
     teacher.select_option("[name=rubric]", index=1)
     teacher.locator("dialog summary").click()
@@ -148,6 +149,14 @@ def flows(b):
     student.wait_for_selector("#findings h3")
     assert "0 issues" in student.inner_text("#findings")
     shot(student, "checker")
+    student.locator("[data-jump]").first.click()
+    assert "Objective" in student.locator("[name=work]").evaluate(
+        "el=>el.value.slice(el.selectionStart,el.selectionEnd)"
+    )
+    student.fill("[name=work]", "## Objective\n## Results\nMeasured a value.")
+    student.locator("#rules button").last.click()
+    assert "Section text: Objective" in student.inner_text("#findings")
+    assert "Heading: Discussion" in student.inner_text("#findings")
     print("PASS simulation to report, DOCX image and requirement checks")
     go(student, "/workspace/")
     student.locator("#items a").first.click()
@@ -194,12 +203,23 @@ def flows(b):
     teacher.check("[name=revision]")
     teacher.click("#grade button")
     teacher.wait_for_selector("text=Good model. Add an explanation of drag.")
+    go(student, "/workspace/")
+    student.locator("#items a").first.click()
+    student.wait_for_selector(".tiptap img")
+    student.locator(".tiptap h2").nth(3).locator(
+        "xpath=following-sibling::p[1]"
+    ).click()
+    student.keyboard.press("End")
+    student.keyboard.type(" Drag would reduce horizontal speed throughout flight.")
+    student.click("#save")
+    student.wait_for_selector("#saved:has-text('Saved ·')")
     go(student, "/classes/")
     student.click("[data-submit]")
     student.click("#submitForm button.primary")
     student.wait_for_selector("text=Attempt 2")
     go(teacher, "/classes/")
     teacher.locator("[data-read]").first.click()
+    assert "Drag would reduce" in teacher.inner_text("dialog article")
     teacher.fill("[name=score0]", "9")
     teacher.fill("[name=feedback]", "Accepted, with clearly labeled simulated data.")
     teacher.click("#grade button")
@@ -307,6 +327,29 @@ def flows(b):
     student.wait_for_selector("#result h2")
     assert "74." in student.inner_text("#result")
     print("PASS chemistry")
+    go(student, "/tools/citation-generator/")
+    records = "@book{newton1687, title={Principia},author={Newton, Isaac},year={1687}}"
+    for ext in ("ris", "bibtex", None):
+        student.get_by_text("Import BibTeX or RIS", exact=True).click()
+        student.fill("[name=records]", records)
+        student.click("#importRefs button")
+        student.wait_for_selector("[data-remove]")
+        assert "Newton" in student.inner_text("#bib") and "1687" in student.inner_text(
+            "#bib"
+        )
+        if ext:
+            with student.expect_download() as dl:
+                student.click("#" + ext)
+            records = dl.value.path().read_text()
+            assert "Principia" in records
+            student.click("[data-remove]")
+    student.click("#store")
+    student.wait_for_selector("#message:has-text('saved')")
+    go(student, "/workspace/")
+    student.locator("#items a").filter(has_text="Principia").first.click()
+    student.wait_for_selector("[data-remove]")
+    assert "Newton" in student.inner_text("#bib")
+    print("PASS BibTeX to RIS to BibTeX, account storage and reopen")
     assert not errors, errors
 
 

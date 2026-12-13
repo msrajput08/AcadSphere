@@ -43,6 +43,7 @@ jobs:
           python tests/browser.py
           python tests/audit.py
           python tests/catalog.py
+          python tests/sample.py
       - uses: actions/upload-artifact@v4
         with:
           name: browser-audit

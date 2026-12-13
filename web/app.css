@@ -1303,3 +1303,10 @@ progress {
 .tasks:not(:has(.analytics)) > section {
   grid-column: auto;
 }
+
+p a:not(.btn),
+small a:not(.btn),
+li a:not(.btn) {
+  text-decoration: underline;
+  text-underline-offset: 0.17em;
+}

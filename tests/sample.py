@@ -1,0 +1,76 @@
+"""Exercises local demo creation and scoped sample files against an isolated DB."""
+
+from browser import *
+from subprocess import check_output
+import sys
+
+with sync_playwright() as w:
+    b = w.chromium.launch(
+        executable_path=os.getenv("BROWSER") or None, args=["--no-sandbox"]
+    )
+    accounts = check_output(
+        [os.getenv("DJANGO_PYTHON", sys.executable), "manage.py", "sample_class"],
+        text=True,
+    ).splitlines()
+    assert len(accounts) == 3
+    for entry in accounts:
+        role, address, password = entry.split()
+        p = b.new_page(viewport={"width": 390, "height": 844})
+        setup(p)
+        go(p, "/account/")
+        p.fill("[name=email]", address)
+        p.fill("[name=password]", password)
+        p.click("#auth button")
+        p.wait_for_url("**/workspace/")
+        p.wait_for_selector("#items a")
+        assert "(sample)" in p.inner_text("main")
+        assert p.locator("#items a").count() == 1
+
+        def scan():
+            p.evaluate("document.fonts.ready")
+            assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            p.evaluate(
+                Path("node_modules/axe-core/axe.min.js").read_text() + "\n;void 0;"
+            )
+            findings = p.evaluate(
+                """async()=> (await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>[v.id,v.impact,v.nodes.slice(0,3).map(n=>n.target)])"""
+            )
+            if findings:
+                errors.append([role, p.url.split("?")[0], findings])
+
+        def check():
+            for width, height in [(390, 844), (1366, 900)]:
+                p.set_viewport_size(dict(width=width, height=height))
+                for _ in range(2):
+                    scan()
+                    p.click("#theme")
+                    p.wait_for_timeout(120)
+            p.set_viewport_size(dict(width=390, height=844))
+
+        check()
+        p.locator("#items a").first.click()
+        p.wait_for_selector(
+            {
+                "student": ".tiptap h2",
+                "teacher": "#criteria fieldset",
+                "researcher": "#bib [data-remove]",
+            }[role]
+        )
+        assert {
+            "student": "40.775",
+            "teacher": "Interpretation",
+            "researcher": "Newton",
+        }[role] in (
+            p.input_value("[name=criterion] >> nth=1")
+            if role == "teacher"
+            else p.inner_text("main")
+        )
+        check()
+        if role != "researcher":
+            go(p, "/classes/")
+            p.wait_for_selector("#groups h2")
+            assert "Test the range" in p.inner_text("#groups")
+            check()
+        p.close()
+        print("PASS signed in sample", role)
+    assert not errors, errors
