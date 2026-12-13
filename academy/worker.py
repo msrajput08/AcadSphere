@@ -69,7 +69,9 @@ def unpack(ext, data):
             for name in z.namelist():
                 if name.endswith((".xml", ".rels")):
                     fromstring(z.read(name))
-                if name.lower().endswith((".bin", ".exe")):
+                if name.lower().endswith((".bin", ".exe")) and not re.fullmatch(
+                    r"(?:ppt|word|xl)/printerSettings/printerSettings\d+\.bin", name
+                ):
                     raise ValueError
         stream.seek(0)
     if ext == "docx":
@@ -203,7 +205,11 @@ def export(d):
             section.bottom_margin
         ) = Mm(margin)
         normal = doc.styles["Normal"]
-        normal.font.name = layout.get("font", "Times New Roman")
+        normal.font.name = (
+            "Times New Roman"
+            if layout.get("font") == "Source"
+            else layout.get("font", "Times New Roman")
+        )
         normal.font.size = Pt(float(layout.get("size", 12)))
         normal.paragraph_format.line_spacing = float(layout.get("spacing", 1.5))
         section.header.paragraphs[0].text = layout.get("header", "")
@@ -222,6 +228,13 @@ def export(d):
                 for row in rows:
                     for c, v in zip(t.add_row().cells, row.find_all(["td", "th"])):
                         c.text = v.get_text(" ")
+                if t.rows:
+                    t.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+                    for cell in t.rows[0].cells:
+                        for par in cell.paragraphs:
+                            par.paragraph_format.keep_with_next = True
+                            for run in par.runs:
+                                run.bold = True
             elif x.name == "img":
                 doc.add_picture(picture(x), width=Mm(210 - margin * 2))
             elif x.name == "hr":

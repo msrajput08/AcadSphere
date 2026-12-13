@@ -57,6 +57,8 @@ def auth(r, d):
             u.set_password(pw)
         else:
             require(not u.is_active)
+            validate_password(pw, u)
+            u.set_password(pw)
             u.is_active = True
         u.save()
         return {"message": "You can now sign in."}
@@ -69,6 +71,8 @@ def auth(r, d):
                 u is not None, "Check your credentials and confirm your email first."
             )
             login(r, u)
+            if not r.session.session_key:
+                r.session.cycle_key()
             Device.objects.update_or_create(
                 user=u,
                 key=r.session.session_key,

@@ -1,0 +1,773 @@
+import {
+  $,
+  all,
+  user,
+  app,
+  page,
+  take,
+  transfer,
+  files,
+  api,
+  form,
+  field,
+  select,
+  submit,
+  modal,
+  dialog,
+  login,
+  on,
+  toast,
+  table,
+  csv,
+  e,
+  catalog,
+  query,
+  convert,
+  icon,
+  icons,
+} from "./ui.js";
+import { verifyDraft, scoreRubric } from "../public/core.mjs";
+import purify from "dompurify";
+const clean = (html) =>
+  purify.sanitize(html || "", {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ["style", "input", "button", "form"],
+    FORBID_ATTR: ["id", "style", "name"],
+  });
+const classes = (action, d) => api("classes", { action, ...d });
+const rules = (r = {}) =>
+  field(
+    "headings",
+    "Required headings, one per line",
+    r.headings || "",
+    "area",
+  ) +
+  '<div class="split">' +
+  field("min", "Minimum words", r.min ?? 0, "number", 'min="0" required') +
+  field("max", "Maximum words", r.max ?? 100000, "number", 'min="0" required') +
+  field("figures", "Minimum images", r.figures ?? 0, "number", 'min="0"') +
+  field("tables", "Minimum tables", r.tables ?? 0, "number", 'min="0"') +
+  field(
+    "questions",
+    "Questions (Q1…Qn)",
+    r.questions ?? 0,
+    "number",
+    'min="0" max="100"',
+  ) +
+  field("pages", "Maximum PDF pages", r.pages || "", "number", 'min="1"') +
+  field("margin", "Left margin (mm)", r.margin || "", "number", 'min="0"') +
+  select(
+    "format",
+    "Required file",
+    ["Any", "docx", "pdf", "md", "txt"],
+    r.format,
+  ) +
+  "</div>";
+function textOf(html) {
+  const doc = new DOMParser().parseFromString(clean(html), "text/html");
+  return [...doc.body.children]
+    .map(
+      (a) =>
+        (/^H[1-6]$/.test(a.tagName) ? "#".repeat(+a.tagName[1]) + " " : "") +
+        a.textContent,
+    )
+    .join("\n");
+}
+function assess(body, r, explicit) {
+  const doc = new DOMParser().parseFromString(clean(body.html), "text/html");
+  const text = explicit ?? textOf(body.html);
+  const { words, checks } = verifyDraft(
+    text,
+    (r.headings || "")
+      .split(/\r?\n/)
+      .map((x) => x.trim())
+      .filter(Boolean),
+    Number(r.min || 0),
+    Number(r.max ?? 100000),
+  );
+  const add = (requirement, pass, evidence, fix) =>
+    checks.push({
+      requirement,
+      status: pass == null ? "manual" : pass ? "pass" : "issue",
+      evidence: evidence + (pass ? "" : " · " + fix),
+    });
+  for (let x of checks)
+    if (x.status === "issue")
+      x.evidence += x.requirement.startsWith("Heading")
+        ? " · Add a marked heading using # or the editor."
+        : " · Revise the length or check counting rules.";
+  const images = [...doc.images];
+  for (let [k, n] of [
+    ["figures", images.length],
+    ["tables", doc.querySelectorAll("table").length],
+  ])
+    if (+r[k])
+      add(
+        "Minimum " + r[k],
+        body.html ? n >= +r[k] : null,
+        n + " detected of " + r[k] + " required",
+        "Review original objects and add missing evidence.",
+      );
+  for (let i = 1; i <= Math.min(100, +r.questions); i++)
+    add(
+      "Question " + i,
+      new RegExp(
+        "^#*\\s*(?:Q(?:uestion)?\\s*)?" + i + "(?:[.):\\s]|$)",
+        "im",
+      ).test(text),
+      "Checked line starts for Q" + i + ", Question " + i + " or " + i + ".",
+      "Number the response explicitly.",
+    );
+  if (r.format && r.format !== "Any")
+    add(
+      "File format",
+      body.ext ? body.ext === r.format : null,
+      body.ext || "Draft has no extension",
+      "Export as " + r.format,
+    );
+  if (r.pages)
+    add(
+      "Maximum " + r.pages + " pages",
+      body.pages ? body.pages <= +r.pages : null,
+      body.pages ? body.pages + " PDF pages" : "No PDF page evidence",
+      "Check PDF pagination.",
+    );
+  if (r.margin) {
+    let n = body.margin ?? body.layout?.margin;
+    add(
+      "Left margin " + r.margin + " mm",
+      n != null ? Math.abs(n - r.margin) < 0.2 : null,
+      n != null ? n + " mm" : "Unknown",
+      "Apply required margin and inspect final export.",
+    );
+  }
+  if (images.length)
+    add(
+      "Image descriptions",
+      images.every((x) => x.alt.trim()),
+      images.filter((x) => !x.alt.trim()).length + " images lack alt text",
+      "Describe each image and review meaning.",
+    );
+  let nums = [...text.matchAll(/\[(\d+)\]/g)].map((m) => +m[1]);
+  let sources = (body.refs || []).length;
+  if (nums.length || sources || /\b(19|20)\d\d\)/.test(text)) {
+    add(
+      "Bibliography heading",
+      /^#+\s*(References|Bibliography|Works cited)\s*$/im.test(text),
+      sources + " linked sources",
+      "Add a bibliography and review source attribution.",
+    );
+    if (nums.length)
+      add(
+        "Numeric references",
+        sources && Math.max(...nums) > sources ? false : null,
+        "Largest bracketed number " + Math.max(...nums),
+        "Confirm each number maps to a source. Brackets may also indicate notes.",
+      );
+  }
+  const repeated = text.match(/\b([A-Za-z]+)\s+\1\b/i);
+  if (repeated)
+    add(
+      "Possible repeated word",
+      null,
+      repeated[0],
+      "Read in context and remove any accidental repetition.",
+    );
+  return { checks, words };
+}
+function result(body, r, explicit) {
+  let { words, checks } = assess(body, r, explicit);
+  return (
+    "<h3>" +
+    words +
+    " words · " +
+    checks.filter((x) => x.status === "issue").length +
+    " issues</h3>" +
+    checks
+      .map(
+        (x) =>
+          '<div class="item"><strong class="' +
+          (x.status === "issue" ? "warn" : "pass") +
+          '">' +
+          e(x.status.toUpperCase()) +
+          "</strong> · " +
+          e(x.requirement) +
+          "<br><small>" +
+          e(x.evidence) +
+          "</small></div>",
+      )
+      .join("")
+  );
+}
+function checker() {
+  let body = take() || {},
+    r = body.rules || { headings: "Objective\nMethod\nResults\nDiscussion" };
+  const draft = textOf(body.html);
+  app.innerHTML =
+    '<div class="split"><div class="panel stack"><h2>Requirements</h2>' +
+    form(
+      "rules",
+      "<details><summary>Read instructions or rubric</summary>" +
+        field("brief", "Upload a text or Office brief", "", "file") +
+        '<p>Review the extracted text and enter explicit requirements below. Judgment stays with your teacher.</p><div class="scroll" id="brief"></div></details>' +
+        rules(r),
+      "Check requirements",
+    ) +
+    '</div><div class="panel stack"><h2>' +
+    e(body.title || "Your work") +
+    "</h2>" +
+    field(
+      "file",
+      "Import a copy",
+      "",
+      "file",
+      'accept=".docx,.pdf,.md,.txt,.html"',
+    ) +
+    "<small>Text extraction may omit headings and images. Use # for a heading in pasted text. Word count includes headings.</small>" +
+    field(
+      "work",
+      "Draft for review",
+      draft,
+      "area",
+      'spellcheck="true" style="height:200px"',
+    ) +
+    (body.back ? '<a id="back" href="#">Return to editor</a>' : "") +
+    '<div aria-live="polite" id="findings"></div></div></div>';
+  const run = () => {
+    $("#findings").innerHTML = result(
+      body,
+      Object.fromEntries(new FormData($("#rules"))),
+      $("[name=work]").value,
+    );
+  };
+  on(
+    "[name=brief]",
+    async (ev) => {
+      $("#brief").textContent = textOf(
+        (await convert(ev.target.files[0])).html,
+      );
+    },
+    "change",
+  );
+  on(
+    "[name=file]",
+    async (ev) => {
+      let f = ev.target.files[0];
+      body = {
+        ...(await convert(f)),
+        ext: f.name.split(".").pop().toLowerCase(),
+      };
+      $("[name=work]").value = textOf(body.html);
+      run();
+    },
+    "change",
+  );
+  on(
+    "[name=work]",
+    () => {
+      body = {};
+      $("#findings").textContent =
+        "Recheck after editing. File-specific evidence is unavailable for edited text.";
+    },
+    "input",
+  );
+  on("#back", (ev) => {
+    ev.preventDefault();
+    history.back();
+  });
+  submit("#rules", run);
+  if (draft) run();
+}
+const starter = [
+  {
+    label: "Evidence",
+    max: 10,
+    levels: "0 absent · 5 partial · 10 clear and supported",
+  },
+];
+function criterion(c) {
+  let el = document.createElement("fieldset");
+  el.className = "panel stack";
+  el.innerHTML =
+    "<legend>Criterion</legend>" +
+    field("criterion", "Criterion name", c.label, "text", "required") +
+    field(
+      "levels",
+      "Performance levels and ranges",
+      c.levels,
+      "text",
+      "required",
+    ) +
+    '<div class="row">' +
+    field(
+      "weight",
+      "Maximum",
+      c.max,
+      "number",
+      'required step=".01" min=".01" max="10000"',
+    ) +
+    field(
+      "points",
+      "Awarded",
+      c.score ?? 0,
+      "number",
+      'min="0" step=".01" required',
+    ) +
+    '<button type="button">Remove</button></div>';
+  el.querySelector("button").onclick = () => {
+    el.remove();
+    total();
+  };
+  $("#criteria").append(el);
+}
+function criteria() {
+  return all("#criteria fieldset").map((row) => {
+    const v = (name) => row.querySelector("[name=" + name + "]").value;
+    return {
+      label: v("criterion"),
+      levels: v("levels"),
+      max: +v("weight"),
+      score: +v("points"),
+    };
+  });
+}
+function total() {
+  try {
+    let a = scoreRubric(criteria());
+    $("#total").textContent =
+      a.total.toFixed(2) +
+      " / " +
+      a.maximum +
+      " · " +
+      a.percent.toFixed(1) +
+      "%";
+  } catch (x) {
+    $("#total").textContent = x.message;
+  }
+}
+async function rubric() {
+  let id = query.get("file"),
+    existing = id ? await files("get", { id }) : null;
+  app.innerHTML =
+    '<div class="stack">' +
+    field("name", "Rubric title", existing?.title || "Assessment rubric") +
+    '<div id="criteria" class="stack"></div><div class="bar"><h2 id="total" aria-live="polite"></h2><div class="actions noprint"><button id="add">Add criterion</button><button id="csv">CSV</button><button id="print">Print / PDF</button>' +
+    (user
+      ? '<button class="primary" id="save">Save rubric</button>'
+      : '<a href="/account/">Sign in to save</a>') +
+    "</div></div></div>";
+  (existing?.body.rubric || starter).forEach(criterion);
+  total();
+  on("#criteria", total, "input");
+  on("#add", () => {
+    criterion({ label: "", max: 10, levels: "" });
+    total();
+  });
+  on("#csv", () => {
+    scoreRubric(criteria());
+    csv("rubric", [
+      ["Criterion", "Levels", "Maximum", "Awarded"],
+      ...criteria().map((c) => [c.label, c.levels, c.max, c.score]),
+    ]);
+  });
+  on("#print", () => window.print());
+  on("#save", async () => {
+    let rubric = criteria();
+    scoreRubric(rubric);
+    if (rubric.some((x) => !x.levels.trim()))
+      throw Error("Describe performance levels.");
+    let data = {
+      title: $("[name=name]").value,
+      kind: "rubric",
+      body: { rubric },
+    };
+    if (existing)
+      Object.assign(
+        existing,
+        await files("save", { ...data, id, revision: existing.revision }),
+      );
+    else {
+      existing = await files("create", data);
+      id = existing.id;
+      history.replaceState(null, "", "?file=" + id);
+    }
+    toast("Rubric saved");
+  });
+}
+const pct = (s) => s.scores.reduce((a, b) => a + b, 0);
+const latest = (t) =>
+  t.submissions.filter((s, i, a) => i === a.findIndex((x) => x.uid === s.uid));
+const date = (d) => new Date(d).toLocaleString();
+function taskMarkup(c, t) {
+  let teacher = c.owner,
+    submissions = t.submissions,
+    possible = t.rubric.reduce((n, a) => n + a.max, 0);
+  return (
+    '<section class="panel stack"><div class="bar"><h3>' +
+    e(t.title) +
+    '</h3><span class="chip">' +
+    (!t.published
+      ? "Draft"
+      : Date.now() > Date.parse(t.due)
+        ? "Past due"
+        : "Published") +
+    "</span></div><small>Due " +
+    date(t.due) +
+    '</small><p style="white-space:pre-wrap">' +
+    e(t.instructions) +
+    '</p><div class="actions">' +
+    (catalog.some((x) => x.type === "lab" && x.path === t.simulation)
+      ? '<a href="' + e(t.simulation) + '">Open simulation</a>'
+      : "") +
+    (t.resource
+      ? '<button data-resource="' + t.id + '">Reference material</button>'
+      : "") +
+    (teacher
+      ? t.published
+        ? ""
+        : '<button data-publish="' + t.id + '">Publish</button>'
+      : '<button data-submit="' + t.id + '">Check or submit work</button>') +
+    "</div>" +
+    "<details><summary>Rubric · " +
+    possible +
+    " marks</summary>" +
+    table(
+      ["Criterion", "Levels", "Points"],
+      t.rubric.map((x) => [x.label, x.levels, x.max]),
+    ) +
+    "</details>" +
+    (teacher
+      ? '<div class="bar"><strong>' +
+        latest(t).length +
+        " / " +
+        c.count +
+        ' submitted</strong><div class="actions"><button data-bulk="' +
+        t.id +
+        '">Check all</button><button data-results="' +
+        t.id +
+        '">Results CSV</button></div></div>'
+      : "") +
+    submissions
+      .map(
+        (s) =>
+          '<div class="item"><div class="bar"><strong>' +
+          e(s.student) +
+          " · Attempt " +
+          s.attempt +
+          '</strong><button data-read="' +
+          s.id +
+          '">' +
+          (teacher ? "Review" : "View") +
+          "</button></div><small>" +
+          date(s.created) +
+          (Date.parse(s.created) > Date.parse(t.due) ? " · Late" : "") +
+          " · " +
+          s.status +
+          (s.scores.length ? " · " + pct(s) + " / " + possible : "") +
+          "</small><p>" +
+          e(s.feedback) +
+          "</p></div>",
+      )
+      .join("") +
+    "</section>"
+  );
+}
+async function classroom() {
+  if (!user) return login();
+  if (page.type === "join") {
+    app.innerHTML =
+      '<button id="join" class="primary">Join with this invitation</button>';
+    on("#join", async () => {
+      await classes("join", { invite: location.hash.slice(1) });
+      location.assign("/classes/");
+    });
+    return;
+  }
+  let { items } = await classes("list"),
+    docs = (await files("list")).items.filter((f) => !f.trash);
+  const teacher = user.role === "teacher";
+  app.innerHTML =
+    '<div class="bar"><h2>' +
+    items.length +
+    " classes</h2>" +
+    (teacher
+      ? '<button id="create" class="primary">Create class</button>'
+      : '<p>Open an invitation from your teacher to join. <a href="/account/">Switch role</a></p>') +
+    '</div><div id="groups" class="stack gap"></div>';
+  if (!items.length)
+    $("#groups").innerHTML =
+      '<div class="panel">Your assignments and feedback will appear here.</div>';
+  on("#create", () => {
+    modal(
+      "Create class",
+      form(
+        "createForm",
+        field("name", "Class name", "", "text", "required") +
+          field("subject", "Subject", "", "text", "required"),
+        "Create",
+      ),
+    );
+    submit("#createForm", async (d) => {
+      await classes("create", d);
+      dialog.close();
+      await classroom();
+    });
+  });
+  for (let c of items) {
+    let section = document.createElement("div");
+    section.className = "stack gap";
+    section.innerHTML =
+      '<div class="bar"><div><h2>' +
+      e(c.name) +
+      "</h2><small>" +
+      e(c.subject) +
+      " · " +
+      c.count +
+      " students</small></div>" +
+      (c.owner
+        ? '<div class="actions"><button data-invite="' +
+          c.id +
+          '">Invite & roster</button><button data-task="' +
+          c.id +
+          '" class="primary">New assignment</button></div>'
+        : "") +
+      '</div><div class="split">' +
+      c.tasks.map((t) => taskMarkup(c, t)).join("") +
+      "</div>";
+    $("#groups").append(section);
+    const bind = (k, id, fn) => on("[data-" + k + '="' + id + '"]', fn);
+    const refresh = async (op, d) => {
+      await classes(op, d);
+      dialog.close();
+      await classroom();
+    };
+    bind("invite", c.id, () => {
+      modal(
+        "Class invitation",
+        '<label>Anyone with this link can join<input readonly value="' +
+          location.origin +
+          "/join/#" +
+          e(c.invite) +
+          '"></label><button id="rotate">Replace invitation</button>' +
+          c.students
+            .map(
+              (s) =>
+                '<div class="item bar">' +
+                e(s.first_name) +
+                '<button data-drop="' +
+                s.id +
+                '">Remove student</button></div>',
+            )
+            .join(""),
+      );
+      on("#rotate", () => refresh("rotate", { course: c.id }));
+      for (let s of c.students)
+        bind("drop", s.id, () =>
+          refresh("remove", { course: c.id, uid: s.id }),
+        );
+    });
+    bind("task", c.id, () => {
+      const list = (kind) =>
+        docs.filter((f) => f.kind === kind).map((f) => [f.id, f.title]);
+      modal(
+        "New assignment",
+        form(
+          "assignment",
+          field("title", "Assignment title", "", "text", "required") +
+            field("instructions", "Instructions", "", "area", "required") +
+            field(
+              "due",
+              "Due in your local time",
+              "",
+              "datetime-local",
+              "required",
+            ) +
+            select("simulation", "Simulation", [
+              ["", "None"],
+              ...catalog
+                .filter((x) => x.type === "lab")
+                .map((x) => [x.path, x.title]),
+            ]) +
+            select("resource", "Share a copy of a document", [
+              ["", "None"],
+              ...list("document"),
+            ]) +
+            select("rubric", "Assessment rubric", [
+              ["", "Evidence · 10 marks"],
+              ...list("rubric"),
+            ]) +
+            '<a href="/tools/academic-rubric-calculator/">Build a reusable rubric</a><details><summary>Submission requirements</summary>' +
+            rules() +
+            '</details><label><input name="published" type="checkbox"> Publish to class now</label>',
+          "Save assignment",
+        ),
+      );
+      submit(
+        "#assignment",
+        async ({
+          title,
+          instructions,
+          due,
+          simulation,
+          resource,
+          rubric,
+          published,
+          ...rules
+        }) => {
+          let criteria = rubric
+            ? (await files("get", { id: rubric })).body.rubric
+            : starter;
+          await refresh("task", {
+            title,
+            instructions,
+            simulation,
+            resource,
+            course: c.id,
+            rubric: criteria.map(({ label, max, levels }) => ({
+              label,
+              max,
+              levels,
+            })),
+            due: new Date(due).toISOString(),
+            published: !!published,
+            rules,
+          });
+        },
+      );
+    });
+    for (let t of c.tasks) {
+      bind("publish", t.id, () => refresh("publish", { task: t.id }));
+      bind("resource", t.id, async () =>
+        modal(
+          "Reference material",
+          '<article class="reading">' +
+            clean((await classes("resource", { task: t.id })).html) +
+            "</article>",
+        ),
+      );
+      bind("results", t.id, () =>
+        csv("results", [
+          [
+            "Student",
+            "Attempt",
+            "Date",
+            "State",
+            ...t.rubric.map((r) => r.label),
+            "Total",
+            "Feedback",
+          ],
+          ...t.submissions.map((s) => [
+            s.student,
+            s.attempt,
+            s.created,
+            s.status,
+            ...(s.scores.length ? s.scores : t.rubric.map(() => "")),
+            s.scores.length ? pct(s) : "",
+            s.feedback,
+          ]),
+        ]),
+      );
+      bind("bulk", t.id, async () => {
+        let rows = [];
+        for (let s of latest(t)) {
+          let b = await classes("read", { id: s.id }),
+            { words, checks } = assess(b, t.rules);
+          rows.push([
+            s.student,
+            words,
+            checks
+              .filter((x) => x.status === "issue")
+              .map((x) => x.requirement)
+              .join(", ") || "No flagged checks",
+          ]);
+        }
+        modal(
+          "Latest submissions",
+          table(["Student", "Words", "Review"], rows) +
+            "<p>Subject knowledge requires manual evaluation.</p>",
+        );
+      });
+      bind("submit", t.id, () => {
+        let list = docs.filter((f) => f.kind === "document");
+        if (!list.length)
+          return modal(
+            "Create a document first",
+            '<a href="/tools/academic-report-maker/">Write and save a report</a>',
+          );
+        modal(
+          "Review submission",
+          form(
+            "submitForm",
+            select(
+              "file",
+              "Submit a snapshot of",
+              list.map((f) => [f.id, f.title]),
+            ) +
+              '<button type="button" id="preflight">Check requirements</button><div id="findings"></div>',
+            "Submit to teacher",
+          ),
+        );
+        on("#preflight", async () => {
+          $("#findings").innerHTML = result(
+            (await files("get", { id: $("[name=file]").value })).body,
+            t.rules,
+          );
+        });
+        submit("#submitForm", (d) => refresh("submit", { ...d, task: t.id }));
+      });
+      for (let s of t.submissions)
+        bind("read", s.id, async () => {
+          let body = await classes("read", { id: s.id });
+          modal(
+            s.student + " · " + body.title,
+            '<article class="reading scroll">' +
+              clean(body.html) +
+              "</article><details><summary>Requirement checks</summary>" +
+              result(body, t.rules) +
+              "</details>" +
+              (c.owner
+                ? form(
+                    "grade",
+                    t.rubric
+                      .map((x, i) =>
+                        field(
+                          "score" + i,
+                          x.label + " / " + x.max,
+                          s.scores[i] ?? "",
+                          "number",
+                          'required min="0" step=".01" max="' + x.max + '"',
+                        ),
+                      )
+                      .join("") +
+                      field(
+                        "feedback",
+                        "Feedback",
+                        s.feedback,
+                        "area",
+                        "required",
+                      ) +
+                      '<label><input name="revision" type="checkbox"> Request a revision</label>',
+                    "Return feedback",
+                  )
+                : table(
+                    ["Criterion", "Mark"],
+                    t.rubric.map((x, i) => [x.label, s.scores[i] ?? "Pending"]),
+                  )),
+          );
+          submit("#grade", (d) =>
+            refresh("grade", {
+              id: s.id,
+              scores: t.rubric.map((_, i) => +d["score" + i]),
+              feedback: d.feedback,
+              revision: !!d.revision,
+            }),
+          );
+        });
+    }
+  }
+}
+export async function start() {
+  if (page.type === "checker") return checker();
+  if (page.type === "rubric") return rubric();
+  return classroom();
+}

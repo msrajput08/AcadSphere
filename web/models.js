@@ -1,0 +1,472 @@
+import { projectile, ohmsLaw } from "../public/core.mjs";
+import { algorithms } from "./algorithms.js";
+export const models = {};
+const { PI: pi, sin, cos, sqrt, exp, log, asin, abs, pow } = Math;
+export const fmt = (x) =>
+  typeof x === "number" ? Number(x.toPrecision(5)).toString() : x;
+const p = (name, val, min, max, step = 0.1) => ({ name, val, min, max, step });
+const g = p("Gravity (m/s²)", 9.81, 1, 25, 0.01),
+  t = p("Duration (s)", 10, 1, 40),
+  m = p("Mass (kg)", 2, 0.1, 20),
+  v = p("Speed (m/s)", 8, 0, 40),
+  f = p("Frequency (Hz)", 1, 0.1, 4),
+  a = p("Amplitude (m)", 2, 0.1, 6);
+function add(slug, title, params, formula, note, run) {
+  models[slug] = { title, category, params, formula, note, run };
+}
+const points = (lo, hi, fn, n = 121) =>
+  Array.from({ length: n }, (_, i) => {
+    const x = lo + ((hi - lo) * i) / (n - 1);
+    return [x, fn(x)];
+  });
+let category = "Physics";
+add(
+  "projectile-motion",
+  "Projectile Motion Simulator",
+  [
+    p("Launch speed (m/s)", 24, 1, 60, 0.5),
+    p("Launch angle (°)", 42, 1, 89, 1),
+    g,
+  ],
+  "y = x tan θ − gx² / (2v² cos² θ)",
+  "Find the angle that maximizes horizontal range. Launch and landing are level. Air resistance and spin are ignored.",
+  (s, b, g) => {
+    const r = projectile(s, b, g, 121);
+    return {
+      rows: r.points.map((q) => [q.x, q.y, q.t]),
+      labels: ["Distance (m)", "Height (m)", "Time (s)"],
+      stats: {
+        Range: fmt(r.range) + " m",
+        "Max height": fmt(r.height) + " m",
+        "Flight time": fmt(r.duration) + " s",
+      },
+    };
+  },
+);
+function curve(
+  id,
+  title,
+  params,
+  formula,
+  note,
+  y,
+  end,
+  fn,
+  stats = () => ({}),
+  x = "Time (s)",
+  start = 0,
+) {
+  add(id, title, params, formula, note, (...u) => {
+    let rows = points(start, end(...u), (x) => fn(x, ...u));
+    if (rows.some((r) => !r.every(Number.isFinite)))
+      throw Error("Outside the model domain. Adjust the parameters.");
+    return {
+      rows,
+      labels: [x, y],
+      stats: { ...stats(...u), "Final value": fmt(rows.at(-1)[1]) },
+    };
+  });
+}
+curve(
+  "free-fall",
+  "Free Fall Simulator",
+  [p("Drop height (m)", 50, 1, 200), g],
+  "y = h − gt²/2",
+  "Drop an object from rest in a vacuum. The trace stops at ground level.",
+  "Height (m)",
+  (h, g) => sqrt((2 * h) / g),
+  (x, h, g) => h - (g * x * x) / 2,
+  (h, g) => ({ "Impact speed": fmt(sqrt(2 * g * h)) + " m/s" }),
+);
+curve(
+  "newtons-second-law",
+  "Force & Acceleration Simulator",
+  [m, p("Net force (N)", 6, -25, 25), v, t],
+  "s = vt + Ft²/(2m)",
+  "Compare constant force with zero force for uniform motion along one line.",
+  "Position (m)",
+  (...u) => u[3],
+  (x, m, F, v) => v * x + (F * x * x) / (2 * m),
+  (m, F) => ({ Acceleration: fmt(F / m) + " m/s²" }),
+);
+curve(
+  "pendulum",
+  "Simple Pendulum Simulator",
+  [p("Length (m)", 2, 0.3, 10), p("Initial angle (°)", 8, 1, 12), g],
+  "θ = θ₀ cos(t√(g/L))",
+  "Compare lengths at small angles. No friction or driving force.",
+  "Angle (°)",
+  () => 12,
+  (x, L, b, g) => b * cos(x * sqrt(g / L)),
+  (L, b, g) => ({ Period: fmt(2 * pi * sqrt(L / g)) + " s" }),
+);
+curve(
+  "spring-mass",
+  "Spring Mass & Simple Harmonic Motion",
+  [m, p("Stiffness (N/m)", 12, 1, 30), a],
+  "x = A cos(t√(k/m))",
+  "Release an ideal linear spring from rest. Increasing mass lengthens the period.",
+  "Displacement (m)",
+  () => 6,
+  (x, m, k, A) => A * cos(x * sqrt(k / m)),
+  (m, k) => ({ Period: fmt(2 * pi * sqrt(m / k)) + " s" }),
+);
+curve(
+  "interference",
+  "Wave Interference Simulator",
+  [a, f, p("Phase offset (°)", 45, 0, 360, 1)],
+  "y = A sin(ωt) + A sin(ωt + φ)",
+  "Compare equal frequency waves at one point. At 180 degrees the two waves cancel.",
+  "Displacement (m)",
+  () => 3,
+  (x, A, f, b) =>
+    2 * A * cos((b * pi) / 360) * sin(2 * pi * f * x + (b * pi) / 360),
+);
+curve(
+  "standing-wave",
+  "Standing Wave Simulator",
+  [a, p("Harmonic", 2, 1, 8, 1), p("Phase (°)", 0, 0, 360, 1)],
+  "y = A sin(nπx/L) cos φ",
+  "Locate stationary nodes on a string with two fixed ends. Distance is normalized.",
+  "Displacement (m)",
+  () => 1,
+  (x, A, n, b) => A * sin(n * pi * x) * cos((b * pi) / 180),
+  undefined,
+  "x/L",
+);
+curve(
+  "doppler",
+  "Doppler Effect Calculator",
+  [
+    p("Frequency (Hz)", 440, 100, 1000, 1),
+    p("Approach speed (m/s)", 50, 1, 300, 1),
+  ],
+  "f′ = f c/(c − v)",
+  "A stationary listener hears a source approaching along a straight line in air at 343 m/s.",
+  "Observed (Hz)",
+  (_, v) => v,
+  (x, f) => (343 * f) / (343 - x),
+  undefined,
+  "Speed (m/s)",
+);
+curve(
+  "refraction",
+  "Refraction & Reflection Angles",
+  [p("Incident index", 1, 1, 2.5, 0.01), p("Second index", 1.5, 1, 2.5, 0.01)],
+  "n₁ sin i = n₂ sin r, reflection angle = i",
+  "Angles are from the normal. The curve ends at grazing incidence or the critical angle.",
+  "Refracted (°)",
+  (n, k) => (asin(Math.min(1, k / n)) * 180) / pi,
+  (x, n, k) => (asin(Math.min(1, (n * sin((x * pi) / 180)) / k)) * 180) / pi,
+  undefined,
+  "Incident (°)",
+);
+curve(
+  "thin-lens",
+  "Thin Lens & Concave Mirror Calculator",
+  [p("Focal length (cm)", 5, 1, 9), p("Object distance (cm)", 30, 11, 100)],
+  "1/f = 1/u + 1/v",
+  "Real images only, paraxial rays with a converging lens or spherical mirror.",
+  "Image (cm)",
+  (_, u) => u,
+  (x, f) => (x * f) / (x - f),
+  undefined,
+  "Object (cm)",
+  10,
+);
+curve(
+  "kinetic-energy",
+  "Kinetic Energy & Momentum",
+  [m, v],
+  "K = mv²/2, p = mv",
+  "Double the speed to compare quadratic energy and linear momentum for a classical particle.",
+  "Energy (J)",
+  (_, v) => v || 1,
+  (x, m) => (m * x * x) / 2,
+  (m, v) => ({ Momentum: fmt(m * v) + " kg m/s" }),
+  "Speed (m/s)",
+);
+curve(
+  "collisions",
+  "Elastic Collision Simulator",
+  [m, p("Target mass (kg)", 1, 0.1, 20), v],
+  "v₁′ = v₁(m₁ − m₂)/(m₁ + m₂)",
+  "First mass strikes a stationary second mass in one dimension. Impact occurs at 1 s.",
+  "First position (m)",
+  () => 2,
+  (x, m, n, v) => (x < 1 ? v * (x - 1) : (v * (x - 1) * (m - n)) / (m + n)),
+  (m, n, v) => ({ "Target after": fmt((2 * m * v) / (m + n)) + " m/s" }),
+);
+category = "Electronics";
+const V = p("Supply (V)", 12, 1, 50),
+  R = p("Resistance (Ω)", 6, 1, 120, 1),
+  R2 = p("Second resistor (Ω)", 12, 1, 120, 1);
+curve(
+  "ohms-law",
+  "Ohm’s Law Calculator",
+  [V, R],
+  "I = V/R, P = VI",
+  "Explore a single ideal resistor at constant temperature. Doubling resistance halves the current.",
+  "Current (A)",
+  (V) => V,
+  (x, V, R) => x / R,
+  (V, R) => ({
+    Power: fmt(ohmsLaw(V, R).power) + " W",
+    Current: fmt(V / R) + " A",
+  }),
+  "Voltage (V)",
+);
+curve(
+  "resistor-network",
+  "Series & Parallel Circuit Builder",
+  [V, R, R2, p("Parallel (0 = series)", 1, 0, 1, 1)],
+  "Series R = R₁ + R₂, parallel R = R₁R₂/(R₁ + R₂)",
+  "Toggle a two-resistor DC network. Both branches share voltage in parallel.",
+  "Total current (A)",
+  (V) => V,
+  (x, V, R, S, b) => x / (b ? (R * S) / (R + S) : R + S),
+  (V, R, S, b) => ({ Equivalent: fmt(b ? (R * S) / (R + S) : R + S) + " Ω" }),
+  "Supply (V)",
+);
+curve(
+  "rc-circuit",
+  "RC Circuit Simulator",
+  [V, R, p("Capacitance (mF)", 20, 1, 80)],
+  "V꜀ = V(1 − exp(−t/RC))",
+  "Charge an initially empty ideal capacitor. After one time constant voltage reaches about 63% of supply.",
+  "Voltage (V)",
+  (_, R, C) => (5 * R * C) / 1000,
+  (x, V, R, C) => V * (1 - exp((-1000 * x) / R / C)),
+  (_, R, C) => ({ "Time constant": fmt(R * C) + " ms" }),
+);
+curve(
+  "magnetic-field",
+  "Magnetic Field Around a Wire",
+  [p("Current (A)", 5, 0, 20)],
+  "B = μ₀ I/(2πr)",
+  "Estimate field magnitude around an infinitely long straight wire in vacuum.",
+  "Field (µT)",
+  () => 1,
+  (r, i) => (0.2 * i) / r,
+  undefined,
+  "Radius (m)",
+  0.01,
+);
+add(
+  "logic-gates",
+  "Logic Gates & Truth Tables",
+  [p("Gate number", 1, 1, 6, 1)],
+  "1 AND · 2 OR · 3 XOR · 4 NAND · 5 NOR · 6 XNOR",
+  "Compare the four binary input pairs. No timing or electrical behavior.",
+  (n) => ({
+    bars: true,
+    labels: ["Input pair", "Output"],
+    rows: [
+      [0, 0],
+      [0, 1],
+      [1, 0],
+      [1, 1],
+    ].map(([a, b]) => [
+      "" + a + b,
+      [a & b, a | b, a ^ b, 1 - (a & b), 1 - (a | b), 1 - (a ^ b)][n - 1],
+    ]),
+  }),
+);
+category = "Chemistry";
+curve(
+  "ideal-gas",
+  "Ideal Gas Law Simulator",
+  [p("Temperature (K)", 300, 100, 900, 1), p("Amount (mol)", 1, 0.1, 10)],
+  "P = nRT/V",
+  "Compare pressure at fixed temperature with volume in liters. No molecular interactions.",
+  "Pressure (kPa)",
+  () => 20,
+  (x, T, n) => (8.314462618 * n * T) / x,
+  undefined,
+  "Volume (L)",
+  1,
+);
+curve(
+  "molarity",
+  "Molarity Calculator",
+  [p("Amount (mol)", 0.5, 0.01, 5, 0.01), p("Volume (L)", 2, 0.2, 10, 0.01)],
+  "c = n/V",
+  "Use final solution volume. This model makes no prediction about solubility.",
+  "Molarity (mol/L)",
+  (_, V) => V,
+  (x, n) => n / x,
+  undefined,
+  "Volume (L)",
+  0.1,
+);
+curve(
+  "ph",
+  "Strong Acid pH Calculator",
+  [p("Acid concentration (mmol/L)", 10, 1, 100)],
+  "pH ≈ −log₁₀(c / 1 M)",
+  "For dilute monoprotic strong acids only. Activity and water autoionization are ignored.",
+  "pH",
+  (c) => c,
+  (x) => -Math.log10(x / 1000),
+  undefined,
+  "mmol/L",
+  0.001,
+);
+curve(
+  "reaction-rate",
+  "First Order Reaction & Equilibrium",
+  [
+    p("Forward rate (1/s)", 0.4, 0.01, 1, 0.01),
+    p("Reverse rate (1/s)", 0.1, 0, 1, 0.01),
+  ],
+  "B = kf(1 − exp(−(kf+kr)t))/(kf+kr)",
+  "Closed A ⇌ B system initially all A. Set the reverse rate to zero for irreversible decay of A.",
+  "B fraction",
+  () => 30,
+  (x, k, r) => (k * (1 - exp(-(k + r) * x))) / (k + r),
+  (k, r) => ({ Limit: fmt(k / (k + r)) }),
+);
+curve(
+  "stoichiometry",
+  "Stoichiometry Calculator",
+  [
+    p("Reactant coefficient", 2, 1, 20, 1),
+    p("Product coefficient", 3, 1, 20, 1),
+    p("Reactant (mol)", 1, 0.1, 10),
+  ],
+  "n₂ = n₁ν₂/ν₁",
+  "Use coefficients from a balanced equation for a single limiting reactant at complete conversion.",
+  "Product (mol)",
+  (a, b, n) => n,
+  (x, a, b) => (x * b) / a,
+  undefined,
+  "Reactant (mol)",
+);
+category = "Mathematics";
+const A = p("Coefficient a", 1, -5, 5),
+  B = p("Offset b", 0, -5, 5);
+curve(
+  "quadratic",
+  "Quadratic & Linear Function Plotter",
+  [A, p("Slope", 2, -5, 5), B],
+  "y = ax² + mx + b",
+  "Set a to zero for a line. Vary the offset to translate it vertically.",
+  "y",
+  () => 5,
+  (x, a, m, b) => a * x * x + m * x + b,
+  undefined,
+  "x",
+  -5,
+);
+curve(
+  "normal-distribution",
+  "Normal Distribution Plotter",
+  [p("Mean", 0, -3, 3), p("Standard deviation", 1, 0.3, 2)],
+  "φ(x) = exp(−(x−μ)²/2σ²)/(σ√(2π))",
+  "This is probability density. Only an integral over an interval is probability.",
+  "Density",
+  () => 8,
+  (x, u, s) => exp(-0.5 * ((x - u) / s) ** 2) / (s * sqrt(2 * pi)),
+  undefined,
+  "x",
+  -8,
+);
+curve(
+  "differential-equation",
+  "Exponential Growth & Decay",
+  [p("Rate k", 0.3, -1, 1), p("Initial value", 2, 0.1, 10)],
+  "dy/dt = ky, y = y₀ exp(kt)",
+  "Inspect the exact solution of a first-order constant coefficient equation.",
+  "y",
+  () => 6,
+  (x, k, y) => y * exp(k * x),
+);
+curve(
+  "vectors",
+  "Vector & Complex Plane Plotter",
+  [p("Real component", 3, 1, 10), p("Imaginary component", 4, -10, 10)],
+  "z = a + bi, |z| = √(a²+b²)",
+  "Trace the segment from zero to a complex number in the right half-plane.",
+  "Imaginary",
+  (a) => a,
+  (x, a, b) => (x * b) / a,
+  (a, b) => ({ Magnitude: fmt(Math.hypot(a, b)) }),
+  "Real",
+);
+category = "Biology";
+curve(
+  "population-growth",
+  "Logistic Population Growth",
+  [p("Carrying capacity", 500, 100, 1000, 10), p("Rate per year", 0.5, 0.1, 1)],
+  "N = K/(1 + (K/10 − 1) exp(−rt))",
+  "Start with ten organisms in a constant environment with density-dependent growth.",
+  "Population",
+  () => 30,
+  (x, k, r) => k / (1 + (k / 10 - 1) * exp(-r * x)),
+  undefined,
+  "Years",
+);
+add(
+  "punnett-square",
+  "Punnett Square Calculator",
+  [
+    p("Parent 1 copies of A", 1, 0, 2, 1),
+    p("Parent 2 copies of A", 1, 0, 2, 1),
+  ],
+  "Each parent contributes one allele.",
+  "Assume random segregation at one diploid locus and complete dominance. Heights show copies of A.",
+  (x, y) => {
+    let sets = ["aa", "Aa", "AA"];
+    let rows = [...sets[x]].flatMap((a) =>
+      [...sets[y]].map((b) => [a + b, +(a === "A") + +(b === "A")]),
+    );
+    return {
+      rows,
+      bars: true,
+      labels: ["Genotype", "A copies"],
+      stats: {
+        "Dominant phenotype": rows.filter((r) => r[1]).length * 25 + "%",
+      },
+    };
+  },
+);
+category = "Astronomy";
+curve(
+  "orbital-motion",
+  "Kepler Orbit Calculator",
+  [p("Star mass (solar)", 1, 0.1, 10), p("Semi-major axis (AU)", 1, 0.2, 40)],
+  "P² ≈ a³/M",
+  "Compare two-body orbits with negligible planet mass. Use astronomical units, solar masses and years.",
+  "Period (years)",
+  (_, a) => a,
+  (x, M) => sqrt(x ** 3 / M),
+  undefined,
+  "Axis (AU)",
+  0.1,
+);
+curve(
+  "moon-phases",
+  "Moon Phase Simulator",
+  [p("Synodic month (days)", 29.53, 28, 31, 0.01)],
+  "Illuminated fraction = (1 − cos(2πt/P))/2",
+  "Follow one idealized month starting at new moon. Constant angular speed and no eclipses.",
+  "Illuminated (%)",
+  (P) => P,
+  (x, P) => 50 * (1 - cos((2 * pi * x) / P)),
+  undefined,
+  "Days",
+);
+curve(
+  "stellar-luminosity",
+  "Stellar Luminosity Calculator",
+  [p("Radius (solar)", 1, 0.1, 10), p("Temperature (K)", 5772, 2500, 30000, 1)],
+  "L/L☉ = (R/R☉)²(T/5772 K)⁴",
+  "Compare blackbody stars of fixed radius. This curve is not an observed stellar population.",
+  "Solar luminosity",
+  (_, T) => T,
+  (x, R) => R * R * (x / 5772) ** 4,
+  undefined,
+  "Temperature (K)",
+  2000,
+);
+Object.assign(models, algorithms);

@@ -41,10 +41,10 @@ def describe(f):
 @transaction.atomic
 def files(u, d):
     op = d["action"]
-    token = d.get("link")
-    if not token and not u.is_authenticated:
+    share_token = d.get("link")
+    if not share_token and not u.is_authenticated:
         raise PermissionDenied
-    if op in ("list", "create") and not token:
+    if op in ("list", "create") and not share_token:
         p = Member.objects.select_for_update().get(user=u)
         quota = PLANS[p.plan]["storage"] * 1000000
         used = size(u.file_set.all())
@@ -69,15 +69,19 @@ def files(u, d):
             File.objects.create(user=u, title=field(d, "title"), body=b, kind=d["kind"])
         )
     q = File.objects.select_for_update()
-    if token:
-        f = q.get(link=token, trash=False, user__is_active=True)
+    if share_token:
+        f = q.get(link=share_token, trash=False, user__is_active=True)
         access = f.access
     else:
         f = q.get(pk=d["id"], user=u)
         access = "owner"
     if op == "get":
         return dict(
-            **describe(f),
+            **(
+                describe(f)
+                if access == "owner"
+                else dict(title=f.title, revision=f.revision, kind=f.kind, id=f.id)
+            ),
             body=f.body,
             access=access,
             link=f.link if access == "owner" else None,
@@ -133,7 +137,7 @@ def files(u, d):
     if op == "share":
         require(d["access"] in ["view", "edit", "comment", "private"] and not f.trash)
         f.access = d["access"]
-        f.link = None if f.access == "private" else globals()["token"]()
+        f.link = None if f.access == "private" else token()
     elif op == "purge" and f.trash:
         f.delete()
         return {}

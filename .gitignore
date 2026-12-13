@@ -9,3 +9,4 @@ collected/
 outbox/
 .local-key
 *.log
+qa-output/

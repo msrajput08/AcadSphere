@@ -1,0 +1,375 @@
+import {
+  $,
+  all,
+  app,
+  page,
+  plans,
+  user,
+  files,
+  api,
+  field,
+  form,
+  submit,
+  e,
+  modal,
+  dialog,
+  login,
+  download,
+  select,
+  openFile,
+  options,
+  toast,
+  on,
+  icons,
+  icon,
+  table,
+  catalog,
+} from "./ui.js";
+const roles = [
+  ["student", "Student"],
+  ["teacher", "Teacher"],
+  ["researcher", "Researcher"],
+];
+const auth = (action, d) => api("auth", { action, ...d });
+const password = field(
+    "password",
+    "Password",
+    "",
+    "password",
+    'required minlength="8"',
+  ),
+  email = field("email", "Email address", "", "email", "required");
+const basics =
+  field("name", "Display name", user?.name || "", "text", "required") +
+  select("role", "Workspace role", roles, user?.role);
+function account(mode = "login") {
+  const reg = mode === "register",
+    forgot = mode === "forgot";
+  app.innerHTML =
+    '<div class="panel compact"><h2>' +
+    (reg ? "Create account" : forgot ? "Password recovery" : "Welcome back") +
+    "</h2>" +
+    form(
+      "auth",
+      (reg ? basics : "") +
+        email +
+        (forgot ? "" : password) +
+        (reg
+          ? '<label><input type="checkbox" name="adult" required> I am 18 or older and accept the <a href="/terms/">terms</a> and <a href="/privacy/">privacy notice</a>.</label>'
+          : ""),
+      reg ? "Create account" : forgot ? "Email reset link" : "Sign in",
+    ) +
+    '<div class="actions"><button id="other">' +
+    (reg || forgot ? "Sign in" : "Create account") +
+    "</button>" +
+    (forgot ? "" : '<button id="forgot">Forgot password?</button>') +
+    "</div></div>";
+  on("#other", () => account(reg || forgot ? "login" : "register"));
+  on("#forgot", () => account("forgot"));
+  submit("#auth", async (d) => {
+    let res = await auth(mode, { ...d, adult: !!d.adult });
+    if (res.message) {
+      account();
+      toast(res.message);
+      return;
+    }
+    let path = sessionStorage.next;
+    delete sessionStorage.next;
+    location.assign(
+      /^\/(join|classes|shared|billing|workspace)\//.test(path)
+        ? path
+        : "/workspace/",
+    );
+  });
+}
+async function profile() {
+  let sessions = await auth("sessions");
+  app.innerHTML =
+    '<div class="split"><div class="stack panel"><h2>Profile</h2><p>' +
+    e(user.email) +
+    "</p>" +
+    form("profile", basics, "Save profile") +
+    '<label><input id="analytics" type="checkbox" ' +
+    (localStorage.analytics === "yes" ? "checked" : "") +
+    '> Allow anonymous page counters on this device</label><a href="/billing/">Manage subscription</a>' +
+    (user.staff ? '<a href="/admin/">Administration</a>' : "") +
+    '<button id="logout">Sign out</button><button id="export">Export account data</button></div><div class="panel stack"><h2>Security</h2>' +
+    form(
+      "pw",
+      password +
+        field("new", "New password", "", "password", 'required minlength="8"'),
+      "Update password",
+    ) +
+    "<h3>Devices</h3>" +
+    sessions.items
+      .map(
+        (x) =>
+          '<div class="item"><small>' +
+          e(x.agent) +
+          "</small><br>" +
+          (x.current
+            ? "This session"
+            : '<button data-revoke="' + x.id + '">Revoke</button>') +
+          "</div>",
+      )
+      .join("") +
+    '<button id="delete" class="warn">Delete account</button></div></div>';
+  on(
+    "#analytics",
+    (ev) => (localStorage.analytics = ev.target.checked ? "yes" : "no"),
+    "change",
+  );
+  submit("#profile", async (d) => {
+    await auth("profile", d);
+    location.assign("/workspace/");
+  });
+  submit("#pw", async (d) => {
+    await auth("password", d);
+    toast("Password updated");
+    await profile();
+  });
+  on("#logout", async () => {
+    await auth("logout");
+    sessionStorage.clear();
+    location.assign("/");
+  });
+  on("#export", async () =>
+    download("my-account.json", JSON.stringify(await auth("export"), null, 2)),
+  );
+  all("[data-revoke]").forEach((b) =>
+    on(b, async () => {
+      await auth("revoke", { id: b.dataset.revoke });
+      profile();
+    }),
+  );
+  on("#delete", () => {
+    modal(
+      "Permanently delete account?",
+      form(
+        "remove",
+        "<p>This deletes your documents, revisions and submissions. Download a copy first.</p>" +
+          password,
+        "Delete permanently",
+      ),
+    );
+    submit("#remove", async (d) => {
+      await auth("delete", d);
+      sessionStorage.clear();
+      location.assign("/");
+    });
+  });
+}
+async function workspace() {
+  let { items, used, quota } = await files("list"),
+    recent = JSON.parse(localStorage["recent" + user.id] || "[]");
+  let { items: classes } = await api("classes", { action: "list" });
+  let due = classes
+    .flatMap((c) => c.tasks)
+    .sort((a, b) => a.due.localeCompare(b.due))
+    .slice(0, 5);
+  let action =
+    user.role === "teacher"
+      ? ["/classes/", "Manage classes"]
+      : user.role === "researcher"
+        ? ["/tools/citation-generator/", "Manage references"]
+        : ["/simulations/", "Run a simulation"];
+  app.innerHTML = `<div class="bar panel"><div><div class="eyebrow">${e(user.role)}</div><h2>Welcome, ${e(user.name)}</h2><a href="/account/">Switch role</a></div><div class="actions"><a class="btn" href="${action[0]}">${action[1]}</a><a href="/tools/academic-report-maker/?new=1" class="btn primary">+ New document</a></div></div>
+ <div class="labgrid gap"><div class="panel stack"><h3>Recent tools</h3>${
+   recent
+     .map((path) => catalog.find((x) => x.path === path))
+     .filter(Boolean)
+     .map((x) => '<a href="' + x.path + '">' + e(x.title) + "</a>")
+     .join("") || '<a href="/tools/">Discover tools</a>'
+ }<h3>Class deadlines</h3>${due.map((t) => '<a href="/classes/">' + e(t.title) + "<br><small>" + new Date(t.due).toLocaleString() + " · " + e(t.submissions[0]?.status || "Open") + "</small></a>").join("") || '<a href="/classes/">Open classes</a>'}<small>${(used / 1e6).toFixed(2)} / ${quota / 1e6} MB in current files</small><progress aria-label="Storage used" value="${used}" max="${quota}"></progress></div>
+ <div class="panel"><div class="row"><input class="grow" aria-label="Find files" id="term" placeholder="Search files, folders and tags"><select class="grow" id="filterFiles" aria-label="View files">${options(
+   [
+     "All files",
+     "Favorites",
+     "Trash",
+     ...new Set(
+       items
+         .map((f) => f.folder)
+         .filter(Boolean)
+         .map((x) => "Folder / " + x),
+     ),
+   ],
+ )}</select></div><div id="items"></div></div></div>`;
+  function render() {
+    let v = $("#filterFiles").value;
+    let filtered = items.filter(
+      (f) =>
+        f.trash === (v === "Trash") &&
+        (v !== "Favorites" || f.favorite) &&
+        (!v.startsWith("Folder / ") || f.folder.startsWith(v.slice(9))) &&
+        [f.title, f.folder, f.tags]
+          .join(" ")
+          .toLowerCase()
+          .includes($("#term").value.toLowerCase()),
+    );
+    $("#items").innerHTML =
+      filtered
+        .map(
+          (f) =>
+            `<div class="item bar"><div class="grow">${f.trash ? e(f.title) : '<a data-open="' + f.id + '" href="' + (f.kind === "simulation" ? "#" : openFile(f)) + '">' + e(f.title) + "</a>"}<br><small>${e([f.kind, f.folder, f.tags, new Date(f.updated).toLocaleDateString()].filter(Boolean).join(" · "))}</small></div><div class="actions">${f.trash ? '<button data-restore="' + f.id + '">Restore</button><button data-purge="' + f.id + '">Erase</button>' : '<button data-edit="' + f.id + '">' + (f.favorite ? "★ " : "") + "Organize</button>"}</div></div>`,
+        )
+        .join("") ||
+      '<p class="gap">No files here. Create a document or change your filter.</p>';
+    filtered.forEach((f) => {
+      let change = async (d) => {
+        await files("organize", { id: f.id, ...d });
+        dialog.close();
+        await workspace();
+      };
+      if (f.kind === "simulation")
+        on('[data-open="' + f.id + '"]', async (ev) => {
+          ev.preventDefault();
+          let path = (await files("get", { id: f.id })).body.path;
+          if (
+            catalog.some(
+              (x) => x.type === "lab" && path.startsWith(x.path + "?"),
+            )
+          )
+            location.assign(path);
+        });
+      on('[data-restore="' + f.id + '"]', () => change({ trash: false }));
+      on('[data-purge="' + f.id + '"]', () => {
+        modal(
+          "Erase this file forever?",
+          form("erase", "<p>This also erases all revisions.</p>", "Erase"),
+        );
+        submit("#erase", async () => {
+          await files("purge", { id: f.id });
+          dialog.close();
+          workspace();
+        });
+      });
+      on('[data-edit="' + f.id + '"]', () => {
+        modal(
+          "Organize file",
+          form(
+            "organize",
+            field("title", "Title", f.title, "text", "required") +
+              field("folder", "Folder path, e.g. Biology / Week 1", f.folder) +
+              field("tags", "Tags", f.tags) +
+              '<label><input name="favorite" type="checkbox" ' +
+              (f.favorite ? "checked" : "") +
+              "> Favorite</label>",
+            "Save",
+          ) + '<button id="trash">Move to trash</button>',
+        );
+        submit("#organize", (d) => change({ ...d, favorite: !!d.favorite }));
+        on("#trash", () => change({ trash: true }));
+      });
+    });
+  }
+  $("#filterFiles").onchange = $("#term").oninput = render;
+  render();
+}
+export async function start() {
+  let t = page.type;
+  if (t === "account") return user ? profile() : account();
+  if (t === "reset" || t === "verify") {
+    const [uid, token] = location.hash.slice(1).split("/");
+    history.replaceState(null, "", location.pathname);
+    app.innerHTML =
+      '<div class="panel compact">' +
+      form(
+        "confirm",
+        t === "reset"
+          ? password
+          : "<p>Set the password for your verified account.</p>" + password,
+        t === "reset" ? "Set password" : "Confirm email",
+      ) +
+      "</div>";
+    submit("#confirm", async (d) => {
+      await auth(t, { uid, token, ...d });
+      location.assign("/account/");
+    });
+    return;
+  }
+  if (t === "pricing") {
+    app.innerHTML =
+      '<div class="cards">' +
+      Object.entries(plans)
+        .map(
+          ([id, p]) =>
+            '<div class="panel"><h2>' +
+            {
+              free: "Free",
+              student: "Student Pro",
+              teacher: "Teacher Pro",
+              institution: "Institution",
+            }[id] +
+            "</h2><p>" +
+            (p.usd
+              ? "$" + p.usd + " or ₹" + p.inr + " / month"
+              : "By agreement") +
+            "</p><p>" +
+            p.storage +
+            " MB · " +
+            p.classes +
+            ' class limit</p><a href="' +
+            (id === "free" ? "/workspace/" : "/contact/") +
+            '">' +
+            (id === "free" ? "Open workspace" : "Contact us") +
+            " →</a></div>",
+        )
+        .join("") +
+      "</div>";
+    return;
+  }
+  if (t === "contact") {
+    app.innerHTML =
+      '<div class="panel compact">' +
+      form(
+        "contact",
+        email +
+          field("topic", "Subject", "", "text", "required") +
+          field("details", "Details", "", "area", "required"),
+        "Submit request",
+      ) +
+      "</div>";
+    submit("#contact", async (d) => {
+      app.textContent = (await api("contact", d)).message;
+    });
+    return;
+  }
+  if (t === "status") {
+    let h = await (await fetch("/health/")).json();
+    app.innerHTML = table(["Component", "Live check"], Object.entries(h));
+    return;
+  }
+  if (!user) return login();
+  if (t === "workspace") return workspace();
+  let b = await api("billing", { action: "history" });
+  app.innerHTML =
+    '<div class="panel stack"><h2>' +
+    e(user.plan) +
+    " · " +
+    e(user.state) +
+    "</h2>" +
+    (b.enabled
+      ? form(
+          "pay",
+          select("plan", "Sandbox plan", ["student", "teacher"]) +
+            select("cycle", "Frequency", ["monthly", "annual"]),
+          "Apply sandbox plan",
+        ) +
+        (b.portal
+          ? '<button id="portal">Open billing portal</button><button id="cancel">Cancel at renewal</button>'
+          : "")
+      : "<p>Paid plans are unavailable. No live transactions are enabled.</p>") +
+    table(
+      ["Event", "Status", "Total in minor units", "Time"],
+      b.events.map((x) => [x.kind, x.state, x.amount, x.created]),
+    ) +
+    "</div>";
+  const bill = async (d) => {
+    let a = await api("billing", d);
+    if (a.url) location.assign(a.url);
+    else toast("Awaiting confirmation from Paddle.");
+  };
+  submit("#pay", (d) => bill({ action: "checkout", ...d }));
+  on("#portal", () => bill({ action: "portal" }));
+  on("#cancel", () => bill({ action: "cancel" }));
+}

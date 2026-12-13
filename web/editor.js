@@ -1,0 +1,852 @@
+import { Editor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import { TableKit } from "@tiptap/extension-table";
+import Image from "@tiptap/extension-image";
+import Mathematics from "@tiptap/extension-mathematics";
+import TextAlign from "@tiptap/extension-text-align";
+import { TextStyleKit } from "@tiptap/extension-text-style";
+import CodeBlock from "@tiptap/extension-code-block-lowlight";
+import { common, createLowlight } from "lowlight";
+import katex from "katex";
+import purify from "dompurify";
+import {
+  $,
+  all,
+  page,
+  app,
+  user,
+  icon,
+  icons,
+  toast,
+  modal,
+  dialog,
+  form,
+  field,
+  select,
+  submit,
+  on,
+  e,
+  files,
+  api,
+  download,
+  query,
+  readFile,
+  convert,
+  transfer,
+  take,
+  options,
+} from "./ui.js";
+const clean = (html) =>
+  purify.sanitize(html, {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: [
+      "style",
+      "form",
+      "input",
+      "button",
+      "iframe",
+      "video",
+      "audio",
+      "object",
+    ],
+    FORBID_ATTR: ["style", "id", "name"],
+  });
+const slides = page.type === "slides",
+  shared = page.path === "/shared/";
+let editor,
+  file,
+  active = 0,
+  deck,
+  layout,
+  refs = [],
+  cacheKey,
+  dirty = false,
+  busy = false,
+  timer;
+let id = query.get("file"),
+  link = shared ? location.hash.slice(1) : null;
+const key = () => (shared ? { link } : { id });
+const titles = {
+  font: "Body font",
+  size: "Size (pt)",
+  spacing: "Line spacing",
+  margin: "Margins (mm)",
+  header: "Header",
+  footer: "Footer",
+};
+const defaults = {
+  font: "Source",
+  size: 12,
+  spacing: 1.5,
+  margin: 20,
+  header: "",
+  footer: "",
+};
+function startMath(action) {
+  modal(
+    "Insert equation",
+    form(
+      "math",
+      field(
+        "latex",
+        "LaTeX",
+        "x^2 + y^2 = r^2",
+        "area",
+        'required maxlength="1200"',
+      ) + '<div class="scroll" id="preview"></div>',
+      action ? "Insert" : "Add to report",
+    ),
+  );
+  let box = $("#math textarea");
+  function preview() {
+    katex.render(box.value, $("#preview"), {
+      throwOnError: false,
+      displayMode: true,
+      maxSize: 10,
+    });
+  }
+  box.oninput = preview;
+  preview();
+  submit("#math", (d) => {
+    katex.renderToString(d.latex, { maxSize: 10 });
+    if (action) action(d.latex);
+    else
+      transfer({
+        title: "Equation",
+        html:
+          '<div data-type="block-math" data-latex="' + e(d.latex) + '"></div>',
+        insert: true,
+      });
+    dialog.close();
+  });
+}
+function apply() {
+  for (let [k, v] of Object.entries({
+    "--family": layout.font,
+    "--pad": layout.margin / 2.1 + "%",
+    "--size": layout.size + "pt",
+    "--leading": layout.spacing,
+  }))
+    $(".sheet").style.setProperty(k, v);
+  $("#head").textContent = layout.header;
+  $("#foot").textContent = layout.footer;
+}
+function format() {
+  modal(
+    "Page layout",
+    form(
+      "layout",
+      select(
+        "font",
+        titles.font,
+        ["Source", "Times New Roman", "Georgia", "Arial", "Inter"],
+        layout.font,
+      ) +
+        ["size", "spacing", "margin"]
+          .map((k, i) =>
+            field(
+              k,
+              titles[k],
+              layout[k],
+              "number",
+              [
+                'min="8" max="28" required',
+                'min="1" max="3" step=".05" required',
+                'min="10" max="40" required',
+              ][i],
+            ),
+          )
+          .join("") +
+        field("header", "Header", layout.header) +
+        field("footer", "Footer", layout.footer) +
+        '<div id="sample" class="panel">Preview of your paragraph spacing and font. Adjust the margins to match your department requirements.</div><label><input name="remember" type="checkbox"> Remember as my default on this device</label>',
+      "Apply layout",
+    ),
+  );
+  function preview() {
+    let f = $("#layout").elements;
+    Object.assign($("#sample").style, {
+      fontFamily: f.font.value,
+      fontSize: f.size.value + "pt",
+      lineHeight: f.spacing.value,
+      padding: f.margin.value + "px",
+    });
+  }
+  $("#layout").oninput = preview;
+  preview();
+  submit("#layout", ({ remember, ...d }) => {
+    layout = d;
+    if (remember) localStorage.layout = JSON.stringify(d);
+    apply();
+    changed();
+    dialog.close();
+  });
+}
+function snapshot() {
+  let html = editor.getHTML();
+  if (slides) deck[active] = { html, notes: $("#notes").value };
+  return { html, layout, refs, ...(slides ? { slides: deck } : {}) };
+}
+const title = () => $("#title").value.trim() || "Untitled";
+function changed() {
+  dirty = true;
+  $("#saved").textContent = "Unsaved";
+  clearTimeout(timer);
+  timer = setTimeout(() => save().catch((x) => toast(x.message)), 1100);
+  update();
+}
+async function save(force = false) {
+  if (busy) {
+    if (force) toast("A save is running.");
+    return;
+  }
+  if (!dirty && !force) return;
+  let body = snapshot(),
+    name = title();
+  if (!file && !force) {
+    try {
+      localStorage[cacheKey] = JSON.stringify({ body, title: name });
+      $("#saved").textContent = "Saved on device";
+      dirty = false;
+    } catch {
+      toast("Local storage is full. Download a copy now.");
+    }
+    return;
+  }
+  if (!user) {
+    await save(false);
+    toast("Saved on this device. Sign in for version history.");
+    return;
+  }
+  busy = true;
+  dirty = false;
+  try {
+    if (file)
+      Object.assign(
+        file,
+        await files("save", {
+          ...key(),
+          title: name,
+          body,
+          revision: file.revision,
+        }),
+      );
+    else {
+      file = await files("create", {
+        title: name,
+        kind: slides ? "slides" : "document",
+        body,
+      });
+      id = file.id;
+      file.access = "owner";
+      history.replaceState(null, "", location.pathname + "?file=" + id);
+      localStorage.removeItem(cacheKey);
+    }
+    $("#saved").textContent = "Saved · v" + file.revision;
+  } catch (x) {
+    dirty = true;
+    $("#saved").textContent = "Save failed";
+    throw x;
+  } finally {
+    busy = false;
+  }
+  if (dirty) changed();
+}
+function update() {
+  const headings = all(".tiptap h1,.tiptap h2,.tiptap h3");
+  $("#outline").innerHTML =
+    headings
+      .map(
+        (h, i) =>
+          '<button data-heading="' +
+          i +
+          '">' +
+          e(h.textContent || "Empty heading") +
+          "</button>",
+      )
+      .join("") || "<small>Use headings to navigate your work.</small>";
+  all("[data-heading]").forEach(
+    (b, i) =>
+      (b.onclick = () => headings[i].scrollIntoView({ block: "center" })),
+  );
+  $("#count").textContent =
+    (editor.getText().match(/[\p{L}\p{N}]+/gu) || []).length + " words";
+}
+function ask(label, body, fn, button = "Insert") {
+  modal(label, form("promptForm", body, button));
+  submit("#promptForm", async (d, f) => {
+    await fn(d, f);
+    dialog.close();
+  });
+}
+function insertMenu() {
+  let buttons = [
+    "Equation",
+    "Image with caption",
+    "Table",
+    "Add row",
+    "Add column",
+    "Remove table",
+    "Hyperlink",
+    "Code block",
+    "Bulleted list",
+    "Numbered list",
+    "Contents",
+    "Table of figures",
+    "Table of tables",
+    "Endnote",
+    "Special symbol",
+    "Horizontal rule",
+    "Find and replace",
+  ];
+  modal(
+    "Insert and edit",
+    '<div class="actions">' +
+      buttons
+        .map(
+          (label, i) => '<button data-act="' + i + '">' + label + "</button>",
+        )
+        .join("") +
+      '</div><p class="hint">Generated lists reflect the current document. Update them after editing headings or captions.</p>',
+  );
+  all("[data-act]").forEach((b, i) =>
+    on(b, () => {
+      dialog.close();
+      const cmd = () => editor.chain().focus();
+      if (i === 0) startMath((latex) => cmd().insertBlockMath({ latex }).run());
+      if (i === 1)
+        ask(
+          "Image and caption",
+          field(
+            "image",
+            "PNG or JPEG",
+            "",
+            "file",
+            'required accept="image/png,image/jpeg"',
+          ) +
+            field("alt", "Describe the image", "", "text", "required") +
+            field("caption", "Caption"),
+          async (d, f) => {
+            let src = await readFile(f.elements.image.files[0]);
+            if (!/^data:image\/(png|jpeg);base64,/.test(src))
+              throw Error("Choose PNG or JPEG.");
+            cmd()
+              .setImage({ src, alt: d.alt })
+              .insertContent(
+                "<p>Figure " +
+                  all(".tiptap img").length +
+                  ". " +
+                  e(d.caption) +
+                  "</p>",
+              )
+              .run();
+          },
+        );
+      if (i === 2)
+        ask(
+          "Table",
+          field("rows", "Rows", 3, "number", 'required min="1" max="50"') +
+            field("cols", "Columns", 3, "number", 'required min="1" max="12"') +
+            field("caption", "Caption"),
+          (d) =>
+            cmd()
+              .insertTable({
+                rows: +d.rows,
+                cols: +d.cols,
+                withHeaderRow: true,
+              })
+              .focus("end")
+              .insertContent(
+                "<p>Table " +
+                  (all(".tiptap table").length + 1) +
+                  ". " +
+                  e(d.caption) +
+                  "</p>",
+              )
+              .run(),
+        );
+      if (
+        i >= 3 &&
+        i <= 5 &&
+        !cmd()[["addRowAfter", "addColumnAfter", "deleteTable"][i - 3]]().run()
+      )
+        toast("Select a table cell first.");
+      if (i === 6)
+        ask(
+          "Hyperlink",
+          field("url", "HTTPS link", "https://", "url", "required") +
+            field("label", "Link text", "", "text", "required"),
+          (d) => {
+            if (!/^https:\/\//.test(d.url)) throw Error("Use HTTPS.");
+            cmd()
+              .insertContent(
+                '<a href="' + e(d.url) + '">' + e(d.label) + "</a>",
+              )
+              .run();
+          },
+        );
+      if (i >= 7 && i <= 9)
+        cmd()
+          [
+            ["toggleCodeBlock", "toggleBulletList", "toggleOrderedList"][i - 7]
+          ]()
+          .run();
+      if (i >= 10 && i <= 12) {
+        let entries = all(
+          i === 10 ? ".tiptap h2,.tiptap h3" : ".tiptap p",
+        ).filter(
+          (h) =>
+            i === 10 ||
+            h.textContent.startsWith(i === 11 ? "Figure " : "Table "),
+        );
+        if (!entries.length) return toast("Add headings or captions first.");
+        cmd()
+          .insertContent(
+            "<p><strong>" +
+              buttons[i] +
+              "</strong></p><ol>" +
+              entries.map((x) => "<li>" + e(x.textContent) + "</li>").join("") +
+              "</ol>",
+          )
+          .run();
+      }
+      if (i === 13)
+        ask("Endnote", field("note", "Note", "", "area", "required"), (d) => {
+          let n =
+            all(".tiptap p").filter((x) => /^Note \d+\./.test(x.textContent))
+              .length + 1;
+          cmd()
+            .insertContent("[" + n + "]")
+            .run();
+          cmd()
+            .focus("end")
+            .insertContent("<p>Note " + n + ". " + e(d.note) + "</p>")
+            .run();
+        });
+      if (i === 14)
+        ask(
+          "Special symbol",
+          select("symbol", "Symbol", [..."ΔθπλμΩαβγσ∑∫∞√≈±≤≥→°"]),
+          (d) => cmd().insertContent(d.symbol).run(),
+        );
+      if (i === 15) cmd().setHorizontalRule().run();
+      if (i === 16)
+        ask(
+          "Find and replace",
+          field("find", "Find text", "", "text", "required") +
+            field("replace", "Replace with"),
+          (d) => {
+            const tr = editor.state.tr,
+              changes = [];
+            editor.state.doc.descendants((node, pos) => {
+              if (node.isText && node.text.includes(d.find))
+                changes.push([pos, node]);
+            });
+            for (let [pos, node] of changes.reverse()) {
+              let txt = node.text.replaceAll(d.find, () => d.replace);
+              tr.insertText(txt, pos, pos + node.nodeSize);
+            }
+            editor.view.dispatch(tr);
+            if (!changes.length)
+              throw Error("No matches in a single text run.");
+          },
+          "Replace all",
+        );
+    }),
+  );
+}
+async function loadImport() {
+  ask(
+    "Import a working copy",
+    "<p>Extract text and simple tables. Layout, equations, media and comments can be lost. Scanned PDFs need OCR first. Keep your original.</p>" +
+      field(
+        "file",
+        "File up to 4.5 MB",
+        "",
+        "file",
+        'required accept=".docx,.pdf,.pptx,.md,.html,.txt,.csv,.xlsx"',
+      ) +
+      select("mode", "Placement", ["Append", "Replace"]),
+    async (d, f) => {
+      const a = await convert(f.elements.file.files[0]);
+      if (slides && a.slides) {
+        snapshot();
+        deck = d.mode === "Replace" ? a.slides : deck.concat(a.slides);
+        go(0, false);
+      } else if (d.mode === "Replace")
+        editor.commands.setContent(clean(a.html));
+      else editor.chain().focus("end").insertContent(clean(a.html)).run();
+      changed();
+    },
+    "Import",
+  );
+}
+async function exportFile() {
+  let body = snapshot();
+  modal(
+    "Export a copy",
+    '<p>Use print preview to save a PDF. Word and PowerPoint simplify rich layout and show math as LaTeX. PowerPoint keeps the first image on each slide.</p><div class="actions">' +
+      (slides ? ["pptx", "pdf"] : ["docx", "pdf", "md", "txt", "html"])
+        .map(
+          (v) =>
+            '<button data-export="' + v + '">' + v.toUpperCase() + "</button>",
+        )
+        .join("") +
+      "</div>",
+  );
+  all("[data-export]").forEach((b) =>
+    on(b, async () => {
+      const format = b.dataset.export;
+      if (format === "pdf") {
+        dialog.close();
+        if (slides)
+          $("#print").innerHTML = deck
+            .map(
+              (s) =>
+                '<section class="slideprint">' + clean(s.html) + "</section>",
+            )
+            .join("");
+        window.print();
+        return;
+      }
+      let blob =
+        format === "txt"
+          ? editor.getText()
+          : await api(
+              "convert",
+              { action: "export", format, title: title(), ...body },
+              true,
+            );
+      download(title() + "." + format, blob);
+      dialog.close();
+    }),
+  );
+}
+function go(i, remember = true) {
+  if (remember) snapshot();
+  active = i;
+  editor.commands.setContent(clean(deck[i].html), { emitUpdate: false });
+  $("#notes").value = deck[i].notes || "";
+  $("#slides").innerHTML = deck
+    .map(
+      (s, j) =>
+        '<button class="' +
+        (i === j ? "active" : "") +
+        '" data-slide="' +
+        j +
+        '">Slide ' +
+        (j + 1) +
+        "</button>",
+    )
+    .join("");
+  all("[data-slide]").forEach((b, j) => (b.onclick = () => go(j)));
+  update();
+}
+async function share() {
+  if (!file || shared) return toast("Save to your own account first.");
+  const display = (token) =>
+    token
+      ? '<label>Anyone with this link has the selected access<input readonly value="' +
+        location.origin +
+        "/shared/#" +
+        e(token) +
+        '"></label>'
+      : "Private";
+  modal(
+    "Share document",
+    form(
+      "shareForm",
+      select(
+        "access",
+        "Permission",
+        ["private", "view", "comment", "edit"],
+        file.mode,
+      ) +
+        "<p>Changing access replaces the previous link. Choose Private to revoke it. Writing requires sign-in.</p>",
+      "Apply permission",
+    ) +
+      '<div id="linkResult">' +
+      display(file.link) +
+      "</div>",
+  );
+  submit("#shareForm", async (d) => {
+    let x = await files("share", { id, ...d });
+    file.link = x.link;
+    file.mode = d.access;
+    $("#linkResult").innerHTML = display(x.link);
+  });
+}
+async function historyList() {
+  if (!id || shared) return toast("Save a version in your workspace first.");
+  let { items } = await files("history", { id });
+  modal(
+    "Version history",
+    items
+      .map(
+        (v) =>
+          "<p>" +
+          e(v.title) +
+          " · " +
+          new Date(v.created).toLocaleString() +
+          ' <button data-version="' +
+          v.number +
+          '">Restore v' +
+          v.number +
+          "</button></p>",
+      )
+      .join("") || "<p>Earlier versions appear after the next save.</p>",
+  );
+  all("[data-version]").forEach((b) =>
+    on(b, async () => {
+      let v = await files("version", { id, number: +b.dataset.version });
+      $("#title").value = v.title;
+      load(v.body);
+      changed();
+      dialog.close();
+    }),
+  );
+}
+async function comments() {
+  if (!file) return toast("Save a document first.");
+  let { comments } = await files("get", key());
+  modal(
+    "Comments",
+    comments
+      .map(
+        (c) =>
+          '<div class="item">' +
+          (c.parent ? "↳ " : "") +
+          "<strong>" +
+          e(c.name) +
+          "</strong> " +
+          e(c.text) +
+          "</div>",
+      )
+      .join("") +
+      (user && file.access !== "view"
+        ? form(
+            "comment",
+            select("parent", "Thread", [
+              ["", "New comment"],
+              ...comments.map((c) => [c.id, c.text.slice(0, 40)]),
+            ]) +
+              field("text", "Feedback or suggestion", "", "area", "required"),
+            "Post comment",
+          )
+        : "<p>Read-only session</p>"),
+  );
+  submit("#comment", async (d) => {
+    await files("comment", { ...key(), ...d });
+    await commentsRefresh();
+  });
+}
+const commentsRefresh = () => comments();
+function load(body) {
+  layout = {
+    ...defaults,
+    ...(body.layout || JSON.parse(localStorage.layout || "{}")),
+  };
+  refs = body.refs || [];
+  if (slides) {
+    deck = body.slides || [
+      { html: body.html || "<h1>Presentation title</h1><p></p>", notes: "" },
+    ];
+    go(0, false);
+  } else
+    editor.commands.setContent(clean(body.html || "<p></p>"), {
+      emitUpdate: false,
+    });
+  apply();
+  update();
+}
+export async function start() {
+  if (page.type === "equation") {
+    app.innerHTML =
+      '<button class="primary" id="mathButton">Open equation editor</button>';
+    on("#mathButton", () => startMath());
+    startMath();
+    return;
+  }
+  cacheKey = "draft-" + (user?.id || "guest") + page.path;
+  if (shared || id) file = await files("get", key());
+  let incoming = take(),
+    cached =
+      !file && !query.has("new")
+        ? JSON.parse(localStorage[cacheKey] || "null")
+        : null;
+  let doc =
+    file || (incoming ? { body: incoming, title: incoming.title } : cached);
+  if (!doc)
+    doc = {
+      title: page.sections ? page.title.replace(" Template", "") : "Untitled",
+      body: {
+        html: page.sections
+          ? "<h1>" +
+            e(page.title.replace(" Template", "")) +
+            "</h1>" +
+            page.sections.map((x) => "<h2>" + e(x) + "</h2><p></p>").join("")
+          : "",
+      },
+    };
+  const read = shared && (!user || file.access !== "edit");
+  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${!shared ? icon("Share2", "Share") + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
+ <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
+ <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div></aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
+  editor = new Editor({
+    element: $("#paper"),
+    editable: !read,
+    extensions: [
+      StarterKit.configure({ codeBlock: false, link: { openOnClick: false } }),
+      TableKit,
+      Image.configure({ allowBase64: true }),
+      Mathematics.configure({
+        katexOptions: { throwOnError: false, maxSize: 10 },
+      }),
+      TextAlign.configure({ types: ["heading", "paragraph"] }),
+      TextStyleKit,
+      CodeBlock.configure({ lowlight: createLowlight(common) }),
+    ],
+    editorProps: {
+      attributes: {
+        "aria-label": "Document body",
+        role: "textbox",
+        "aria-multiline": "true",
+      },
+    },
+    onUpdate: changed,
+    onSelectionUpdate: ({ editor: ed }) => {
+      for (let k of ["Bold", "Italic", "Underline"])
+        $("#" + k).classList.toggle("active", ed.isActive(k.toLowerCase()));
+      $("#heading").selectedIndex = ed.getAttributes("heading").level || 0;
+    },
+  });
+  load(doc.body);
+  $("#saved").textContent = file
+    ? file.access + " · v" + file.revision
+    : cached
+      ? "Recovered local draft"
+      : "Local draft";
+  if (incoming && cached?.body.html && incoming.insert && !file) {
+    modal(
+      "Start a report or append?",
+      '<p>A draft is saved on this device.</p><button id="append">Append to draft</button> <button id="fresh">Use new report</button>',
+    );
+    on("#append", () => {
+      $("#title").value = cached.title;
+      load(cached.body);
+      editor.chain().focus("end").insertContent(clean(incoming.html)).run();
+      dialog.close();
+    });
+    on("#fresh", () => {
+      changed();
+      dialog.close();
+    });
+  } else if (incoming) changed();
+  on("#title", changed, "input");
+  on("#notes", changed, "input");
+  for (let [id, command] of Object.entries({
+    Undo2: "undo",
+    Redo2: "redo",
+    Bold: "toggleBold",
+    Italic: "toggleItalic",
+    Underline: "toggleUnderline",
+  }))
+    on("#" + id, () => editor.chain().focus()[command]().run());
+  on(
+    "#heading",
+    (ev) => {
+      let level = ev.target.selectedIndex;
+      level
+        ? editor.chain().focus().setHeading({ level }).run()
+        : editor.chain().focus().setParagraph().run();
+    },
+    "change",
+  );
+  on(
+    "#align",
+    (ev) => editor.chain().focus().setTextAlign(ev.target.value).run(),
+    "change",
+  );
+  on("#insert", insertMenu);
+  on("#layoutBtn", format);
+  on("#import", loadImport);
+  on("#export", exportFile);
+  on("#save", () => save(true));
+  on("#Share2", share);
+  on("#History", historyList);
+  on("#comments", comments);
+  on("#Columns2", () => $(".desk").classList.toggle("focus"));
+  on("#Maximize", () =>
+    document.fullscreenElement
+      ? document.exitFullscreen()
+      : app.requestFullscreen(),
+  );
+  on("#check", async () => {
+    await save();
+    transfer(
+      {
+        ...snapshot(),
+        title: title(),
+        back: location.pathname + location.search + location.hash,
+      },
+      "/tools/assignment-requirement-checker/",
+    );
+  });
+  on("#cite", async () => {
+    (await import("./refs.js")).panel(refs, (html) => {
+      if (html) editor.chain().focus().insertContent(html).run();
+      changed();
+    });
+  });
+  on("#addSlide", () => {
+    snapshot();
+    deck.push({ html: "<h2>New slide</h2><p></p>", notes: "" });
+    go(deck.length - 1, false);
+    changed();
+  });
+  on("#remove", () => {
+    if (deck.length > 1) {
+      deck.splice(active, 1);
+      go(0, false);
+      changed();
+    }
+  });
+  for (let [id, step] of [
+    ["up", -1],
+    ["down", 1],
+  ])
+    on("#" + id, () => {
+      let i = active + step;
+      if (!deck[i]) return;
+      snapshot();
+      [deck[i], deck[active]] = [deck[active], deck[i]];
+      go(i, false);
+      changed();
+    });
+  on("#present", () => $(".stage").requestFullscreen());
+  on(
+    document,
+    (ev) => {
+      if (
+        slides &&
+        document.fullscreenElement === $(".stage") &&
+        ["ArrowLeft", "ArrowRight"].includes(ev.key)
+      ) {
+        let i = active + (ev.key === "ArrowRight" ? 1 : -1);
+        if (deck[i]) go(i);
+      }
+      if (!read && (ev.metaKey || ev.ctrlKey) && ev.key === "s") {
+        ev.preventDefault();
+        save(true).catch((x) => toast(x.message));
+      }
+    },
+    "keydown",
+  );
+  window.addEventListener("beforeunload", (ev) => {
+    if ((dirty || busy) && !read) {
+      ev.preventDefault();
+      ev.returnValue = true;
+    }
+  });
+  if (page.mode === "format") format();
+}

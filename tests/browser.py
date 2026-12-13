@@ -1,0 +1,303 @@
+"""Run against a fresh local migrated DB and file email backend only."""
+
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+import os, re, time, json, secrets, uuid, tempfile, zipfile, email, email.policy
+
+base = "http://127.0.0.1:8000"
+out = Path(os.getenv("QA_DIR", "qa-output"))
+out.mkdir(exist_ok=True)
+errors = []
+
+
+def setup(page):
+    page.set_default_timeout(8000)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on(
+        "response",
+        lambda r: errors.append([r.status, r.url]) if r.status >= 400 else None,
+    )
+
+
+def go(p, path):
+    p.goto(base + path)
+    p.locator(".loading").wait_for(state="hidden")
+    p.wait_for_selector("main")
+    p.evaluate("document.fonts.ready")
+
+
+def shot(p, name):
+    p.wait_for_timeout(250)
+    p.screenshot(path=out / (name + ".png"))
+
+
+def register(browser, role):
+    p = browser.new_page(viewport={"width": 1366, "height": 960})
+    setup(p)
+    addr = uuid.uuid4().hex[:10] + "@example.test"
+    pw = secrets.token_urlsafe(18)
+    go(p, "/account/")
+    p.click("#other")
+    p.fill("[name=name]", {"teacher": "Alex", "student": "Sam"}[role])
+    p.select_option("[name=role]", role)
+    p.fill("[name=email]", addr)
+    p.fill("[name=password]", pw)
+    p.check("[name=adult]")
+    p.click("#auth button")
+    p.wait_for_selector("#message:has-text('email')")
+    mail = max(Path("outbox").glob("*.log"), key=lambda x: x.stat().st_mtime)
+    msg = email.message_from_bytes(mail.read_bytes(), policy=email.policy.default)
+    assert msg["to"] == addr
+    link = re.search(r"/verify/#[\w/-]+", msg.get_content())[0]
+    go(p, link)
+    p.fill("#confirm [name=password]", pw)
+    p.click("#confirm button")
+    p.wait_for_url("**/account/")
+    p.fill("[name=email]", addr)
+    p.fill("[name=password]", pw)
+    p.click("#auth button")
+    p.wait_for_url("**/workspace/")
+    p.wait_for_selector("#items")
+    return p
+
+
+def export(p, ext):
+    p.click("#export")
+    with p.expect_download() as d:
+        p.click("[data-export=" + ext + "]")
+    path = out / ("coursework." + ext)
+    d.value.save_as(path)
+    return path
+
+
+def flows(b):
+    teacher = register(b, "teacher")
+    student = register(b, "student")
+    print("PASS local email activation, login, workspace")
+    go(teacher, "/tools/academic-rubric-calculator/")
+    teacher.fill("[name=points]", "7")
+    teacher.click("#save")
+    teacher.wait_for_url("**/?file=*")
+    go(teacher, "/classes/")
+    teacher.click("#create")
+    teacher.fill("[name=name]", "Mechanics • Lab 2")
+    teacher.fill("[name=subject]", "Physics")
+    teacher.click("#createForm button")
+    teacher.click("[data-invite]")
+    invite = teacher.input_value("dialog input").removeprefix(base)
+    teacher.click("#X")
+    go(student, invite)
+    student.click("#join")
+    student.wait_for_url("**/classes/")
+    student.wait_for_selector("#groups h2")
+    teacher.click("[data-task]")
+    teacher.fill("[name=title]", "Range and launch angle")
+    teacher.fill(
+        "[name=instructions]",
+        "Compare predicted ranges. Explain why the maximum occurs near 45 degrees.",
+    )
+    teacher.fill("[name=due]", "2027-04-10T12:00")
+    teacher.select_option("[name=simulation]", "/simulations/projectile-motion/")
+    teacher.select_option("[name=rubric]", index=1)
+    teacher.locator("dialog summary").click()
+    teacher.fill("[name=headings]", "Method\nResults\nDiscussion")
+    teacher.check("[name=published]")
+    teacher.click("#assignment button")
+    teacher.wait_for_selector("[data-bulk]")
+    print("PASS rubric, roster, assignment publish")
+    go(student, "/simulations/projectile-motion/")
+    student.fill("#p0", "20")
+    student.fill("#p1", "45")
+    assert "40.775" in student.inner_text("#stats")
+    student.click("#step")
+    student.click("#stage summary")
+    student.click("#record")
+    student.click("#stage summary")
+    student.evaluate("scrollTo(0,0)")
+    shot(student, "simulation")
+    student.click("#send")
+    student.wait_for_selector(".tiptap img")
+    assert "40.775" in student.inner_text(".tiptap")
+    student.locator(".tiptap h2").first.locator("xpath=following-sibling::p[1]").click()
+    student.keyboard.type(
+        "Compare horizontal range at fixed initial speed across launch angles."
+    )
+    student.locator(".tiptap h2").nth(3).locator(
+        "xpath=following-sibling::p[1]"
+    ).click()
+    student.keyboard.type(
+        "The calculated range peaks at 45 degrees because sin(2θ) reaches its maximum there."
+    )
+    student.fill("#title", "Projectile motion • Range and angle")
+    student.click("#save")
+    student.wait_for_url("**/?file=*")
+    student.wait_for_timeout(1450)
+    student.evaluate("scrollTo(0,530)")
+    shot(student, "editor")
+    assert student.evaluate(
+        "document.querySelector('.sheet').getBoundingClientRect().bottom <= document.querySelector('.tips').getBoundingClientRect().top"
+    )
+    student.evaluate("scrollTo(0,0)")
+    doc = export(student, "docx")
+    with zipfile.ZipFile(doc) as z:
+        assert "word/media/image1.png" in z.namelist() and b"40.775" in z.read(
+            "word/document.xml"
+        )
+    student.click("#check")
+    student.wait_for_selector("#findings h3")
+    assert "0 issues" in student.inner_text("#findings")
+    shot(student, "checker")
+    print("PASS simulation to report, DOCX image and requirement checks")
+    go(student, "/workspace/")
+    student.locator("#items a").first.click()
+    student.wait_for_selector(".tiptap img")
+    student.click("#Share2")
+    student.select_option("[name=access]", "edit")
+    student.click("#shareForm button")
+    student.wait_for_selector("#linkResult input")
+    shared = student.input_value("#linkResult input").removeprefix(base)
+    student.click("#X")
+    go(teacher, shared)
+    teacher.wait_for_selector(".tiptap img")
+    teacher.click("#comments")
+    teacher.fill("[name=text]", "Please include units.")
+    teacher.click("#comment button")
+    teacher.wait_for_selector("dialog .item")
+    teacher.click("#X")
+    teacher.locator(".tiptap").press("Control+End")
+    teacher.keyboard.type(" Range in meters.")
+    teacher.click("#save")
+    teacher.wait_for_selector("#saved:has-text('Saved ·')")
+    student.reload()
+    student.wait_for_selector(".tiptap img")
+    assert "Range in meters." in student.inner_text(".tiptap")
+    student.click("#Share2")
+    student.select_option("[name=access]", "private")
+    student.click("#shareForm button")
+    student.wait_for_selector("#linkResult:has-text('Private')")
+    student.click("#X")
+    print("PASS shared edit, comment and revoke")
+    go(student, "/classes/")
+    student.click("[data-submit]")
+    student.click("#preflight")
+    student.wait_for_selector("#findings h3")
+    student.click("#submitForm button.primary")
+    student.wait_for_selector("[data-read]")
+    go(teacher, "/classes/")
+    teacher.click("[data-bulk]")
+    teacher.wait_for_selector("dialog table")
+    teacher.click("#X")
+    teacher.click("[data-read]")
+    teacher.fill("[name=score0]", "8")
+    teacher.fill("[name=feedback]", "Good model. Add an explanation of drag.")
+    teacher.check("[name=revision]")
+    teacher.click("#grade button")
+    teacher.wait_for_selector("text=Good model. Add an explanation of drag.")
+    go(student, "/classes/")
+    student.click("[data-submit]")
+    student.click("#submitForm button.primary")
+    student.wait_for_selector("text=Attempt 2")
+    go(teacher, "/classes/")
+    teacher.locator("[data-read]").first.click()
+    teacher.fill("[name=score0]", "9")
+    teacher.fill("[name=feedback]", "Accepted, with clearly labeled simulated data.")
+    teacher.click("#grade button")
+    teacher.wait_for_selector("text=Accepted, with clearly labeled simulated data.")
+    shot(teacher, "teacher")
+    print("PASS submission, bulk check, revision, resubmission and grading")
+    go(student, "/tools/assignment-formatter/")
+    student.fill("[name=margin]", "25")
+    student.click("#layout button")
+    student.click("#import")
+    student.set_input_files("[name=file]", doc)
+    student.select_option("[name=mode]", "Replace")
+    student.click("#promptForm button")
+    student.wait_for_selector(".tiptap h2")
+    assert "40.775" in student.inner_text(".tiptap")
+    assert export(student, "docx").stat().st_size > 1000
+    print("PASS DOCX import, format and re-export")
+    go(student, "/tools/academic-presentation/")
+    student.locator(".tiptap h1").click()
+    student.keyboard.press("Control+a")
+    student.keyboard.type("Projectile motion")
+    student.keyboard.press("Enter")
+    student.keyboard.type("At 20 m/s and 45 degrees, the ideal range is 40.775 m.")
+    student.click("#addSlide")
+    student.locator(".tiptap h2").click()
+    student.keyboard.press("Control+a")
+    student.keyboard.type("Model limitations")
+    student.keyboard.press("Enter")
+    student.keyboard.type(
+        "Air resistance is neglected. Launch and landing heights are equal."
+    )
+    student.fill("#notes", "Compare these assumptions to real observations.")
+    path = export(student, "pptx")
+    with zipfile.ZipFile(path) as z:
+        assert b"Model limitations" in z.read(
+            "ppt/slides/slide2.xml"
+        ) and b"Compare these" in z.read("ppt/notesSlides/notesSlide2.xml")
+    print("PASS editable presentation with notes")
+    go(student, "/account/")
+    student.select_option("[name=role]", "researcher")
+    student.click("#profile button")
+    student.wait_for_url("**/workspace/")
+    go(student, "/templates/research-paper/")
+    student.click("#cite")
+    student.fill("[name=family]", "Newton")
+    student.fill("[name=given]", "Isaac")
+    student.fill("[name=year]", "1687")
+    student.fill("[name=title]", "Philosophiæ Naturalis Principia Mathematica")
+    student.click("#manual button")
+    student.wait_for_selector("#use")
+    for style in ["apa", "ieee", "mla", "vancouver", "harvard1", "chicago"]:
+        student.select_option("[name=style]", style)
+        assert "Newton" in student.inner_text("#bib")
+    student.click("[data-cite]")
+    student.click("#cite")
+    student.click("#use")
+    assert "Newton" in student.inner_text(".tiptap")
+    student.click("#import")
+    student.set_input_files(
+        "[name=file]",
+        {
+            "name": "values.csv",
+            "mimeType": "text/csv",
+            "buffer": b"Time,Temp\n0,20\n1,23",
+        },
+    )
+    student.click("#promptForm button")
+    student.wait_for_selector(".tiptap table")
+    student.click("#insert")
+    student.click('[data-act="0"]')
+    student.click("#math button")
+    student.wait_for_selector(".tiptap .katex")
+    assert export(student, "docx").stat().st_size > 1000
+    print("PASS researcher role, six bibliography styles, citation, table and equation")
+    go(student, "/tools/chemical-equation-balancer/")
+    student.wait_for_selector("#result h2")
+    assert "4Fe" in student.inner_text("#result")
+    go(student, "/tools/molar-mass-calculator/")
+    student.wait_for_selector("#result h2")
+    assert "74." in student.inner_text("#result")
+    print("PASS chemistry")
+    assert not errors, errors
+
+
+if __name__ == "__main__":
+    with sync_playwright() as w:
+        b = w.chromium.launch(
+            executable_path=os.getenv("BROWSER") or None, args=["--no-sandbox"]
+        )
+        try:
+            flows(b)
+        except:
+            for i, context in enumerate(b.contexts):
+                for p in context.pages:
+                    print(
+                        p.url.split("#")[0],
+                        p.inner_text("#message"),
+                        p.inner_text("dialog")[:250],
+                    )
+                    shot(p, "debug" + str(i))
+            print(errors)
+            raise

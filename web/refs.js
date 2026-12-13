@@ -1,0 +1,164 @@
+import { Cite, plugins } from "@citation-js/core";
+import "@citation-js/plugin-csl";
+import "@citation-js/plugin-bibtex";
+import "@citation-js/plugin-ris";
+import ieee from "./styles/ieee.csl";
+import mla from "./styles/modern-language-association.csl";
+import chicago from "./styles/chicago-author-date.csl";
+import {
+  $,
+  all,
+  app,
+  page,
+  user,
+  api,
+  modal,
+  dialog,
+  form,
+  field,
+  submit,
+  select,
+  download,
+  on,
+  files,
+  toast,
+  query,
+  e,
+  transfer,
+} from "./ui.js";
+for (let [key, style] of Object.entries({ ieee, mla, chicago }))
+  plugins.config.get("@csl").styles.add(key, style);
+let style = "apa";
+function draw(refs, insert) {
+  let inside = !!insert;
+  let markup = `<div class="${inside ? "stack" : "split"}"><section class="stack ${inside ? "" : "panel"}"><h3>Source details</h3>${form("manual", field("family", "Family name", "", "text", "required") + field("given", "Given name") + field("title", "Title", "", "text", "required") + field("year", "Year", "", "number", 'required min="1" max="9999"') + field("journal", "Journal or book series") + field("doi", "DOI, if available"), "Add reference")}
+ <details><summary>Look up a DOI</summary>${form("lookup", "<p>Only the DOI is sent to Crossref.</p>" + field("doi", "DOI", "", "text", "required"), "Look up")}</details>
+ <details><summary>Import BibTeX or RIS</summary>${form("importRefs", field("records", "Paste records", "", "area", 'required maxlength="80000"'), "Import records")}</details></section>
+ <section class="stack ${inside ? "" : "panel"}"><h3>Bibliography</h3>${select(
+   "style",
+   "Citation style",
+   [
+     ["apa", "APA"],
+     ["ieee", "IEEE"],
+     ["mla", "MLA"],
+     ["chicago", "Chicago author-date"],
+     ["harvard1", "Harvard"],
+     ["vancouver", "Vancouver"],
+   ],
+   style,
+ )}<div id="bib"></div>
+ ${refs.length ? '<div class="actions"><button class="primary" id="use">' + (insert ? "Insert bibliography" : "Add to report") + '</button><button id="bibtex">BibTeX</button><button id="ris">RIS</button>' + (user && !insert ? '<button id="store">Save collection</button>' : "") + "</div>" : ""}
+ <small>Review missing fields and the order of numeric citations before submission. Entries are inserted as text.</small></section></div>`;
+  if (inside) modal("Citations", markup);
+  else app.innerHTML = markup;
+  function add(list) {
+    let n = 0;
+    for (let r of list) {
+      if (!r.title) throw Error("A record needs a title.");
+      if (
+        refs.some(
+          (old) =>
+            (r.DOI && old.DOI?.toLowerCase() === r.DOI.toLowerCase()) ||
+            (old.title.toLowerCase() === r.title.toLowerCase() &&
+              old.issued?.["date-parts"]?.[0]?.[0] ===
+                r.issued?.["date-parts"]?.[0]?.[0]),
+        )
+      )
+        continue;
+      refs.push({ ...r, id: crypto.randomUUID() });
+      n++;
+    }
+    if (!n) throw Error("No new references. Check for duplicates.");
+    insert?.();
+    draw(refs, insert);
+  }
+  submit("#manual", (d) =>
+    add([
+      {
+        title: d.title,
+        type: d.journal ? "article-journal" : "book",
+        author: [{ family: d.family, given: d.given }],
+        issued: { "date-parts": [[+d.year]] },
+        "container-title": d.journal,
+        DOI: d.doi,
+      },
+    ]),
+  );
+  submit("#lookup", async (d) => add([await api("doi", d)]));
+  submit("#importRefs", (d) => add(new Cite(d.records).data));
+  on(
+    "[name=style]",
+    (ev) => {
+      style = ev.target.value;
+      draw(refs, insert);
+    },
+    "change",
+  );
+  if (!refs.length) {
+    $("#bib").textContent = "Add a source to see its formatted reference.";
+    return;
+  }
+  let cite = new Cite(refs),
+    opts = { style, format: "text", lang: "en-US" };
+  let bib = cite.format("bibliography", opts).trim();
+  $("#bib").innerHTML =
+    '<div style="white-space:pre-line">' +
+    e(bib) +
+    "</div>" +
+    refs
+      .map(
+        (ref, i) =>
+          '<div class="item"><small>' +
+          e(ref.title) +
+          (ref.author?.length && ref.issued ? "" : " · Check author and year") +
+          '</small><div class="actions">' +
+          (inside ? '<button data-cite="' + i + '">Cite</button>' : "") +
+          '<button data-remove="' +
+          i +
+          '">Remove</button></div></div>',
+      )
+      .join("");
+  all("[data-cite]").forEach((b, i) =>
+    on(b, () => {
+      let text = cite.format("citation", { ...opts, entry: [refs[i].id] });
+      insert(" " + e(text));
+      dialog.close();
+    }),
+  );
+  all("[data-remove]").forEach((b, i) =>
+    on(b, () => {
+      refs.splice(i, 1);
+      insert?.();
+      draw(refs, insert);
+    }),
+  );
+  on("#use", () => {
+    let html =
+      "<h2>References</h2>" +
+      bib
+        .split("\n")
+        .map((line) => "<p>" + e(line) + "</p>")
+        .join("");
+    if (inside) {
+      insert(html);
+      dialog.close();
+    } else transfer({ title: "References", html, refs, insert: true });
+  });
+  for (let key of ["ris", "bibtex"])
+    on("#" + key, () =>
+      download("sources." + (key === "ris" ? "ris" : "bib"), cite.format(key)),
+    );
+  on("#store", async () => {
+    await files("create", {
+      title: refs[0].title.slice(0, 150) + " • Sources",
+      kind: "references",
+      body: { refs },
+    });
+    toast("Collection saved");
+  });
+}
+export const panel = draw;
+export async function start() {
+  const id = query.get("file");
+  draw(id ? (await files("get", { id })).body.refs : []);
+}
