@@ -210,7 +210,61 @@ function snapshot() {
   };
 }
 const title = () => $("#title").value.trim() || "Untitled";
+let live,
+  lostAccess = false,
+  merging = false;
+async function beginLive() {
+  if (live || !user || slides || !file || file.mode !== "edit") return;
+  const { connect } = await import("./live.js");
+  const metadata = () =>
+    JSON.parse(
+      JSON.stringify({ title: title(), layout, refs, rules: reviewRules }),
+    );
+  live = connect(
+    editor,
+    file,
+    key,
+    snapshot,
+    metadata,
+    (m) => {
+      $("#title").value = m.title;
+      layout = m.layout;
+      refs = m.refs;
+      reviewRules = m.rules;
+      apply();
+      update();
+    },
+    (fn) => {
+      merging = true;
+      try {
+        fn();
+      } finally {
+        merging = false;
+      }
+    },
+    (reason) => {
+      live = null;
+      if (reason) {
+        lostAccess = true;
+        editor.setEditable(false);
+        $("#saved").textContent = reason;
+        toast(reason);
+      }
+    },
+    (ok) => {
+      dirty = !ok;
+      $("#saved").textContent = ok
+        ? "Saved · v" + file.revision
+        : "Reconnect to sync edits";
+    },
+  );
+  await live.sync();
+}
 function changed() {
+  if (merging) {
+    update();
+    return;
+  }
   dirty = true;
   $("#saved").textContent = "Unsaved";
   clearTimeout(timer);
@@ -218,6 +272,8 @@ function changed() {
   update();
 }
 async function save(force = false) {
+  if (lostAccess) return toast("Save a copy to keep your changes.");
+  if (live) return live.sync();
   if (busy) {
     if (force) toast("A save is running.");
     return;
@@ -592,9 +648,12 @@ async function share() {
       "</div>",
   );
   submit("#shareForm", async (d) => {
+    await save();
     let x = await files("share", { id, ...d });
+    live?.stop();
     file.link = x.link;
     file.mode = d.access;
+    await beginLive();
     $("#linkResult").innerHTML = display(x.link);
   });
 }
@@ -835,9 +894,18 @@ export async function start() {
       ? document.exitFullscreen()
       : app.requestFullscreen(),
   );
+  await beginLive();
   if (file && !slides) {
     setInterval(async () => {
-      if (document.hidden || busy || dirty || dialog.open || editor.isFocused)
+      if (
+        live ||
+        lostAccess ||
+        document.hidden ||
+        busy ||
+        dirty ||
+        dialog.open ||
+        editor.isFocused
+      )
         return;
       try {
         const remote = await files("head", key());

@@ -103,27 +103,21 @@ def worker(op, d):
     require(op in ["chem", "import", "export"])
     if op == "export":
         require(ext in ("docx", "pptx", "html", "md"))
-    proc = subprocess.run(
-        [sys.executable, str(settings.BASE_DIR / "academy/worker.py"), op],
-        input=json.dumps(d).encode(),
-        env={"OPENBLAS_NUM_THREADS": "1", "PYTHONDONTWRITEBYTECODE": "1"},
-        cwd="/tmp",
-        capture_output=True,
-        timeout=12,
-    )
-    require(
-        proc.returncode == 0,
-        (
-            "Use a neutral formula or a uniquely balanceable equation without coefficients."
+    from .convert_service import dispatch
+
+    try:
+        result = dispatch(op, json.dumps(d, ensure_ascii=False).encode())
+    except ValueError:
+        raise ValueError(
+            "Check the neutral formula or equation."
             if op == "chem"
             else "Unable to convert this file. Check the format, size, selectable text and embedded objects."
-        ),
-    )
+        )
     if op == "export":
-        response = HttpResponse(proc.stdout, content_type="application/octet-stream")
+        response = HttpResponse(result, content_type="application/octet-stream")
         response["Content-Disposition"] = 'attachment; filename="export.' + ext + '"'
         return response
-    return JsonResponse(json.loads(proc.stdout))
+    return JsonResponse(json.loads(result))
 
 
 @require_POST
@@ -187,6 +181,14 @@ def api(r, op):
             return worker("chem", d)
         elif not r.user.is_authenticated:
             raise PermissionDenied
+        elif op == "teams":
+            from .teams import teams
+
+            out = teams(r.user, d)
+        elif op == "sync":
+            from .live import sync
+
+            out = sync(r.user, d)
         elif op == "classes":
             out = courses(r.user, d)
         elif op == "billing":

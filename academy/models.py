@@ -125,3 +125,85 @@ class Event(Record):
 class Visit(m.Model):
     path = m.CharField(max_length=250, unique=True)
     count = m.PositiveIntegerField(default=0)
+
+
+class EditBatch(Record):
+    file = m.ForeignKey(File, on_delete=m.CASCADE)
+    version = m.PositiveIntegerField()
+    client = m.CharField(max_length=36)
+    steps = m.JSONField()
+
+    class Meta:
+        unique_together = [("file", "version")]
+
+
+class Cursor(Record):
+    file = m.ForeignKey(File, on_delete=m.CASCADE)
+    user = owner()
+    client = m.CharField(max_length=36)
+    offset = m.PositiveIntegerField()
+    touched = m.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("file", "user", "client")]
+
+
+class Institution(Record):
+    user = owner()
+    name = m.CharField(max_length=140)
+    mark = m.CharField(max_length=12, default="SQ")
+    limit = m.PositiveIntegerField(default=20)
+
+
+class Seat(Record):
+    institution = m.ForeignKey(Institution, on_delete=m.CASCADE)
+    user = owner()
+    role = m.CharField(max_length=24)
+
+    class Meta:
+        unique_together = [("institution", "user")]
+
+
+class Resource(Record):
+    institution = m.ForeignKey(Institution, on_delete=m.CASCADE)
+    file = m.ForeignKey(File, on_delete=m.CASCADE)
+
+    class Meta:
+        unique_together = [("institution", "file")]
+
+
+class Rate(m.Model):
+    bucket = m.CharField(max_length=64, primary_key=True)
+    count = m.PositiveIntegerField(default=0)
+    expires = m.DateTimeField(db_index=True)
+
+
+class Operation(Record):
+    code = m.CharField(max_length=80)
+    actor = m.ForeignKey(User, on_delete=m.SET_NULL, null=True)
+    institution = m.ForeignKey(Institution, on_delete=m.SET_NULL, null=True)
+    severity = m.CharField(max_length=10, default="info")
+
+
+class Order(Record):
+    member = m.ForeignKey(Member, on_delete=m.CASCADE)
+    reference = m.CharField(max_length=90, unique=True)
+    customer = m.CharField(max_length=90)
+    price = m.CharField(max_length=90)
+    state = m.CharField(max_length=40)
+    amount = m.CharField(max_length=65, blank=True)
+    refunded = m.CharField(max_length=40, blank=True)
+    changed = m.DateTimeField()
+    adjusted = m.DateTimeField(null=True)
+
+
+class TeamClass(Record):
+    institution = m.ForeignKey(Institution, on_delete=m.CASCADE)
+    course = m.OneToOneField(Course, on_delete=m.CASCADE)
+
+
+class Invitation(Record):
+    institution = m.ForeignKey(Institution, on_delete=m.CASCADE)
+    digest = m.CharField(max_length=64, unique=True)
+    role = m.CharField(max_length=20)
+    expires = m.DateTimeField()

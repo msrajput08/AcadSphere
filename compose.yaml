@@ -12,12 +12,31 @@ services:
       interval: 5s
       retries: 12
       timeout: 5s
+  converter:
+    build: .
+    command: ["python", "academy/convert_service.py"]
+    network_mode: none
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    pids_limit: 24
+    volumes:
+      - conversions:/srv/convert
+    healthcheck:
+      test: ["CMD", "test", "-S", "/srv/convert/study.sock"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   app:
     build: .
     env_file: .env
     environment:
       PGHOST: db
+      CONVERT_SOCKET: /srv/convert/study.sock
     depends_on:
+      converter:
+        condition: service_healthy
       db:
         condition: service_healthy
     command: ["sh","-c","python manage.py migrate --noinput && exec gunicorn --no-control-socket siteconfig.wsgi:application -b 0.0.0.0:8000 -w 2 --threads 3 --timeout 40"]
@@ -25,6 +44,7 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - mail:/app/outbox
+      - conversions:/srv/convert:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u,os; r=u.Request('http://127.0.0.1:8000/health/',headers={'Host':os.environ['ORIGIN'].split('//')[1],'X-Forwarded-Proto':'https'}); u.urlopen(r,timeout=5)"]
       interval: 30s
@@ -32,4 +52,5 @@ services:
       timeout: 8s
 volumes:
   database:
+  conversions:
   mail:

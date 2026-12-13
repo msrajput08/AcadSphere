@@ -34,6 +34,7 @@ pip,sympy,1.14.0,BSD
 pip,typing_extensions,4.16.0,PSF-2.0
 pip,whitenoise,6.12.0,MIT
 pip,xlsxwriter,3.3.5,BSD-2-Clause
+pip,django-otp,1.8.1,Unlicense
 npm,@babel/runtime,7.29.19,MIT
 npm,@citation-js/core,0.9.0,MIT
 npm,@citation-js/date,0.5.1,MIT
@@ -126,6 +127,7 @@ npm,moo,0.5.3,BSD-3-Clause
 npm,orderedmap,2.1.1,MIT
 npm,prettier,3.10.2,MIT
 npm,prosemirror-changeset,2.4.7,MIT
+npm,prosemirror-collab,1.3.1,MIT
 npm,prosemirror-commands,1.7.2,MIT
 npm,prosemirror-dropcursor,1.8.4,MIT
 npm,prosemirror-gapcursor,1.4.1,MIT

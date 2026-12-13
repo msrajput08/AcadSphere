@@ -46,6 +46,7 @@ jobs:
           python tests/sample.py
           python tests/diagrams.py
           python tests/staff.py
+          python tests/live.py
       - uses: actions/upload-artifact@v4
         with:
           name: browser-audit

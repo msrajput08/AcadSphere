@@ -313,6 +313,12 @@ def export(d):
 
 
 if __name__ == "__main__":
+    import mimetypes
+
+    mimetypes.init(files=[])
+    from isolation import isolate
+
+    isolate()
     args = json.load(sys.stdin)
     if sys.argv[1] == "import":
         out = json.dumps(

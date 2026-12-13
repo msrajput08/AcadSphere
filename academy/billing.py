@@ -7,13 +7,13 @@ from django.http import HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.dateparse import parse_datetime
 from django.utils.timezone import is_aware
-from .models import Member, Event
+from .models import Member, Event, Order
 from .accounts import require
 
 PLANS = json.loads(
     os.getenv(
         "PLANS",
-        """{"free":{"storage":20,"classes":1,"usd":"0","inr":0},"student":{"storage":250,"classes":1,"usd":"4.99","inr":199},"teacher":{"storage":500,"classes":30,"usd":"9.99","inr":399},"institution":{"storage":2000,"classes":100,"usd":null,"inr":null}}""",
+        """{"free":{"storage":20,"classes":1,"usd":"0","inr":0},"student":{"storage":250,"classes":1,"usd":"4.99","inr":199},"teacher":{"storage":500,"classes":30,"usd":"9.99","inr":399},"institution":{"seats":500,"organizations":5,"storage":2000,"classes":100,"usd":null,"inr":null}}""",
     )
 )
 
@@ -21,7 +21,7 @@ PLANS = json.loads(
 def prices():
     return {
         v: (p, f)
-        for p in ("student", "teacher")
+        for p in ("student", "teacher", "institution")
         for f in ("monthly", "annual")
         if (v := os.getenv(f"PADDLE_{p}_{f}".upper()))
     }
@@ -31,14 +31,14 @@ def enabled():
     return bool(
         os.getenv("PADDLE_SANDBOX_KEY")
         and os.getenv("PADDLE_WEBHOOK_SECRET")
-        and prices()
+        and (prices() or os.getenv("PADDLE_STORAGE_PRICE"))
     )
 
 
 def call(path, payload, method="POST"):
     req = urllib.request.Request(
         "https://sandbox-api.paddle.com/" + path,
-        data=json.dumps(payload).encode(),
+        data=json.dumps(payload).encode() if payload is not None else None,
         method=method,
         headers={
             "Authorization": "Bearer " + os.environ["PADDLE_SANDBOX_KEY"],
@@ -49,48 +49,226 @@ def call(path, payload, method="POST"):
         return json.load(res)["data"]
 
 
+def storage(p):
+    addon = os.getenv("PADDLE_STORAGE_PRICE")
+    count = (
+        p.order_set.filter(price=addon, state="completed")
+        .exclude(refunded="approved")
+        .count()
+        if addon
+        else 0
+    )
+    return PLANS[p.plan]["storage"] + count * int(os.getenv("STORAGE_ADDON_MB", "250"))
+
+
+@transaction.atomic
 def billing(user, d):
-    p = user.member
-    if d["action"] == "history":
+    action = d["action"]
+    p = Member.objects.select_for_update().get(user=user)
+    if action == "history":
         return dict(
             events=list(
                 p.event_set.order_by("-created").values(
                     "kind", "state", "amount", "created"
                 )
             ),
+            orders=list(
+                p.order_set.order_by("-changed").values(
+                    "id", "state", "amount", "refunded", "changed"
+                )
+            ),
             enabled=enabled(),
             portal=bool(p.customer),
+            subscribed=bool(p.subscription and p.state != "canceled"),
+            offers=list(prices().values()),
+            addon=(
+                int(os.getenv("STORAGE_ADDON_MB", "250"))
+                if os.getenv("PADDLE_STORAGE_PRICE")
+                else None
+            ),
         )
     require(enabled(), "Sandbox billing is not configured.")
-    if d["action"] == "portal" and p.customer:
+    sub = "subscriptions/" + p.subscription
+    if action == "portal":
+        require(p.customer)
         return dict(
             url=call("customers/" + p.customer + "/portal-sessions", {})["urls"][
                 "general"
             ]["overview"]
         )
-    if d["action"] == "cancel" and p.subscription:
+    if action in {"invoice", "refund"}:
+        order = p.order_set.select_for_update().get(pk=d["order"], state="completed")
+        if action == "invoice":
+            return dict(
+                url=call("transactions/" + order.reference + "/invoice", None, "GET")[
+                    "url"
+                ]
+            )
+        require(order.refunded in ("", "rejected"), "Already requested or refunded.")
+        from .accounts import field
+
         call(
-            "subscriptions/" + p.subscription + "/cancel",
-            {"effective_from": "next_billing_period"},
+            "adjustments",
+            dict(
+                transaction_id=order.reference,
+                type="full",
+                action="refund",
+                reason=field(d, "reason", 200),
+            ),
         )
+        order.refunded = "requested"
+        order.save(update_fields=["refunded"])
         return {}
-    price = next((k for k, v in prices().items() if v == (d["plan"], d["cycle"])), None)
-    require(price, "No sandbox price configured for this period.")
-    items = [dict(price_id=price, quantity=1)]
-    if p.subscription and p.state != "canceled":
+    if action in ("cancel", "pause", "resume", "retain"):
+        require(p.subscription and p.state != "canceled")
+        if action == "retain":
+            call(sub, {"scheduled_change": None}, "PATCH")
+        else:
+            require(action != "resume" or p.state == "paused")
+            call(
+                sub + "/" + action,
+                {
+                    "effective_from": (
+                        "immediately" if action == "resume" else "next_billing_period"
+                    )
+                },
+            )
+        return {}
+    require(action in ("checkout", "storage"))
+    code = d.get("discount", "").strip().upper()
+    discount = json.loads(os.getenv("PADDLE_DISCOUNTS", "{}")).get(code)
+    require(not code or discount, "Unrecognized sandbox discount.")
+    price = (
+        os.getenv("PADDLE_STORAGE_PRICE")
+        if action == "storage"
+        else next(
+            (k for k, v in prices().items() if v == (d["plan"], d["cycle"])), None
+        )
+    )
+    require(price, "No sandbox price for this offer.")
+    payload = dict(items=[dict(price_id=price, quantity=1)])
+    if action == "checkout" and p.subscription and p.state != "canceled":
+        require(
+            p.state in ("active", "trialing"),
+            "Resume or update payment details before changing plans.",
+        )
+        if discount:
+            payload["discount"] = dict(
+                id=discount, effective_from="next_billing_period"
+            )
         call(
-            "subscriptions/" + p.subscription,
-            dict(items=items, proration_billing_mode="prorated_next_billing_period"),
+            sub,
+            dict(**payload, proration_billing_mode="prorated_next_billing_period"),
             "PATCH",
         )
         return {}
-    data = call(
-        "transactions",
-        dict(
-            items=items, custom_data=dict(binding=signing.dumps(p.pk, salt="billing"))
-        ),
+    if discount:
+        payload["discount_id"] = discount
+    if p.customer:
+        payload["customer_id"] = p.customer
+    payload["custom_data"] = dict(binding=signing.dumps(p.pk, salt="billing"))
+    return dict(url=call("transactions", payload)["checkout"]["url"])
+
+
+@transaction.atomic
+def apply_event(obj):
+    kind = obj["event_type"]
+    data = obj["data"]
+    if not kind.startswith(("transaction.", "subscription.", "adjustment.")):
+        return
+    if Event.objects.filter(event=obj["event_id"]).exists():
+        return
+    at = parse_datetime(obj["occurred_at"])
+    require(at and is_aware(at))
+    state = data["status"]
+    totals = (data.get("details") or {}).get("totals") or {}
+    amount = (
+        str(totals.get("total", "")) + " " + data.get("currency_code", "")
+    ).strip()
+    if kind.startswith("adjustment."):
+        if data["action"] not in ("refund", "chargeback", "chargeback_reverse"):
+            return
+        order = Order.objects.get(reference=data["transaction_id"])
+        p = Member.objects.select_for_update().get(pk=order.member_id)
+        order.refresh_from_db()
+        if not order.adjusted or at > order.adjusted:
+            if data["action"] == "chargeback_reverse" and state == "approved":
+                order.refunded = ""
+            elif data.get("type") == "full" or data["action"] == "chargeback":
+                order.refunded = state
+            else:
+                order.refunded = "partial_" + state
+            order.adjusted = at
+            order.save()
+    else:
+        binding = (data.get("custom_data") or {}).get("binding")
+        cust = data.get("customer_id") or ""
+        if binding:
+            p = Member.objects.select_for_update().get(
+                pk=signing.loads(binding, salt="billing")
+            )
+        else:
+            require(cust)
+            p = Member.objects.select_for_update().get(customer=cust)
+        require(not cust or not p.customer or p.customer == cust)
+        if Event.objects.filter(event=obj["event_id"]).exists():
+            return
+        if kind.startswith("subscription."):
+            if not p.event_time or at > p.event_time:
+                require(
+                    cust
+                    and (
+                        not p.subscription
+                        or p.subscription == data["id"]
+                        or p.state == "canceled"
+                    )
+                )
+                require(
+                    state in ("active", "trialing", "canceled", "past_due", "paused")
+                )
+                p.plan = (
+                    prices()[data["items"][0]["price"]["id"]][0]
+                    if state in ("active", "trialing")
+                    else "free"
+                )
+                p.state = state
+                p.customer = cust
+                p.event_time = at
+                p.subscription = data["id"]
+                p.save()
+        else:
+            item = data["items"][0]
+            price = (item.get("price") or {}).get("id") or item["price_id"]
+            if kind == "transaction.payment_failed":
+                state = "payment_failed"
+            if state == "completed":
+                require(
+                    cust
+                    and (
+                        price in prices() or price == os.getenv("PADDLE_STORAGE_PRICE")
+                    )
+                )
+                if not p.customer:
+                    p.customer = cust
+                    p.save(update_fields=["customer"])
+            order = Order.objects.filter(reference=data["id"]).first()
+            require(not order or order.member_id == p.pk)
+            if not order or at > order.changed:
+                Order.objects.update_or_create(
+                    reference=data["id"],
+                    defaults=dict(
+                        member=p,
+                        price=price,
+                        changed=at,
+                        customer=cust,
+                        state=state,
+                        amount=amount,
+                    ),
+                )
+    Event.objects.get_or_create(
+        event=obj["event_id"],
+        defaults=dict(kind=kind, state=state, member=p, amount=amount),
     )
-    return dict(url=data["checkout"]["url"])
 
 
 @csrf_exempt
@@ -110,46 +288,12 @@ def webhook(r):
         ):
             return HttpResponse(status=403)
         obj = json.loads(r.body)
-        kind = obj["event_type"]
-        data = obj["data"]
-        if not kind.startswith(("transaction.", "subscription.")):
-            return HttpResponse(status=204)
-        if Event.objects.filter(event=obj["event_id"]).exists():
-            return HttpResponse(status=204)
-        at = parse_datetime(obj["occurred_at"])
-        require(at and is_aware(at))
-        p = Member.objects.select_for_update().get(
-            pk=signing.loads(data["custom_data"]["binding"], salt="billing")
-        )
-        state = data["status"]
-        if kind.startswith("subscription.") and (not p.event_time or at > p.event_time):
-            require(
-                not p.subscription
-                or p.subscription == data["id"]
-                or p.state == "canceled"
-            )
-            plan = (
-                prices()[data["items"][0]["price"]["id"]][0]
-                if state in ("active", "trialing")
-                else "free"
-            )
-            p.event_time = at
-            p.customer = data["customer_id"]
-            p.subscription = data["id"]
-            p.plan = plan
-            p.state = state
-            p.save()
-        totals = (data.get("details") or {}).get("totals") or {}
-        Event.objects.create(
-            event=obj["event_id"],
-            kind=kind,
-            state=state,
-            member=p,
-            amount=(
-                str(totals.get("total", "")) + " " + data.get("currency_code", "")
-            ).strip(),
-        )
+        apply_event(obj)
+    except Order.DoesNotExist:
+        # Ask Paddle to redeliver if the underlying transaction has not arrived yet.
+        return HttpResponse(status=503)
     except (
+        Member.MultipleObjectsReturned,
         KeyError,
         ValueError,
         AttributeError,

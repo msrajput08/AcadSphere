@@ -8,13 +8,14 @@ COPY web ./web
 RUN npm run build
 
 FROM python:3.12-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends libseccomp2 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home study
 COPY . .
 COPY --from=build /app/static/dist ./static/dist
-RUN python manage.py collectstatic --noinput && rm -f .local-key && mkdir -p /app/outbox && chown study:study /app /app/outbox
+RUN python manage.py collectstatic --noinput && rm -f .local-key && mkdir -p /app/outbox /srv/convert && chown study:study /app /app/outbox /srv/convert
 USER study
 EXPOSE 8000
 CMD ["gunicorn", "--no-control-socket", "siteconfig.wsgi:application", "-b", "0.0.0.0:8000", "-w", "2", "--threads", "3", "--timeout", "40", "--access-logfile", "-"]

@@ -7,7 +7,7 @@ from django.db.models import TextField, Sum, Q
 from django.utils.dateparse import parse_datetime
 from django.utils.timezone import is_aware
 import json, math
-from .billing import PLANS
+from .billing import PLANS, storage
 
 
 def size(q):
@@ -46,7 +46,7 @@ def files(u, d):
         raise PermissionDenied
     if op in ("list", "create") and not share_token:
         p = Member.objects.select_for_update().get(user=u)
-        quota = PLANS[p.plan]["storage"] * 1000000
+        quota = storage(p) * 1000000
         used = size(u.file_set.all())
         if op == "list":
             return dict(
@@ -116,7 +116,7 @@ def files(u, d):
         p = Member.objects.select_for_update().get(user=f.user)
         require(
             size(f.user.file_set.exclude(pk=f.pk)) + len(json.dumps(b))
-            <= PLANS[p.plan]["storage"] * 1000000,
+            <= storage(p) * 1000000,
             "Storage limit reached.",
         )
         f.history.create(number=f.revision, body=f.body, title=f.title)
@@ -138,6 +138,8 @@ def files(u, d):
         return f.history.values("title", "body").get(number=d["number"])
     if op == "share":
         require(d["access"] in ["view", "edit", "comment", "private"] and not f.trash)
+        Cursor.objects.filter(file=f).delete()
+        EditBatch.objects.filter(file=f).delete()
         f.access = d["access"]
         f.link = None if f.access == "private" else token()
     elif op == "purge" and f.trash:
@@ -151,6 +153,8 @@ def files(u, d):
             if k in d:
                 setattr(f, k, bool(d[k]))
         if f.trash:
+            Cursor.objects.filter(file=f).delete()
+            EditBatch.objects.filter(file=f).delete()
             f.link = None
             f.access = "private"
     else:

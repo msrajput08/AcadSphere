@@ -175,7 +175,7 @@ async function workspace() {
       : user.role === "researcher"
         ? ["/tools/citation-generator/", "Manage references"]
         : ["/simulations/", "Run a simulation"];
-  app.innerHTML = `<div class="bar panel"><div><div class="eyebrow">${e(user.role)}</div><h2>Welcome, ${e(user.name)}</h2><a href="/account/">Switch role</a></div><div class="actions"><a class="btn" href="${action[0]}">${action[1]}</a><a href="/tools/academic-report-maker/?new=1" class="btn primary">+ New document</a></div></div>
+  app.innerHTML = `<div class="bar panel"><div><div class="eyebrow">${e(user.role)}</div><h2>Welcome, ${e(user.name)}</h2><a href="/account/">Switch role</a> · <a href="/teams/">Teams</a></div><div class="actions"><a class="btn" href="${action[0]}">${action[1]}</a><a href="/tools/academic-report-maker/?new=1" class="btn primary">+ New document</a></div></div>
  <div class="labgrid gap"><div class="panel stack"><h3>Recent tools</h3>${
    recent
      .map((path) => catalog.find((x) => x.path === path))
@@ -358,8 +358,21 @@ export async function start() {
     return;
   }
   if (!user) return login();
+  if (t === "teams") return (await import("./teams.js")).start();
   if (t === "workspace") return workspace();
   let b = await api("billing", { action: "history" });
+  const buttons = {
+    portal: "Open billing portal",
+    cancel: "Cancel at renewal",
+    pause: "Pause at renewal",
+    resume: "Resume now",
+    retain: "Remove scheduled change",
+    storage: "Buy " + b.addon + " MB once",
+  };
+  const button = (k) =>
+    '<button data-action="' + k + '">' + buttons[k] + "</button>";
+  const current =
+    b.subscribed && (user.state === "active" || user.state === "trialing");
   app.innerHTML =
     '<div class="panel stack"><h2>' +
     e(user.plan) +
@@ -367,15 +380,56 @@ export async function start() {
     e(user.state) +
     "</h2>" +
     (b.enabled
-      ? form(
-          "pay",
-          select("plan", "Sandbox plan", ["student", "teacher"]) +
-            select("cycle", "Frequency", ["monthly", "annual"]),
-          "Apply sandbox plan",
-        ) +
-        (b.portal
-          ? '<button id="portal">Open billing portal</button><button id="cancel">Cancel at renewal</button>'
-          : "")
+      ? "<p>Sandbox only. Changes appear after provider confirmation. Refresh to see the latest status.</p>" +
+        (user.state === "past_due"
+          ? "<p>Payment is overdue. Use the portal to update your payment method.</p>"
+          : "") +
+        (b.offers.length && (!b.subscribed || current)
+          ? form(
+              "pay",
+              select(
+                "offer",
+                "Plan and billing period",
+                b.offers.map(([p, c]) => [p + "/" + c, p + " · " + c]),
+              ) + field("discount", "Discount code (optional)"),
+              current ? "Change at prorated price" : "Start sandbox checkout",
+            )
+          : "") +
+        '<div class="actions">' +
+        (b.portal ? button("portal") : "") +
+        (current
+          ? button("cancel") + button("pause") + button("retain")
+          : user.state === "paused"
+            ? button("resume")
+            : "") +
+        (b.addon ? button("storage") : "") +
+        "</div>" +
+        b.orders
+          .map(
+            (o) =>
+              '<div class="bar item"><span>' +
+              e(o.amount) +
+              " · " +
+              e(o.state) +
+              " " +
+              e(o.refunded) +
+              " · " +
+              e(new Date(o.changed).toLocaleDateString()) +
+              "</span>" +
+              (o.state === "completed"
+                ? '<div class="actions"><button data-invoice="' +
+                  o.id +
+                  '">Invoice</button>' +
+                  (!o.refunded || o.refunded === "rejected"
+                    ? '<button data-refund="' +
+                      o.id +
+                      '">Request refund</button>'
+                    : "") +
+                  "</div>"
+                : "") +
+              "</div>",
+          )
+          .join("")
       : "<p>Paid plans are unavailable. No live transactions are enabled.</p>") +
     table(
       ["Event", "Status", "Total in minor units", "Time"],
@@ -383,11 +437,51 @@ export async function start() {
     ) +
     "</div>";
   const bill = async (d) => {
-    let a = await api("billing", d);
-    if (a.url) location.assign(a.url);
+    let res = await api("billing", d);
+    dialog.close();
+    if (res.url) location.assign(res.url);
     else toast("Awaiting confirmation from Paddle.");
   };
-  submit("#pay", (d) => bill({ action: "checkout", ...d }));
-  on("#portal", () => bill({ action: "portal" }));
-  on("#cancel", () => bill({ action: "cancel" }));
+  submit("#pay", (d) => {
+    let [plan, cycle] = d.offer.split("/");
+    return bill({ action: "checkout", plan, cycle, discount: d.discount });
+  });
+  all("[data-action]")
+    .filter((x) => Object.hasOwn(buttons, x.dataset.action))
+    .forEach((x) =>
+      on(x, () => {
+        const action = x.dataset.action;
+        if (action === "portal") return bill({ action });
+        modal(
+          buttons[action],
+          form(
+            "confirmBilling",
+            action === "storage"
+              ? field("discount", "Discount code (optional)")
+              : "<p>Confirm this change to your sandbox subscription.</p>",
+            "Confirm",
+          ),
+        );
+        submit("#confirmBilling", (d) => bill({ action, ...d }));
+      }),
+    );
+  all("[data-invoice]").forEach((x) =>
+    on(x, () => bill({ action: "invoice", order: x.dataset.invoice })),
+  );
+  all("[data-refund]").forEach((x) =>
+    on(x, () => {
+      modal(
+        "Request a full refund",
+        form(
+          "refund",
+          field("reason", "Reason", "", "area", "required maxlength=200") +
+            "<p>A refund request does not cancel recurring billing.</p>",
+          "Request refund",
+        ),
+      );
+      submit("#refund", (d) =>
+        bill({ action: "refund", order: x.dataset.refund, ...d }),
+      );
+    }),
+  );
 }

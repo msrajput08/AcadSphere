@@ -211,6 +211,7 @@ for slug, title, category, note, formula, worked in json.loads(
         worked=worked,
     )
 for path, title, kind in [
+    ("teams", "Teams and institutions", "teams"),
     ("workspace", "My workspace", "workspace"),
     ("account", "Account", "account"),
     ("classes", "Classes", "classes"),
@@ -233,7 +234,16 @@ for path, title, kind in [
             "status": "Check the application and database connection.",
         }.get(path, "Manage your StudyQuire workspace."),
     )
-private = {"workspace", "account", "classes", "join", "reset", "verify", "billing"}
+private = {
+    "teams",
+    "workspace",
+    "account",
+    "classes",
+    "join",
+    "reset",
+    "verify",
+    "billing",
+}
 
 
 def public(path):

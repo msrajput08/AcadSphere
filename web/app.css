@@ -1316,3 +1316,32 @@ li a:not(.btn) {
     grid-column: 1/-1;
   }
 }
+.peerCaret {
+  position: relative;
+  border-left: 2px solid var(--accent);
+  pointer-events: none;
+  margin-left: -1px;
+  margin-right: -1px;
+}
+.peerCaret > span {
+  position: absolute;
+  z-index: 3;
+  left: -2px;
+  bottom: 100%;
+  padding: 1px 5px;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--panel);
+  background: var(--accent);
+  border-radius: 4px 4px 4px 0;
+  font: 600 12px/1.5 sans-serif;
+}
+#livePeers {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.peerCaret > span::after {
+  content: attr(data-peer);
+}

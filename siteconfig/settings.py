@@ -63,7 +63,9 @@ STATIC_ROOT = BASE_DIR / "collected"
 
 INSTALLED_APPS = [
     "academy",
-    "django.contrib.admin",
+    "siteconfig.staffconfig.StaffConfig",
+    "django_otp",
+    "django_otp.plugins.otp_totp",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -74,11 +76,12 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    "academy.middleware.Policy",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "academy.middleware.Policy",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django_otp.middleware.OTPMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]

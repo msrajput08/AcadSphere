@@ -1,6 +1,6 @@
 """Run against an isolated local test DB, with synthetic coursework only."""
 
-import sys
+import sys, hmac, struct
 from subprocess import run
 from browser import *
 
@@ -9,6 +9,7 @@ from django.conf import settings
 from django.contrib.auth.models import User, Permission
 from django.db import transaction
 from academy.models import Ticket
+from django_otp.plugins.otp_totp.models import TOTPDevice
 import os
 if not (settings.DEBUG and settings.ORIGIN=="http://127.0.0.1:8000" and settings.EMAIL_BACKEND.endswith("filebased.EmailBackend")):
     raise RuntimeError("Local test database required")
@@ -16,6 +17,7 @@ addr=os.environ["TEST_ADDRESS"]
 if os.environ["FIXTURE_MODE"]=="setup":
     with transaction.atomic():
         staff=User.objects.create_user(addr,addr,os.environ["TEST_PASSWORD"],is_staff=True)
+        TOTPDevice.objects.create(user=staff,name="Fixture",key=os.environ["TEST_OTP"],confirmed=True)
         staff.user_permissions.add(*Permission.objects.filter(content_type__app_label="academy",codename__in=["view_member","view_file","view_visit","view_ticket","change_ticket","view_event"]))
 else:
     Ticket.objects.filter(email=addr).delete()
@@ -24,6 +26,7 @@ else:
 
 address = "staff-" + secrets.token_hex(10) + "@example.test"
 password = secrets.token_urlsafe(24)
+seed = secrets.token_hex(20)
 
 
 def prepare(mode):
@@ -39,6 +42,7 @@ def prepare(mode):
             **os.environ,
             "TEST_ADDRESS": address,
             "TEST_PASSWORD": password,
+            "TEST_OTP": seed,
             "FIXTURE_MODE": mode,
         },
         check=True,
@@ -64,7 +68,17 @@ try:
         assert response.headers["referrer-policy"] == "same-origin"
         p.fill("#id_username", address)
         p.fill("#id_password", password)
-        p.click("input[type=submit]")
+        p.locator("input[type=submit]").first.click()
+        p.wait_for_selector("#id_otp_token")
+        assert not p.locator("#user-tools").count()
+        p.fill("#id_password", password)
+        digest = hmac.digest(
+            bytes.fromhex(seed), struct.pack(">Q", int(time.time() / 30)), "sha1"
+        )
+        slot = digest[-1] & 15
+        token = (int.from_bytes(digest[slot : slot + 4], "big") & 0x7FFFFFFF) % 1000000
+        p.fill("#id_otp_token", f"{token:06}")
+        p.locator("input[type=submit]").first.click()
         p.wait_for_selector("#user-tools")
         for section in ["member", "file", "event", "visit", "ticket"]:
             response = p.goto(base + "/admin/academy/" + section + "/")
