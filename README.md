@@ -50,6 +50,7 @@ python tests/audit.py
 python tests/catalog.py
 python tests/sample.py
 python tests/diagrams.py
+python tests/staff.py
 ```
 
 CI uses PostgreSQL 17, attaches the public browser audit, builds the container, restores synthetic records and checks the image using the restored database. Local browser captures and exported fixtures are in the ignored qa-output directory. The [workflow](.github/workflows/ci.yml) builds and tests without deploying. The [run list](https://github.com/msrajput08/AcadSphere/actions/workflows/ci.yml) shows results by revision.

@@ -40,7 +40,8 @@ else:
     CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE = True
     if env("TLS_PROXY") == "1":
         SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-SECURE_REFERRER_POLICY = "no-referrer"
+# Form POSTs need an origin for Django CSRF validation. Keep external navigation private.
+SECURE_REFERRER_POLICY = "same-origin"
 EMAIL_BACKEND = (
     "django.core.mail.backends." + ("filebased" if DEBUG else "smtp") + ".EmailBackend"
 )

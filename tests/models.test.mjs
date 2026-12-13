@@ -100,3 +100,55 @@ close(gas.rows.at(-1)[2], 300 * 8.314462618 * Math.log(2));
 console.log(
   "PASS network currents, truth tables, molecular angles, stellar scaling, rotation, kinematics, transformations, equilibrium and gas work",
 );
+
+// Exercise the actual bounds declared by the controls, including mixed enums.
+let boundaries = 0,
+  invalid = 0;
+for (const [slug, m] of Object.entries(models)) {
+  const defaults = m.params.map((q) => q.val),
+    cases = [defaults];
+  m.params.forEach((q, i) => {
+    if (typeof q.val === "string") return;
+    for (const value of q.choices?.map((_, j) => j) ?? [q.min, q.max]) {
+      const args = defaults.slice();
+      args[i] = value;
+      cases.push(args);
+    }
+  });
+  for (const key of ["min", "max"])
+    cases.push(m.params.map((p) => p[key] ?? p.val));
+  for (const args of cases) {
+    if (slug === "chemical-equilibrium" && args[0] === 0 && args[1] === 0) {
+      assert.throws(() => m.run(...args), /nonzero initial concentration/);
+      invalid++;
+      continue;
+    }
+    const d = m.run(...args);
+    for (const frame of d.frames ?? [d]) {
+      assert.ok(frame.rows.length, slug);
+      for (const row of frame.rows) {
+        assert.equal(row.length, d.labels.length, slug);
+        assert.ok(
+          row.every(
+            (x) => x != null && (typeof x !== "number" || Number.isFinite(x)),
+          ),
+          slug,
+        );
+      }
+    }
+    assert.ok(
+      Object.values(d.stats ?? {}).every(
+        (x) => !/NaN|Infinity|undefined/.test(String(x)),
+      ),
+      slug,
+    );
+    boundaries++;
+  }
+}
+console.log(
+  "PASS",
+  boundaries,
+  "finite control cases,",
+  invalid,
+  "expected rejections",
+);
