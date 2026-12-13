@@ -1,0 +1,71 @@
+# Architecture, API and operations
+
+## Runtime
+
+One Django 5.2 application serves metadata, public documentation and session-aware pages. The esbuild client uses native browser modules with lazy chunks for labs, math expressions, the editor and citations. This keeps the graph parser and rich editor off the initial home route. Existing deterministic functions in public/core.mjs remain the basis for ideal projectile motion, Ohm's law, rubric arithmetic and explicit draft checks. Local browser sessions use the Django development server. Staging uses Gunicorn and WhiteNoise behind TLS termination.
+
+Django provides mature account, database, session, migration, form protection and administration primitives. PostgreSQL provides transactions and row locks. SQLite supports local functional testing with lower write concurrency. The split avoids running separate API and server-rendering deployments. Tiptap/ProseMirror provides rich editing, KaTeX renders math, lowlight handles code and Citation.js with citeproc-js formats metadata. SVG exports, equations and numerical models are implemented locally. SymPy supplies exact matrix null spaces. Periodictable provides atomic masses. Math.js parses a restricted expression tree. The worker uses python-docx, python-pptx, pypdf, openpyxl, nh3, Pillow and defusedxml. No mandatory AI provider.
+
+No object storage, WebSocket service or background queue is provisioned. JSON bodies contain small inline PNG/JPEG figures. This keeps an evaluation installation simple but increases database and version size. Concurrent saving uses revision comparison and row locking. A non-focused, unmodified open file polls for changes every 15 seconds. Conflicts stop saving. Download a copy or use Make a copy before refreshing. This is not character-level merging. A fresh document starts as a browser draft. Save it once to get a workspace file.
+
+## Schema
+
+| Tables | Responsibility |
+|---|---|
+| Django user, session, permissions, admin log | Account, session and staff controls |
+| Member, Device | Role preference, billing projection and session history |
+| File, Revision, Comment | Owner, content, folder path, tags, trash, share token, 20 prior snapshots and threaded comments |
+| Course and membership, Task, Submission | Roster, instructions, deadlines, versioned attempts, resource snapshots, criteria, marks and feedback |
+| Event, Ticket, Visit | Unique provider event ID, support request and opt-in page counts |
+
+The first migration is in academy/migrations. File quotas count serialized active and trashed current bodies using an approximate character-length measure. They exclude history, snapshots and comments. Limit database growth separately.
+
+## HTTP interface
+
+All JSON mutations and body reads use same-origin POST and the Django CSRF cookie with the X-CSRFToken header unless noted. The client sends an action field. Success is a JSON object, except exported bytes. Expected failures return a 4xx or 503 with an error message. CSRF failures may be HTML. UUIDs identify files and class resources.
+
+| Route | Operations | Access |
+|---|---|---|
+| /api/auth | register, verify, login, logout, forgot, reset, profile, sessions, revoke, password, export, delete | Public for credential flows, session for preferences and data |
+| /api/files | list, create, get, head, save, comment, history, version, share, organize, purge | Owner or limited link capability |
+| /api/classes | list, create, join, rotate, remove, task, publish, resource, submit, read, grade | Session plus membership, owner or submitter |
+| /api/convert | import with ext and base64 data, export with format, title, html, layout and optional slides | Public, bounded worker |
+| /api/chem | formula and mode mass or balance | Public |
+| /api/doi | DOI field named doi | Public, fixed metadata host |
+| /api/contact and /api/visit | Submitted email, topic, details or an allowed public path | Public |
+| /api/billing | history, checkout, portal, cancel | Session, configured sandbox for provider actions |
+| /api/webhook | Paddle POST signed raw body, CSRF exemption only here | Verified webhook secret |
+| /health/ | GET application and database check | Public, no credentials returned |
+
+Example document creation body
+
+```json
+{"action":"create","title":"Dynamics","kind":"document","body":{"html":"<h2>Results</h2><p>Simulated range 40.775 m</p>"}}
+```
+
+Supply the returned id and revision on save. List and create use the current account. Invitation links contain an opaque token, not a roster. Send a join with invite. A submission contains the selected document UUID in file and assignment UUID in task. The server copies the saved document at submission. Grading requires the submission id, feedback and an array of numeric scores in rubric order.
+
+## Deployment and rollback
+
+1. Build and test the exact reviewed Git commit. Dockerfile builds the browser assets in a separate stage, collects static files and runs as an unprivileged user. The Compose file binds only loopback. Copy .env.example to .env, use a generated database password and set a persistent random SECRET_KEY. Keep secrets outside the repo. Use a local evaluation environment for file email. Do not expose DEBUG to the internet.
+2. Staging and production require APP_ENV=staging or APP_ENV=production, a real HTTPS ORIGIN without trailing slash, random SECRET_KEY of at least 50 characters, PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD and validated SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and MAIL_FROM. Require database TLS at the provider. Set TLS_PROXY=1 only behind a trusted reverse proxy that overwrites the forwarded protocol and rejects forged host headers. Permit up to 7 MiB JSON bodies, set edge concurrency and request limits. INDEX=0 for all trials. Previews require additional access controls.
+3. For a controlled local stack run `docker compose up --build`. For managed environments build the image, take a database snapshot, run migrations once with release credentials and run the image command with a restricted application role. Configure probes on /health/. Test email verification, content access, file recovery, class submission and private URL headers before routing a staging hostname. No provider or DNS has been connected. CI builds the image without publishing or deploying it.
+4. The sandbox needs a distinct merchant account or sandbox, approved default payment link with a working Paddle checkout page, sandbox API key, webhook signing secret and monthly/annual price IDs matching .env.example. Subscribe the destination to subscription and transaction lifecycle events. Use separate products for this project. Do not reuse another product's credentials. Verify hosted checkout, portal, changing plan, cancellation, past-due access, event replay and actual provider reconciliation before relying on it. The current UI is for sandbox evaluation. Plans can be supplied as PLANS JSON using the configuration shape in academy/billing.py.
+5. Monitor response failures, worker timeouts, database I/O and size, session abuse, SMTP failures, webhook lag and storage growth. Send sanitized logs and alerts to an approved destination. No external alert channel is configured. Avoid logging input bodies, full query strings and token-bearing links.
+6. Back up PostgreSQL to encrypted, access-controlled storage. Use provider snapshots plus a daily `pg_dump -Fc -f backup.dump` under restricted credentials. Test restore to a clean isolated database with `pg_restore --exit-on-error --no-owner -d restore_test backup.dump`. Check migrations, user/file totals, a fixture document and a known private link. Do not copy production records to development. Define recovery objectives, retention and deletion propagation before launch.
+7. Roll back the image to a known digest if schema compatibility is established. For incompatible migrations stop new writes, restore a verified snapshot into a separate database, validate and switch traffic with owner approval. Reconcile payment events and writes since the backup before reopening. Neither a production cutover nor a disaster recovery drill has occurred.
+
+## Monthly planning model, USD
+
+These are scenario allowances, not a quote, measured capacity or revenue projection. Compare [DigitalOcean Droplets](https://www.digitalocean.com/pricing/droplets) and [Hetzner pricing](https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/) for current regions and taxes. A VM plus PostgreSQL supports this Python workload. Pure static hosting cannot run the worker. A managed database reduces operational work at additional cost.
+
+Assume each monthly active user generates 20 MB logical retained content, 100 MB egress and 10 conversions averaging one CPU second per month. Allow 3× logical data for retained versions and backups as a starting estimate. Heavy embedded figures and 20 revisions can exceed it substantially. Assume 2% concurrent use at peak, 20% of these users viewing shared files at once with 15-second polling. No paid AI. Totals add application and worker compute, database including storage, and operations including backups, email, monitoring and bandwidth.
+
+| Monthly active | Logical data | Egress | CPU hours for conversions | App and workers | Database | Operations | Total per month |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 2 GB | 10 GB | 0.28 | $10–25 | $0–25 | $5–15 | $15–65 |
+| 1,000 | 20 GB | 100 GB | 2.8 | $25–75 | $25–80 | $10–45 | $60–200 |
+| 10,000 | 200 GB | 1 TB | 27.8 | $100–400 | $120–500 | $80–300 | $300–1,200 |
+| 100,000 | 2 TB | 10 TB | 278 | $700–3,000 | $900–4,500 | $400–2,500 | $2,000–10,000 |
+
+The low end at 100 users co-hosts PostgreSQL. The two largest scenarios require external blob storage, managed backups, queueing and load verification before relying on the estimates. Payment fees, taxes, staff, compliance, domains, support and incident response excluded. No infrastructure was purchased.

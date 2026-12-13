@@ -1,18 +1,70 @@
-# Academic productivity workspace (working repository)
+# StudyQuire
 
-AcadSphere is the repository identifier, not a cleared commercial brand. Existing academic products use the name. See docs/seo-research.md.
+Run a numerical experiment, move the figure and observations into a report, check the assignment requirements and return a marked revision to the student. This repository contains the Django application and the client for that workflow. The original repository name is AcadSphere. StudyQuire is a provisional name pending trademark, domain and pronunciation review.
 
-## Implemented code in this commit
-Five standalone browser tools: academic Markdown report maker, ideal projectile simulator, Ohm's law calculator, explicit heading and word-count checker, teacher-entered rubric score calculator. Results transfer through sessionStorage to the report editor and the checker. No external APIs or mandatory AI. Nothing is sent to a server by the tool code.
+**Release status — internal evaluation only.** Use synthetic data. Commercial release, real student records, live purchases and search indexing remain on hold. See [verification and outstanding work](docs/verification.md) for the differences between the working implementation and the requested product.
 
-Run Node 22+:
+![Projectile motion model with parameters, results and plot](docs/screenshots/motion.webp)
+
+## Try the application locally
+
+Use Linux, Python 3.12, Node 24 and npm. SQLite and file email work without cloud credentials. Conversions use Unix resource controls. Choose an isolated database for all tests.
+
+```bash
+git clone --branch build/integrated-workspace https://github.com/msrajput08/AcadSphere.git
+cd AcadSphere
+npm ci
+npm run build
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python manage.py migrate
+python manage.py sample_class
+python manage.py runserver 127.0.0.1:8000 --noreload
 ```
-node tests/core.test.mjs
-node server.mjs
+
+Open [the local site](http://127.0.0.1:8000/). The optional sample command creates a new group of three adult demo accounts. It prints a different random password for each one on the local terminal. Keep the output private. Use separate browser profiles for each role. The student has a report returned for revision, the teacher has a roster and a rubric, and the researcher has a source collection. To test registration from scratch, use a synthetic address at /account/ and open its confirmation link from the newest file in outbox. Keep outbox out of version control.
+
+- [Experiment](http://127.0.0.1:8000/simulations/projectile-motion/) with 20 m/s and 45°. Record a trial and choose **Add to report**. Label conclusions as simulated results.
+- [Write](http://127.0.0.1:8000/tools/academic-report-maker/) with a figure, table and equation. Try **Check work** with marked section headings. Review the flagged evidence and export an editable DOCX.
+- [Review a class](http://127.0.0.1:8000/classes/) in the sample accounts. Open the student report, explain the effect of drag, save and resubmit. Return as the teacher to score the revision.
+- [Manage references](http://127.0.0.1:8000/tools/citation-generator/) from supplied fields, a DOI or pasted BibTeX/RIS. Verify all metadata before using it.
+
+The old dependency-free Node server serves the original standalone tools only. Its calculation functions and regression tests are retained. Use Django for the integrated workspace.
+
+## Reproduce the checks
+
+Run the following from a second terminal in the repository while the local server is running. The browser tests create disposable records and exercise file email, so never point them at a shared or production database. Each command uses the same Python environment.
+
+```bash
+source .venv/bin/activate
+npm test
+npm audit --audit-level=high
+python -m pip check
+python manage.py makemigrations --check
+python manage.py test
+python -m pip install playwright
+python -m playwright install --with-deps chromium
+python tests/browser.py
+python tests/audit.py
+python tests/catalog.py
+python tests/sample.py
 ```
-Open http://localhost:8080 . The server is for local development only. No dependencies.
 
-Core numerical and validation assertions were executed against the same source functions in the authoring environment; browser and Node execution still require verification. See Actions for actual CI results. This is incomplete implementation work, not an MVP delivery or a production-ready product.
+CI uses PostgreSQL 17, builds the container image and attaches the public browser audit. Local browser captures and exported fixtures are in the ignored qa-output directory. The [workflow](.github/workflows/ci.yml) builds and tests without deploying. The [run list](https://github.com/msrajput08/AcadSphere/actions/workflows/ci.yml) shows results by revision.
 
-## Not complete
-Full rich document editor, DOCX/PDF/PPTX imports/exports, templates, citations, complete simulation library, student/teacher accounts, persistence, assignments, collaboration, billing, moderation, production privacy/security, accessibility testing, deployment, full market research, brand clearance, commercial launch assets and SEO indexing. Do not advertise these capabilities or enable live payments until implemented and independently verified. The local HTTP server binds only to loopback.
+## Project guide
+
+| Area | Contents |
+|---|---|
+| [Evidence and limitations](docs/verification.md) | Tested workflows, browser measurements, manual review, remaining gaps and release verdict |
+| [Screenshots](docs/screenshots) | Home, report, checker, teacher, workspace, chemistry and responsive views |
+| [Operations](docs/operations.md) | Architecture, schema, HTTP interface, environments, rollback, recovery and cost assumptions |
+| [Security](SECURITY.md) | Safeguards, responsible reporting, data handling and unresolved risks |
+| [Search and competitors](docs/seo-research.md) | Brand screening, demand estimates, design comparisons, acquisition and launch checks |
+| [Page map](docs/page-map.csv) and [registry](docs/seo-registry.json) | Candidate public URLs, intent, metadata and research gaps |
+| [Evaluation guide](docs/evaluation.md) | Audience positioning, pricing hypotheses, product walk-through and internal outreach drafts |
+| [Dependency inventory](docs/dependencies.csv) | Package metadata for review before redistribution |
+| [Contribution guidelines](CONTRIBUTING.md) | Test discipline and adding a tool |
+
+The Python application is in academy and siteconfig. Frontend source is in web. Build outputs in static/dist are generated. API operations use same-origin CSRF-protected sessions. PostgreSQL is required outside local mode. No live credentials belong in Git.
