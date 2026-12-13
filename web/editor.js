@@ -334,7 +334,7 @@ function insertMenu() {
               .setImage({ src, alt: d.alt })
               .insertContent(
                 "<p>Figure " +
-                  all(".tiptap img").length +
+                  (all(".tiptap img").length + 1) +
                   ". " +
                   e(d.caption) +
                   "</p>",
@@ -669,6 +669,14 @@ export async function start() {
   }
   cacheKey = "draft-" + (user?.id || "guest") + page.path;
   if (shared || id) file = await files("get", key());
+  if (
+    file &&
+    !shared &&
+    !(slides
+      ? file.kind === "slides"
+      : ["template", "document"].includes(file.kind))
+  )
+    throw Error("Use the matching tool to open this file.");
   let incoming = take(),
     cached =
       !file && !query.has("new")
@@ -688,8 +696,10 @@ export async function start() {
           : "",
       },
     };
+  if (shared && file.kind !== "document" && file.kind !== "template")
+    throw Error("This share type is not supported.");
   const read = shared && (!user || file.access !== "edit");
-  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${!shared ? icon("Share2", "Share") + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
+  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? (slides ? "" : icon("Share2", "Share")) + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
  <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
  <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div></aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
   editor = new Editor({
@@ -775,12 +785,52 @@ export async function start() {
   on("#Share2", share);
   on("#History", historyList);
   on("#comments", comments);
+  on("#copyDoc", () =>
+    ask(
+      "Save a separate copy",
+      field(
+        "title",
+        "Name",
+        title().slice(0, 180) + " • Copy",
+        "text",
+        'required maxlength="200"',
+      ) +
+        select("kind", "Type", [
+          ["document", "Document"],
+          ["template", "Reusable template"],
+        ]),
+      async (d) => {
+        const f = await files("create", { ...d, body: snapshot() });
+        toast("Saved in your workspace");
+      },
+      "Save copy",
+    ),
+  );
   on("#Columns2", () => $(".desk").classList.toggle("focus"));
   on("#Maximize", () =>
     document.fullscreenElement
       ? document.exitFullscreen()
       : app.requestFullscreen(),
   );
+  if (file && !slides) {
+    setInterval(async () => {
+      if (document.hidden || busy || dirty || dialog.open || editor.isFocused)
+        return;
+      try {
+        const remote = await files("head", key());
+        if (remote.revision > file.revision) {
+          const latest = await files("get", key());
+          if (dirty || busy || editor.isFocused) return;
+          file = latest;
+          $("#title").value = latest.title;
+          load(latest.body);
+          $("#saved").textContent = "Updated · v" + latest.revision;
+        }
+      } catch {
+        $("#saved").textContent = "Check access or connection";
+      }
+    }, 15000);
+  }
   on("#check", async () => {
     await save();
     transfer(

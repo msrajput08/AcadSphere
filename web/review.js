@@ -1,3 +1,4 @@
+import { progress } from "./progress.js";
 import {
   $,
   all,
@@ -438,7 +439,7 @@ function taskMarkup(c, t) {
     "</details>" +
     (teacher
       ? '<div class="bar"><strong>' +
-        latest(t).length +
+        latest(t).filter((s) => c.students.some((m) => m.id === s.uid)).length +
         " / " +
         c.count +
         ' submitted</strong><div class="actions"><button data-bulk="' +
@@ -531,10 +532,11 @@ async function classroom() {
           c.id +
           '" class="primary">New assignment</button></div>'
         : "") +
-      '</div><div class="split">' +
+      '</div><div class="tasks">' +
       c.tasks.map((t) => taskMarkup(c, t)).join("") +
       "</div>";
     $("#groups").append(section);
+    progress(section, c);
     const bind = (k, id, fn) => on("[data-" + k + '="' + id + '"]', fn);
     const refresh = async (op, d) => {
       await classes(op, d);

@@ -75,6 +75,8 @@ def files(u, d):
     else:
         f = q.get(pk=d["id"], user=u)
         access = "owner"
+    if op == "head":
+        return {"revision": f.revision}
     if op == "get":
         return dict(
             **(

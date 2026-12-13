@@ -470,3 +470,221 @@ curve(
   2000,
 );
 Object.assign(models, algorithms);
+category = "Mathematics";
+add(
+  "matrix-transformation",
+  "2 × 2 Matrix Transformation",
+  [p("a", 1, -4, 4), p("b", 0.5, -4, 4), p("c", 0, -4, 4), p("d", 1, -4, 4)],
+  "T(x,y) = (ax + by, cx + dy)",
+  "Trace the image of the unit square. The signed determinant encodes orientation and area. Axes scale independently.",
+  (a, b, c, d) => ({
+    labels: ["Transformed x", "Transformed y"],
+    rows: [
+      [0, 0],
+      [a, c],
+      [a + b, c + d],
+      [b, d],
+      [0, 0],
+    ],
+    stats: { Determinant: fmt(a * d - b * c), Area: fmt(abs(a * d - b * c)) },
+  }),
+);
+add(
+  "descriptive-statistics",
+  "Descriptive Statistics Calculator",
+  [
+    {
+      name: "Sample values, comma separated",
+      val: "12, 16, 14, 19, 22, 20, 22",
+    },
+  ],
+  "s² = Σ(x − x̄)²/(n − 1)",
+  "Compare median, arithmetic mean and sample standard deviation. Values appear in input order.",
+  (s) => {
+    const a = s.split(",").map((x) => (x.trim() ? +x : NaN)),
+      n = a.length;
+    if (
+      n < 2 ||
+      n > 40 ||
+      a.some((x) => !Number.isFinite(x) || Math.abs(x) > 1e10)
+    )
+      throw Error("Enter 2–40 finite values.");
+    const mean = a.reduce((x, y) => x + y, 0) / n,
+      ordered = [...a].sort((x, y) => x - y);
+    return {
+      bars: true,
+      labels: ["Index", "Value"],
+      rows: a.map((x, i) => [i + 1, x]),
+      stats: {
+        Mean: fmt(mean),
+        Median: fmt(
+          (ordered[Math.floor(n / 2)] + ordered[Math.floor((n - 1) / 2)]) / 2,
+        ),
+        "Sample SD": fmt(
+          sqrt(a.reduce((y, x) => y + (x - mean) ** 2, 0) / (n - 1)),
+        ),
+      },
+    };
+  },
+);
+curve(
+  "sine-limit",
+  "Sine Limit Visualizer",
+  [p("Interval radius (rad)", 3, 0.1, 10)],
+  "lim sin x / x = 1 as x → 0",
+  "Narrow the interval to inspect the right-hand limit. The left side is symmetric. The function is undefined at zero.",
+  "sin(x)/x",
+  (a) => a,
+  (x) => sin(x) / x,
+  undefined,
+  "x (rad)",
+  0.0001,
+);
+curve(
+  "derivative",
+  "Derivative of a Quadratic",
+  [A, p("Evaluation point", 2, -5, 5)],
+  "f(x) = ax², secant slope = a(2x + h)",
+  "As the step size h approaches zero from the right, the slope approaches the derivative shown at left.",
+  "Secant slope",
+  () => 2,
+  (h, a, x) => a * (2 * x + h),
+  (a, x) => ({ Derivative: fmt(2 * a * x) }),
+  "h",
+  0.00001,
+);
+category = "Chemistry";
+add(
+  "electron-configuration",
+  "Electron Configuration Explorer",
+  [p("Atomic number", 8, 1, 18, 1)],
+  "1s² → 2s² → 2p⁶ → 3s² → 3p⁶",
+  "Explore neutral atoms from hydrogen through argon. Occupancies apply to ground states only.",
+  (z) => {
+    let n = z,
+      rows = ["1s", "2s", "2p", "3s", "3p"].map((o, i) => {
+        let m = Math.min(n, [2, 2, 6, 2, 6][i]);
+        n -= m;
+        return [o, m];
+      });
+    return {
+      labels: ["Subshell", "Electrons"],
+      rows,
+      bars: true,
+      stats: {
+        Protons: z,
+        Electrons: z,
+        "Valence shell": z <= 2 ? z : z <= 10 ? z - 2 : z - 10,
+      },
+    };
+  },
+);
+category = "Biology";
+add(
+  "dna-base-pairing",
+  "DNA Base Pairing Explorer",
+  [{ name: "DNA strand from 5′ to 3′", val: "ATGCGTACC" }],
+  "A pairs with T and G pairs with C.",
+  "Read the complementary strand from 3′ to 5′. Bars count canonical hydrogen bonds per pair using an ideal double-stranded segment.",
+  (s) => {
+    s = s.trim().toUpperCase();
+    if (!/^[ACGT]{1,24}$/.test(s))
+      throw Error("Enter 1–24 letters A, C, G or T.");
+    const a = { A: "T", T: "A", G: "C", C: "G" },
+      b = [...s].map((x) => a[x]).join("");
+    return {
+      bars: true,
+      rows: [...s].map((x) => [x + "–" + a[x], "GC".includes(x) ? 3 : 2]),
+      labels: ["Base pair", "Hydrogen bonds"],
+      stats: {
+        "Complement (3′ → 5′)": b,
+        "GC content":
+          fmt(
+            (100 * [...s].filter((x) => "GC".includes(x)).length) / s.length,
+          ) + "%",
+      },
+    };
+  },
+);
+curve(
+  "cell-surface-area",
+  "Cell Surface Area to Volume Ratio",
+  [p("Maximum radius (µm)", 10, 2, 50)],
+  "A/V = 3/r",
+  "Model a spherical cell with a smooth membrane. Increasing radius reduces the available exchange area per unit volume.",
+  "A/V (1/µm)",
+  (r) => r,
+  (x) => 3 / x,
+  undefined,
+  "Radius (µm)",
+  1,
+);
+add(
+  "ecosystem",
+  "Predator and Prey Population Model",
+  [p("Initial prey", 40, 10, 80, 1), p("Initial predators", 8, 2, 30, 1)],
+  "dx/dt = 0.6x − 0.03xy, dy/dt = 0.01xy − 0.5y",
+  "Trace the predator–prey phase plane over 20 time units using fourth-order Runge–Kutta steps. No carrying capacity or migration.",
+  (x, y) => {
+    const delta = ([x, y]) => [0.6 * x - 0.03 * x * y, 0.01 * x * y - 0.5 * y],
+      add = (a, b, h) => a.map((x, i) => x + h * b[i]);
+    let rows = [],
+      a = [x, y];
+    for (let i = 0; i <= 400; i++) {
+      if (i % 2 === 0) rows.push([...a, i / 20]);
+      const k = delta(a),
+        l = delta(add(a, k, 0.025)),
+        m = delta(add(a, l, 0.025)),
+        n = delta(add(a, m, 0.05));
+      a = add(
+        a,
+        k.map((x, j) => (x + 2 * l[j] + 2 * m[j] + n[j]) / 6),
+        0.05,
+      );
+    }
+    return { rows, labels: ["Prey", "Predators", "Time"] };
+  },
+);
+category = "Astronomy";
+add(
+  "solar-system",
+  "Solar System Orbital Periods",
+  [p("Central mass (solar)", 1, 0.1, 3)],
+  "P ≈ √(a³/M)",
+  "Compare approximate orbital periods at the eight planetary semi-major axes. Vary the central mass with fixed axes, ignoring mutual perturbations.",
+  (m) => ({
+    bars: true,
+    labels: ["Planet", "Period (yr)", "Axis (AU)"],
+    rows: [0.387, 0.723, 1, 1.524, 5.203, 9.537, 19.191, 30.07].map((a, i) => [
+      [
+        "Mercury",
+        "Venus",
+        "Earth",
+        "Mars",
+        "Jupiter",
+        "Saturn",
+        "Uranus",
+        "Neptune",
+      ][i],
+      sqrt(a ** 3 / m),
+      a,
+    ]),
+  }),
+);
+category = "Computer science";
+add(
+  "algorithm-complexity",
+  "Algorithm Complexity Comparison",
+  [p("Largest input size", 16, 2, 32, 1)],
+  "n, n log₂(n), n², 2ⁿ",
+  "Compare illustrative growth functions. The first two columns define the plotted line. The remaining values are in the table. These are not measured times.",
+  (n) => ({
+    labels: ["Input size", "n²", "n log₂ n", "2ⁿ"],
+    rows: Array.from({ length: n }, (_, i) => [
+      i + 1,
+      (i + 1) ** 2,
+      (i + 1) * Math.log2(i + 1),
+      2 ** (i + 1),
+    ]),
+  }),
+);

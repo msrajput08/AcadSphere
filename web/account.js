@@ -1,3 +1,4 @@
+import { reminders } from "./progress.js";
 import {
   $,
   all,
@@ -164,9 +165,10 @@ async function workspace() {
     recent = JSON.parse(localStorage["recent" + user.id] || "[]");
   let { items: classes } = await api("classes", { action: "list" });
   let due = classes
-    .flatMap((c) => c.tasks)
-    .sort((a, b) => a.due.localeCompare(b.due))
-    .slice(0, 5);
+    .flatMap((c) =>
+      c.tasks.filter((t) => t.published).map((t) => ({ ...t, owner: c.owner })),
+    )
+    .sort((a, b) => a.due.localeCompare(b.due));
   let action =
     user.role === "teacher"
       ? ["/classes/", "Manage classes"]
@@ -180,7 +182,22 @@ async function workspace() {
      .filter(Boolean)
      .map((x) => '<a href="' + x.path + '">' + e(x.title) + "</a>")
      .join("") || '<a href="/tools/">Discover tools</a>'
- }<h3>Class deadlines</h3>${due.map((t) => '<a href="/classes/">' + e(t.title) + "<br><small>" + new Date(t.due).toLocaleString() + " · " + e(t.submissions[0]?.status || "Open") + "</small></a>").join("") || '<a href="/classes/">Open classes</a>'}<small>${(used / 1e6).toFixed(2)} / ${quota / 1e6} MB in current files</small><progress aria-label="Storage used" value="${used}" max="${quota}"></progress></div>
+ }<h3>Class deadlines</h3>${
+   due
+     .filter((t) => Date.parse(t.due) > Date.now())
+     .slice(0, 5)
+     .map(
+       (t) =>
+         '<a href="/classes/">' +
+         e(t.title) +
+         "<br><small>" +
+         new Date(t.due).toLocaleString() +
+         " · " +
+         e(t.owner ? "Teaching" : t.submissions[0]?.status || "Open") +
+         "</small></a>",
+     )
+     .join("") || '<a href="/classes/">Open classes</a>'
+ }${due.length ? '<button id="calendar">Export deadlines (.ics)</button>' : ""}<small>${(used / 1e6).toFixed(2)} / ${quota / 1e6} MB in current files</small><progress aria-label="Storage used" value="${used}" max="${quota}"></progress></div>
  <div class="panel"><div class="row"><input class="grow" aria-label="Find files" id="term" placeholder="Search files, folders and tags"><select class="grow" id="filterFiles" aria-label="View files">${options(
    [
      "All files",
@@ -194,6 +211,7 @@ async function workspace() {
      ),
    ],
  )}</select></div><div id="items"></div></div></div>`;
+  on("#calendar", () => reminders(due));
   function render() {
     let v = $("#filterFiles").value;
     let filtered = items.filter(

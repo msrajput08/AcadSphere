@@ -44,3 +44,11 @@ console.log(
   Object.keys(models).length,
   "default models plus analytical and algorithm fixtures",
 );
+assert.equal(
+  run("electron-configuration", 18).rows.reduce((n, a) => n + a[1], 0),
+  18,
+);
+assert.equal(run("dna-base-pairing", "ACGT").stats["GC content"], "50%");
+assert.equal(run("matrix-transformation", 1, 2, 3, 4).stats.Determinant, "-2");
+assert.equal(run("descriptive-statistics", "1,2,3").stats["Sample SD"], "1");
+assert.equal(run("solar-system").rows[2][1], 1);

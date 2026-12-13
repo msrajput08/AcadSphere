@@ -78,7 +78,9 @@ export function chart(rows, labels, step = 0, bars = false, exporting = false) {
     });
   } else {
     let path = rows.map((v, i) => x(i) + "," + y(v[1])).join(" ");
-    str += `<polygon points="${l},${y(0)} ${path} ${r},${y(0)}" fill="${green}" opacity=".06"/><polyline points="${path}" fill="none" stroke="${green}" stroke-width="2.8" stroke-linejoin="round"/>`;
+    if (slug === "projectile-motion" || page.mode === "function")
+      str += `<polygon points="${l},${y(0)} ${path} ${r},${y(0)}" fill="${green}" opacity=".06"/>`;
+    str += `<polyline points="${path}" fill="none" stroke="${green}" stroke-width="2.8" stroke-linejoin="round"/>`;
     if (slug === "projectile-motion") {
       let mid = (l + r) / 2;
       str +=
@@ -165,6 +167,7 @@ function exportsUI() {
     ]),
   );
   on("#send", async () => {
+    if (model) stop();
     let rows = current().rows,
       observations = data.observations?.length
         ? data.observations
@@ -244,7 +247,10 @@ function calculate() {
   try {
     params = model.params.map((p, i) => {
       let input = $("#p" + i);
-      if (!input.checkValidity())
+      if (
+        !input.checkValidity() ||
+        (typeof p.val === "number" && input.value === "")
+      )
         throw Error("Use a value in range for " + p.name);
       return typeof p.val === "number" ? +input.value : input.value;
     });
