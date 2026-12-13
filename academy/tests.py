@@ -171,6 +171,56 @@ class Academy(TestCase):
             self.assertIn(b"og:description", res.content)
         self.assertEqual(self.client.get("/unknown/").status_code, 404)
 
+    def test_public_link_graph_and_metadata(self):
+        from bs4 import BeautifulSoup
+        from urllib.parse import urlsplit
+        from django.conf import settings
+
+        paths = {path for path in pages if public(path)}
+        edges = {path: set() for path in paths}
+        descriptions = set()
+        for path in paths:
+            response = self.client.get(path)
+            h = BeautifulSoup(response.content, "html.parser")
+            desc = h.select_one("meta[name=description]")["content"]
+            self.assertTrue(desc.strip(), path)
+            self.assertNotIn(desc, descriptions, path)
+            descriptions.add(desc)
+            structured = json.loads(h.find("script", type="application/ld+json").string)
+            self.assertEqual(structured["url"], settings.ORIGIN + path)
+            self.assertEqual(structured["description"], desc)
+            self.assertIn("noindex", response["X-Robots-Tag"])
+            for tag in h.select(
+                'a[href],script[src],img[src],link[href],meta[property="og:image"]'
+            ):
+                url = urlsplit(tag.get("href", tag.get("src", tag.get("content", ""))))
+                if (
+                    url.hostname not in (None, urlsplit(settings.ORIGIN).hostname)
+                    or not url.path
+                ):
+                    continue
+                target = url.path
+                if target.startswith("/static/"):
+                    self.assertTrue(
+                        (settings.BASE_DIR / target[1:]).is_file(), (path, target)
+                    )
+                elif target in paths:
+                    edges[path].add(target)
+                else:
+                    self.assertIn(
+                        target,
+                        set(pages) | {"/health/", "/sitemap.xml", "/robots.txt"},
+                        path,
+                    )
+        pending = ["/"]
+        visited = set()
+        while pending:
+            page = pending.pop()
+            if page not in visited:
+                visited.add(page)
+                pending.extend(edges[page])
+        self.assertEqual(visited, paths)
+
     def test_balancer(self):
         self.assertEqual(parse("Al2(SO4)3"), {"Al": 2, "S": 3, "O": 12})
         self.assertEqual(

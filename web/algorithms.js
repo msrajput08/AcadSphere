@@ -17,6 +17,40 @@ const titles = {
   dijkstra: "Dijkstra’s Algorithm",
   fibonacci: "Fibonacci Dynamic Programming",
 };
+const lessons = {
+  "bubble-sort":
+    "Compare adjacent numbers and follow swaps in bubble sort. Try a reverse-sorted list and watch the largest value move to the end.",
+  "selection-sort":
+    "Trace selection sort as it moves the smallest remaining value to the next position. Already ordered positions need no swap.",
+  "insertion-sort":
+    "Follow insertion sort as each new value moves left into an ordered prefix. Compare a nearly sorted list with a reversed one.",
+  "merge-sort":
+    "Trace merge sort on odd or even length arrays. Watch neighboring sorted runs combine and check the final order.",
+  "quick-sort":
+    "Explore quicksort partitions using the last element as pivot. Try repeated values and follow each pivot into position.",
+  "linear-search":
+    "Search an unsorted list one index at a time. Compare the first matching position with a target that is absent.",
+  "binary-search":
+    "Trace binary search on a sorted copy of your list. The reported index belongs to the sorted copy. Try a missing target.",
+  stack:
+    "Push numbers onto a stack and follow last-in, first-out removal until one item remains. Compare the order with a queue.",
+  queue:
+    "Enqueue numbers, then follow first-in, first-out removal until one item remains. Compare the order with a stack.",
+  "binary-heap":
+    "Build a max heap one insertion at a time. Inspect the array and check that every parent is at least as large as its children.",
+  "linked-list":
+    "Append values to a singly linked list. Follow the changing chain from the head to the final null link.",
+  "hash-table":
+    "Map integers into seven hash buckets and inspect collision counts. Try 1, 8 and 15 to fill the same bucket.",
+  "binary-search-tree":
+    "Insert integers into a binary search tree. Read the path from the root and compare sorted input with a balanced insertion order.",
+  bfs: "Trace breadth-first search from node 0 in a directed graph. Follow the queue and count minimum edge distances, ignoring costs.",
+  dfs: "Trace depth-first search from node 0 using a stack. Follow directed edges and compare traversal depth with shortest distance.",
+  dijkstra:
+    "Run Dijkstra’s shortest path algorithm from node 0. Use positive directed edge costs and watch smaller distances replace earlier estimates.",
+  fibonacci:
+    "Build Fibonacci numbers from the two previous terms. Step through the dynamic programming table for a term from 1 through 24.",
+};
 export const algorithms = {};
 for (const [kind, title] of Object.entries(titles)) {
   const graph = ["bfs", "dfs", "dijkstra"].includes(kind);
@@ -40,18 +74,17 @@ for (const [kind, title] of Object.entries(titles)) {
     title: title + " Visualizer",
     category: "Computer science",
     params,
-    note: graph
-      ? "Start at node 0. Use integers from 0 to 15 for nodes and positive costs. BFS and DFS ignore weights."
-      : kind === "binary-search"
-        ? "The array is sorted first. Each comparison discards half of the remaining interval."
-        : kind === "hash-table"
-          ? "Inspect seven buckets with separate chaining. Enter integers."
-          : "Step through operations on a small input and inspect the state after each change.",
+    note: lessons[kind],
     formula: graph
-      ? "Columns show node and distance from start, −1 means undiscovered. DFS reports traversal tree distance."
+      ? "Enter directed triples with nodes 0–15 and costs 1–999. Distance −1 means undiscovered. " +
+        (kind === "dfs"
+          ? "DFS reports traversal tree depth."
+          : kind === "bfs"
+            ? "Every edge counts as one step."
+            : "Relax an edge when distance[u] + cost is smaller than distance[v].")
       : kind === "fibonacci"
         ? "F(n) = F(n − 1) + F(n − 2)"
-        : "Bar position follows the data structure. Step counts are snapshots, not runtime measurements.",
+        : "Bar position follows the data structure. Steps are snapshots of state. They do not measure runtime.",
     run: (str, target) => {
       let frames = [];
       function emit(label, arr, keys = []) {

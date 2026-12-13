@@ -25,6 +25,9 @@ with sync_playwright() as w:
         assert (
             not p.locator("#app").count() or p.locator("#app").inner_text().strip()
         ), path
+        if path == "/":
+            p.wait_for_selector("#plot svg")
+            assert p.inner_text("#stats").strip()
         if path.startswith("/simulations/") and path != "/simulations/":
             p.wait_for_selector("#plot svg")
             p.click("#step")

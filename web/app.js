@@ -74,9 +74,15 @@ async function boot() {
     await (await import("./review.js")).start();
   else await (await import("./account.js")).start();
   icons();
+  app.dataset.state = "ready";
+  app.setAttribute("aria-busy", "false");
 }
 boot().catch((x) => {
   console.error(x);
-  app.textContent = x.message;
+  if (app) {
+    app.dataset.state = "error";
+    app.setAttribute("aria-busy", "false");
+    app.textContent = "Could not open this tool. " + x.message;
+  }
   toast(x.message);
 });

@@ -16,7 +16,7 @@
 {% if p.type == 'home' %}
 <section class="hero"><div><div class="eyebrow"><b class="dot"></b> Interactive academic workspace</div><h1>Run the experiment.<br><em>Write the report.</em></h1><p class="lede">Explore simulations, turn results into a polished report and check your work against the assignment brief.</p>
 <div class="row"><a class="btn primary big" href="/simulations/">Explore simulations <i data-i="ArrowRight"></i></a><a class="btn big" href="/tools/academic-report-maker/">Open editor</a></div><p class="hint row"><i data-i="CheckCircle"></i> Try the tools without an account</p></div>
-<div id="app" class="demo panel"></div></section>
+<div id="app" class="demo panel" aria-busy="true"><div class="loading" role="status">Opening projectile motion…</div></div></section>
 <div class="sectiontop"><h2>Pick up a task</h2><a href="/tools/">All tools <i data-i="ArrowRight"></i></a></div>
 <div class="tiles">
 <a href="/templates/lab-report/"><span><i data-i="PenLine"></i></span><h3>Write a lab report</h3><p>Start with an editable outline.</p><i data-i="ArrowUpRight"></i></a>
@@ -30,7 +30,7 @@
 <div class="cards" id="cards">{% for a in listing %}<a href="{{a.path}}" data-group="{{a.group}}" class="panel"><small>{{a.group}}</small><h2>{{a.title}} <i data-i="ArrowUpRight"></i></h2><p>{{a.desc}}</p></a>{% endfor %}</div><p id="nothing" hidden>No results. Try another phrase or subject.</p>
 {% elif p.type == 'article' %}
 <article class="panel">{% for paragraph in p.content %}<p>{{paragraph}}</p>{% endfor %}<a class="btn" href="{{p.cta}}">Continue to {{p.cta|cut:'/'|title}} →</a></article>
-{% else %}<div id="app"><div class="loading" role="status">Opening {{p.title}}…</div></div>{% endif %}
+{% else %}<div id="app" aria-busy="true"><div class="loading" role="status">Opening {{p.title}}…</div></div>{% endif %}
 {% if p.faq %}<aside class="tips"><div><h2>How to use it</h2><p>{% if p.type == 'lab' %}Change an input and compare steps. Record a row or download the series. The model uses the following rule.</p><strong>{{p.example}}</strong>{% else %}{{p.example}}</p>{% endif %}</div><div><h2>Common question</h2><h3>{{faq.0}}</h3><p>{{faq.1}}</p></div><div><h2>Related tools</h2>{% for link in related %}<a href="{{link.path}}">{{link.title}}</a>{% endfor %}</div></aside>{% endif %}
 {% endif %}
 </main>

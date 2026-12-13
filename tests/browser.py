@@ -22,6 +22,12 @@ def setup(page):
 
 def go(p, path):
     p.goto(base + path)
+    if p.locator("#app").count():
+        p.wait_for_selector('#app[data-state][aria-busy="false"]', state="attached")
+        assert p.locator("#app").get_attribute("data-state") == "ready", (
+            path,
+            p.inner_text("#app")[:160],
+        )
     p.locator(".loading").wait_for(state="hidden")
     p.wait_for_selector("main")
     p.evaluate("document.fonts.ready")
