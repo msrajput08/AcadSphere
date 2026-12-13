@@ -13,6 +13,9 @@ with sync_playwright() as w:
         "dc-circuit-builder",
         "molecular-geometry",
         "hr-diagram",
+        "light-reflection",
+        "cell-structure",
+        "ionic-bond",
         "complex-plane",
     ]:
         go(p, "/simulations/" + name + "/")

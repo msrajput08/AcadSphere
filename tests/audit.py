@@ -26,6 +26,10 @@ paths = [
     "/simulations/complex-plane/",
     "/simulations/hr-diagram/",
     "/simulations/boolean-truth-table/",
+    "/simulations/cell-structure/",
+    "/simulations/ionic-bond/",
+    "/simulations/light-reflection/",
+    "/simulations/binary-tree/",
 ]
 with sync_playwright() as w:
     b = w.chromium.launch(

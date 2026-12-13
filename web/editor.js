@@ -1,3 +1,12 @@
+import {
+  Field,
+  Anchor,
+  refreshFields,
+  insertField,
+  refer,
+  jump,
+  pageNotes,
+} from "./fields.js";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { TableKit } from "@tiptap/extension-table";
@@ -40,8 +49,13 @@ purify.addHook("uponSanitizeAttribute", (_, attribute) => {
   if (attribute.attrName === "style") {
     attribute.attrValue = attribute.attrValue
       .split(";")
-      .filter((rule) =>
-        /^\s*text-align:\s*(left|right|center|justify)\s*$/i.test(rule),
+      .filter(
+        (rule) =>
+          /^\s*font-family:\s*["']?(Source|Inter|Arial|Georgia|Times New Roman)["']?\s*$/i.test(
+            rule,
+          ) ||
+          /^\s*font-size:\s*([89]|[1-3]\d|4[0-8])pt\s*$/i.test(rule) ||
+          /^\s*text-align:\s*(left|right|center|justify)\s*$/i.test(rule),
       )
       .join(";");
   }
@@ -191,7 +205,7 @@ function format() {
   $("#layout").oninput = preview;
   preview();
   submit("#layout", ({ remember, ...d }) => {
-    layout = d;
+    layout = { ...layout, ...d };
     if (remember) localStorage.layout = JSON.stringify(d);
     apply();
     changed();
@@ -265,6 +279,8 @@ function changed() {
     update();
     return;
   }
+  if (!slides && editor?.isEditable)
+    queueMicrotask(() => refreshFields(editor));
   dirty = true;
   $("#saved").textContent = "Unsaved";
   clearTimeout(timer);
@@ -331,6 +347,7 @@ async function save(force = false) {
   if (dirty) changed();
 }
 function update() {
+  if ($("#bottomNotes")) $("#bottomNotes").innerHTML = pageNotes();
   const headings = all(".tiptap h1,.tiptap h2,.tiptap h3");
   $("#outline").innerHTML =
     headings
@@ -374,8 +391,11 @@ function insertMenu() {
     "Table of tables",
     "Endnote",
     "Special symbol",
-    "Horizontal rule",
+    "Horizontal rule / page break",
     "Find and replace",
+    "Footnote",
+    "Cross-reference",
+    "Format selection",
   ];
   modal(
     "Insert and edit",
@@ -391,6 +411,43 @@ function insertMenu() {
     on(b, () => {
       dialog.close();
       const cmd = () => editor.chain().focus();
+      if (i === 17)
+        ask(
+          "Footnote",
+          field(
+            "note",
+            "Footnote text",
+            "",
+            "area",
+            'required maxlength="1500"',
+          ),
+          ({ note }) => insertField(editor, "footnote", "1", "", note),
+        );
+      if (i === 18) refer(editor, ask);
+      if (i === 19)
+        ask(
+          "Format selection",
+          select("font", "Font", [
+            "Georgia",
+            "Times New Roman",
+            "Arial",
+            "Inter",
+            "Source",
+          ]) +
+            field(
+              "size",
+              "Size in points",
+              12,
+              "number",
+              "min=8 max=48 required",
+            ),
+          (d) =>
+            cmd()
+              .setFontFamily(d.font)
+              .setFontSize(d.size + "pt")
+              .run(),
+          "Apply",
+        );
       if (i === 0) startMath((latex) => cmd().insertBlockMath({ latex }).run());
       if (i === 1)
         ask(
@@ -584,6 +641,10 @@ async function exportFile() {
                 '<section class="slideprint">' + clean(s.html) + "</section>",
             )
             .join("");
+        if (!slides) {
+          await (await import("./pagination.js")).paginate(layout);
+          return;
+        }
         window.print();
         return;
       }
@@ -781,13 +842,15 @@ export async function start() {
   if (shared && file.kind !== "document" && file.kind !== "template")
     throw Error("This share type is not supported.");
   const read = shared && (!user || file.access !== "edit");
-  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? (slides ? "" : icon("Share2", "Share")) + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
- <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
- <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div></aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
+  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? (slides ? "" : icon("Share2", "Share")) + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
+ <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="correctStyle">Format</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
+ <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div></aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><ol id="bottomNotes" class="pageNotes"></ol><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
   editor = new Editor({
     element: $("#paper"),
     editable: !read,
     extensions: [
+      Field,
+      Anchor,
       StarterKit.configure({ codeBlock: false, link: { openOnClick: false } }),
       TableKit,
       Image.configure({ allowBase64: true }),
@@ -859,8 +922,15 @@ export async function start() {
     (ev) => editor.chain().focus().setTextAlign(ev.target.value).run(),
     "change",
   );
+  on("#previewPages", async () =>
+    (await import("./pagination.js")).paginate(layout),
+  );
+  on("#paper", (ev) => jump(editor, ev));
   on("#insert", insertMenu);
   on("#layoutBtn", format);
+  on("#correctStyle", async () =>
+    (await import("./builders.js")).corrections(editor),
+  );
   on("#import", loadImport);
   on("#export", exportFile);
   on("#save", () => save(true));
@@ -927,6 +997,11 @@ export async function start() {
     button.id = "templateGuide";
     button.textContent = "Writing guide";
     $(".toolbar").append(button);
+    const build = document.createElement("button");
+    build.id = "buildSection";
+    build.textContent = "Build section";
+    $(".toolbar").append(build);
+    on(build, async () => (await import("./builders.js")).builder(editor));
     on(button, () =>
       modal(
         page.title,
@@ -956,26 +1031,42 @@ export async function start() {
     );
   });
   on("#cite", async () => {
-    (await import("./refs.js")).panel(refs, (html) => {
-      if (html?.startsWith("<h2>References</h2>")) {
-        let target = null;
-        editor.state.doc.forEach((node, pos) => {
-          if (
-            node.type.name === "heading" &&
-            node.textContent.trim() === "References"
-          )
-            target = pos + node.nodeSize;
-        });
-        if (target !== null)
-          editor
-            .chain()
-            .focus()
-            .insertContentAt(target, html.slice("<h2>References</h2>".length))
-            .run();
-        else editor.chain().focus("end").insertContent(html).run();
-      } else if (html) editor.chain().focus().insertContent(html).run();
-      changed();
-    });
+    const panel = await import("./refs.js");
+    panel.panel(
+      refs,
+      (html, id, style, labels) => {
+        layout.citationStyle = style;
+        if (id) insertField(editor, "citation", labels.get(id), id);
+        refreshFields(editor, labels);
+        if (html?.startsWith("<h2>References</h2>")) {
+          if ($(".tiptap [data-academic=bibliography]")) {
+            changed();
+            return;
+          }
+          html =
+            '<h2>References</h2><p><span data-academic="bibliography">' +
+            e(labels.get("bib")) +
+            "</span></p>";
+          let target = null;
+          editor.state.doc.forEach((node, pos) => {
+            if (
+              node.type.name === "heading" &&
+              node.textContent.trim() === "References"
+            )
+              target = pos + node.nodeSize;
+          });
+          if (target !== null)
+            editor
+              .chain()
+              .focus()
+              .insertContentAt(target, html.slice("<h2>References</h2>".length))
+              .run();
+          else editor.chain().focus("end").insertContent(html).run();
+        } else if (html) editor.chain().focus().insertContent(html).run();
+        changed();
+      },
+      layout.citationStyle,
+    );
   });
   on("#addSlide", () => {
     snapshot();

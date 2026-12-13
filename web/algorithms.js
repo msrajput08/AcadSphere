@@ -1,4 +1,7 @@
 const titles = {
+  "array-insertion": "Array Insertion",
+  "binary-tree": "Binary Tree Traversal",
+  "recursive-sum": "Recursive Array Sum",
   "bubble-sort": "Bubble Sort",
   "selection-sort": "Selection Sort",
   "insertion-sort": "Insertion Sort",
@@ -18,6 +21,12 @@ const titles = {
   fibonacci: "Fibonacci Dynamic Programming",
 };
 const lessons = {
+  "array-insertion":
+    "Insert an element before the midpoint. Follow each shift to the right before the new value fills its index. The array has room for one extra element.",
+  "binary-tree":
+    "Read the input as a complete binary tree in level order. Trace preorder traversal. Children of position i have array indices 2i+1 and 2i+2.",
+  "recursive-sum":
+    "Watch the call stack grow down to the empty prefix and unwind as each item contributes to the total. This recursion uses linear time and linear stack space.",
   "bubble-sort":
     "Compare adjacent numbers and follow swaps in bubble sort. Try a reverse-sorted list and watch the largest value move to the end.",
   "selection-sort":
@@ -69,7 +78,14 @@ for (const [kind, title] of Object.entries(titles)) {
           : "7, 3, 9, 2, 6, 4",
     },
   ];
-  if (search) params.push({ name: "Find", val: 6, min: -99, max: 99, step: 1 });
+  if (search || kind === "array-insertion")
+    params.push({
+      name: search ? "Find" : "Value to insert",
+      val: 6,
+      min: -99,
+      max: 99,
+      step: 1,
+    });
   algorithms[kind] = {
     title: title + " Visualizer",
     category: "Computer science",
@@ -146,6 +162,46 @@ for (const [kind, title] of Object.entries(titles)) {
           emit("Swap positions " + i + " and " + j, a);
         }
         if (kind.endsWith("sort") || search) emit("Initial array", a);
+        if (kind === "array-insertion") {
+          const at = n >> 1;
+          emit("Start · insert at index " + at, a);
+          for (let i = n; i > at; i--) {
+            a[i] = a[i - 1];
+            emit("Copy index " + (i - 1) + " into " + i, a);
+          }
+          a[at] = target;
+          emit("Insert " + target + " at index " + at, a);
+        }
+        if (kind === "binary-tree") {
+          const seen = [];
+          function walk(i) {
+            if (i >= n) return;
+            seen.push(a[i]);
+            emit("Visit index " + i + " · " + a[i], seen);
+            walk(i * 2 + 1);
+            walk(i * 2 + 2);
+          }
+          walk(0);
+        }
+        if (kind === "recursive-sum") {
+          let stack = [];
+          function sum(i) {
+            stack.push(i);
+            emit("Call sum(" + i + ") · bars show prefix lengths", stack);
+            let result = i ? sum(i - 1) + a[i - 1] : 0;
+            stack.pop();
+            emit(
+              "Return " +
+                result +
+                " from sum(" +
+                i +
+                ") · last bar is the result",
+              [...stack, result],
+            );
+            return result;
+          }
+          sum(n);
+        }
         if (kind === "bubble-sort")
           for (let i = n - 1; i > 0; i--)
             for (let j = 0; j < i; j++) {

@@ -1345,3 +1345,127 @@ li a:not(.btn) {
 .peerCaret > span::after {
   content: attr(data-peer);
 }
+[data-academic] {
+  background: var(--wash);
+  border-radius: 3px;
+  padding: 0 0.14em;
+  overflow-wrap: anywhere;
+}
+[data-academic="footnote"] {
+  font-size: 0.78em;
+  vertical-align: super;
+}
+[data-academic="reference"] {
+  text-decoration: underline;
+  cursor: pointer;
+}
+[data-academic="bibliography"] {
+  white-space: pre-line;
+  display: block;
+}
+body.previewing .desk,
+body.previewing main .page-title,
+body.previewing #app > .toolbar,
+body.previewing #app > .bar {
+  display: none;
+}
+body.previewing #print {
+  display: block;
+  overflow: auto;
+  max-height: 88vh;
+  position: relative;
+  background: var(--paper);
+}
+.previewBar {
+  position: sticky;
+  top: 0;
+  left: 0;
+  background: var(--panel);
+  z-index: 3;
+  padding: 0.7rem;
+}
+.printPage {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  width: 210mm;
+  height: 296.5mm;
+  background: white;
+  --ink: #172523;
+  --line: #ddd;
+  --wash: transparent;
+  --soft: #354541;
+  color: var(--ink);
+  margin: 1rem auto;
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.printPage .reading {
+  min-height: 0;
+  flex: none;
+}
+.printPage img {
+  max-height: 165mm;
+  object-fit: contain;
+}
+.printPage .reading table {
+  table-layout: fixed;
+  width: 100%;
+  font-size: inherit;
+}
+.printPage .reading td,
+.printPage .reading th {
+  white-space: normal;
+}
+.printPage.oversize {
+  min-height: 296.5mm;
+  height: auto;
+}
+.running,
+.folio {
+  color: var(--soft);
+  font-size: 10pt;
+  flex: none;
+  white-space: pre-wrap;
+}
+.folio {
+  text-align: right;
+  margin-top: auto;
+  padding-top: 3mm;
+}
+.pageNotes {
+  font-size: 10pt;
+  border-top: 1px solid;
+  padding-top: 3mm;
+  margin-top: auto;
+  flex: none;
+}
+.pageNotes:empty {
+  display: none;
+}
+.pageNotes:not(:empty) + .folio {
+  margin-top: 0;
+}
+@media print {
+  body.previewing #print {
+    max-height: none;
+    overflow: visible;
+  }
+  .printPage {
+    margin: 0;
+    box-shadow: none;
+    break-after: page;
+  }
+  .printPage:last-child {
+    break-after: auto;
+  }
+  body.previewing main > *:not(#app),
+  body.previewing .tips {
+    display: none !important;
+  }
+}
+@media print {
+  body.previewing {
+    margin: 0;
+  }
+}

@@ -370,3 +370,214 @@ add(
     };
   },
 );
+
+add(
+  "linear-equation",
+  "Mathematics",
+  "Linear Equation Grapher",
+  "Change the slope and intercept and locate the root. A horizontal line has every x as a root if its intercept is zero, otherwise none.",
+  "y = mx + b",
+  [setting("Slope", 2, -10, 10, 0.5), setting("Intercept", 3, -10, 10, 0.5)],
+  (m, b) => ({
+    labels: ["x", "y"],
+    rows: sweep((z) => [20 * z - 10, m * (20 * z - 10) + b]),
+    stats: {
+      Root: m ? fmt(-b / m) : b ? "No root" : "All real numbers",
+      "y-intercept": b,
+    },
+  }),
+);
+add(
+  "coordinate-geometry",
+  "Mathematics",
+  "Distance and Midpoint Calculator",
+  "Follow a point from A to B along the straight segment. Compare the distance at the midpoint with the full Euclidean length.",
+  "P(t) = A + t(B − A), 0 ≤ t ≤ 1",
+  ["x₁", "y₁", "x₂", "y₂"].map((s, i) => setting(s, [0, 0, 3, 4][i], -20, 20)),
+  (a, b, c, d) => ({
+    labels: ["x", "y", "Fraction of path"],
+    rows: sweep((t) => [a + t * (c - a), b + t * (d - b), t]),
+    stats: {
+      Length: fmt(Math.hypot(c - a, d - b)),
+      Midpoint: "(" + (a + c) / 2 + ", " + (b + d) / 2 + ")",
+      Slope: a === c ? "Undefined" : fmt((d - b) / (c - a)),
+    },
+  }),
+);
+add(
+  "polynomial-grapher",
+  "Mathematics",
+  "Cubic Polynomial Grapher",
+  "Adjust four coefficients and inspect y and its slope in the table. Setting a to zero reduces the degree. The fixed window shows x from −4 to 4.",
+  "y = ax³ + bx² + cx + d",
+  ["a", "b", "c", "d"].map((k, i) => setting(k, [1, 0, -3, 1][i], -6, 6, 0.5)),
+  (a, b, c, d) => ({
+    labels: ["x", "y", "dy/dx"],
+    rows: sweep((t) => {
+      let x = t * 8 - 4;
+      return [x, ((a * x + b) * x + c) * x + d, 3 * a * x * x + 2 * b * x + c];
+    }),
+    stats: { "Slope at zero": c, "y-intercept": d },
+  }),
+);
+add(
+  "definite-integral",
+  "Mathematics",
+  "Area Under a Curve and Definite Integral",
+  "Compare accumulated signed area to total geometric area for a line crossing zero. Smaller strips improve the geometric estimate. The signed trapezoidal integral of a straight line is exact.",
+  "ΔA = (f(xᵢ) + f(xᵢ₊₁)) Δx / 2",
+  [
+    setting("Zero crossing", 2, 0, 5, 0.1),
+    setting("Upper bound", 5, 1, 10),
+    setting("Strips", 40, 4, 120),
+  ],
+  (root, b, n) => {
+    let h = b / n,
+      s = 0,
+      abs = 0;
+    const rows = [[0, 0, 0, -root]];
+    for (let i = 1; i <= n; i++) {
+      let y = i * h - root;
+      s += (y - h / 2) * h;
+      abs += ((Math.abs(y) + Math.abs(y - h)) * h) / 2;
+      rows.push([i * h, s, abs, y]);
+    }
+    return {
+      labels: ["x", "Signed area", "Absolute area ≈", "f(x)"],
+      rows,
+      stats: { Integral: fmt(s), "Geometric area ≈": fmt(abs) },
+    };
+  },
+);
+add(
+  "light-reflection",
+  "Physics",
+  "Law of Reflection Ray Diagram",
+  "Measure the angles of incidence and reflection from the normal to a flat mirror. The outgoing normal component reverses while the tangential component stays fixed. Rays represent directions, not intensity.",
+  "θᵣ = θᵢ",
+  [setting("Initial angle (°)", 40, 0, 89)],
+  (a) => ({
+    visual: "mirror",
+    labels: ["Incident (°)", "Reflected (°)"],
+    rows: sweep((t) => [(a + t * 90) % 90, (a + t * 90) % 90], 91),
+    stats: { "Initial reflection": a + "°" },
+  }),
+);
+add(
+  "binary-adder",
+  "Electronics",
+  "Full Adder Truth Table Simulator",
+  "Step through all eight input combinations of a one-bit full adder. A carry occurs when at least two inputs are high. Sum is the least significant bit.",
+  "A + B + Cᵢₙ = S + 2Cₒᵤₜ",
+  [setting("Starting input (binary value in decimal)", 3, 0, 7)],
+  (k) => ({
+    labels: ["Input", "Sum bit", "Carry out", "A", "B", "Carry in"],
+    bars: true,
+    rows: Array.from({ length: 8 }, (_, j) => {
+      let i = (k + j) % 8,
+        a = i >> 2,
+        b = (i >> 1) & 1,
+        c = i & 1,
+        n = a + b + c;
+      return [i, n % 2, n >> 1, a, b, c];
+    }),
+    stats: { "Input order": "A, B, carry in", Rows: 8 },
+  }),
+);
+add(
+  "stellar-classification",
+  "Astronomy",
+  "Stellar Spectral Class Calculator",
+  "Estimate a main-sequence spectral class from temperature and compare the peak wavelength. Class boundaries are approximate. Actual classification uses absorption spectra and the blackbody calculation omits spectral lines.",
+  "λ peak (nm) ≈ 2,897,772 / T (K)",
+  [setting("Temperature (K)", 5772, 2500, 45000, 1)],
+  (T) => {
+    let group = (x) =>
+      x >= 30000
+        ? "O"
+        : x >= 10000
+          ? "B"
+          : x >= 7500
+            ? "A"
+            : x >= 6000
+              ? "F"
+              : x >= 5200
+                ? "G"
+                : x >= 3700
+                  ? "K"
+                  : "M";
+    return {
+      labels: ["Temperature (K)", "Peak (nm)", "Approx. class"],
+      rows: sweep((t) => {
+        let k = 2500 + t * (T - 2500);
+        return [k, 2897772 / k, group(k)];
+      }),
+      stats: {
+        "At selected temperature": group(T),
+        "Peak wavelength": fmt(2897772 / T) + " nm",
+      },
+    };
+  },
+);
+add(
+  "cell-structure",
+  "Biology",
+  "Plant and Animal Cell Diagram",
+  "Explore a simplified eukaryotic cell. Select a photosynthetic leaf cell to see a cell wall, chloroplast and large central vacuole. Positions and sizes are schematic and organelle counts are illustrative.",
+  "Each step highlights one structure and its main role.",
+  [{ name: "Cell type", val: 0, choices: ["Animal cell", "Leaf cell"] }],
+  (k) => {
+    const items = [
+      ["Nucleus", "Houses most cellular DNA"],
+      ["Membrane", "Controls exchange with surroundings"],
+      ["Mitochondrion", "Site of aerobic ATP production"],
+      ["Cytoplasm", "Contains organelles and cytosol"],
+    ];
+    if (k)
+      items.push(
+        ["Cell wall", "Provides structural support"],
+        ["Chloroplast", "Captures light for photosynthesis"],
+        ["Central vacuole", "Stores water and maintains turgor"],
+      );
+    return {
+      visual: "cell",
+      plant: !!k,
+      labels: ["Step", "Structures highlighted", "Structure", "Role"],
+      rows: items.map(([part, role], i) => [i + 1, 1, part, role]),
+      stats: {
+        Model: k ? "Leaf cell" : "Animal cell",
+        Structures: items.length,
+      },
+    };
+  },
+);
+add(
+  "ionic-bond",
+  "Chemistry",
+  "Ionic Bond and Charge Balance Visualizer",
+  "Build a neutral formula unit from monatomic ion charges. The ratio reduces to the smallest integers. This bookkeeping model does not predict stability, structure or bond energy.",
+  "n₊ z₊ + n₋ z₋ = 0",
+  [
+    setting("Cation charge", 2, 1, 3),
+    setting("Anion charge magnitude", 1, 1, 3),
+  ],
+  (a, b) => {
+    let gcd = (a, b) => (b ? gcd(b, a % b) : a),
+      d = gcd(a, b),
+      p = b / d,
+      n = a / d;
+    return {
+      visual: "ions",
+      a,
+      b,
+      labels: ["Ions added", "Net charge (e)", "Cations", "Anions"],
+      rows: Array.from({ length: p + n + 1 }, (_, i) => [
+        i,
+        Math.min(i, p) * a - Math.max(0, i - p) * b,
+        Math.min(i, p),
+        Math.max(0, i - p),
+      ]),
+      stats: { "Cations : anions": p + " : " + n },
+    };
+  },
+);

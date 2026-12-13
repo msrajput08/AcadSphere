@@ -8,3 +8,13 @@ function runChecks() {
  return [assert(near(p.range,10),"projectile analytical range"),assert(near(p.height,2.5),"projectile analytical apex"),assert(near(p.points[2].y,0),"projectile lands"),assert(rejects(()=>projectile(10,90)),"invalid angle rejected"),assert(ohmsLaw(12,6).current===2,"Ohm current"),assert(ohmsLaw(12,6).power===24,"Ohm power"),assert(rejects(()=>ohmsLaw(12,0)),"zero resistance rejected"),assert(verifyDraft(report,["Results"]).checks[1].status==="pass","generated report heading recognized"),assert(verifyDraft("Results in prose",["Results"]).checks[1].status==="issue","prose not mistaken for heading"),assert(verifyDraft("one two",[],3,5).checks[0].status==="issue","word count range"),assert(verifyDraft("",[]).checks.at(-1).status==="manual","academic judgment remains manual"),assert(scoreRubric([{label:"A",max:10,score:5},{label:"B",max:30,score:30}]).percent===87.5,"rubric weighted by maximum marks"),assert(rejects(()=>scoreRubric([{label:"A",max:10,score:11}])),"invalid score rejected")];
 }
 for(const name of runChecks()) console.log('PASS '+name);
+import assert from "node:assert/strict";
+import {proposals} from "../web/brief.js";
+{
+ const data=proposals("Submit as PDF. Between 1,200 and 1,500 words. Include 2 figures and 1 table. Maximum 6 pages. Margins: 2.5 cm. Required sections: Results, Discussion and References. Answer 3 questions.");
+ const x=Object.fromEntries(data.map(o=>[o.key,o.value]));
+ assert.deepEqual(x,{format:"pdf",min:1200,max:1500,figures:2,tables:1,pages:6,margin:25,headings:"Results\nDiscussion\nReferences",questions:3});
+ assert.deepEqual(proposals("Optional 2 tables. Submit as DOCX or PDF. Choose any 2 questions. Example: 10-20 words."),[]);
+ assert.equal(proposals("No more than 500 words.")[0].value,500);
+ console.log("PASS conservative brief extraction and ambiguous wording");
+}

@@ -48,6 +48,103 @@ export function illustration(d, i, exporting) {
   let s = "",
     alt = "";
   const [u, v] = d.rows[i];
+  if (d.visual === "mirror") {
+    const r = (u * Math.PI) / 180,
+      w = 152 * Math.sin(r),
+      h = 152 * Math.cos(r);
+    alt =
+      "Plane mirror. Both rays make " + fmt(u) + " degrees with the normal.";
+    s +=
+      line(55, 218, 505, 218, ink, 4) +
+      line(280, 218, 280, 26, grid, 2) +
+      label(282, 18, "Normal");
+    for (const sign of [-1, 1]) {
+      const x = 280 + sign * w,
+        y = 218 - h;
+      s += line(280, 218, x, y, accent, 3);
+      const dx = sign * w,
+        dy = -h,
+        t = sign === 1 ? 0.65 : 0.45;
+      for (const a of [-1, 1])
+        s += line(
+          280 + t * dx,
+          218 + t * dy,
+          280 + (t - sign * 0.09) * dx + a * 0.045 * dy,
+          218 + (t - sign * 0.09) * dy - a * 0.045 * dx,
+          accent,
+          3,
+        );
+    }
+    s +=
+      label(130, 248, "Incident · " + fmt(u) + "°") +
+      label(430, 248, "Reflected · " + fmt(v) + "°");
+  }
+  if (d.visual === "ions") {
+    let [, net, p, n] = d.rows[i];
+    alt = p + " cations and " + n + " anions, net charge " + net;
+    for (let j = 0; j < p + n; j++) {
+      let cx = 280 + 80 * (j - (p + n - 1) / 2);
+      s +=
+        dot(cx, 130, 32, j < p ? accent : ink) +
+        label(cx, 136, j < p ? "+" + d.a : "−" + d.b, "middle", 18, paper);
+    }
+    if (!i) s += label(280, 122, "Step to add the first ion");
+    s += label(280, 233, "Net charge · " + net + " e");
+  }
+  if (d.visual === "cell") {
+    let [, , part, role] = d.rows[i];
+    alt = part + ". " + role;
+    const fill = (j) => (j === i ? accent : grid);
+    const boxes = d.plant;
+    if (boxes)
+      s +=
+        '<rect x="79" y="14" width="402" height="203" rx="28" stroke="' +
+        fill(4) +
+        '" stroke-width="9" fill="none"/>';
+    s +=
+      '<rect x="90" y="24" width="380" height="184" rx="' +
+      (boxes ? 22 : 91) +
+      '" stroke="' +
+      fill(1) +
+      '" stroke-width="6" fill="' +
+      (i === 3 ? grid : paper) +
+      '"/>';
+    if (boxes)
+      s +=
+        '<rect x="252" y="49" width="189" height="126" rx="25" fill="' +
+        fill(6) +
+        '"/>';
+    s += dot(183, 110, 40, fill(0), ink) + dot(180, 112, 12, ink);
+    s +=
+      '<ellipse cx="250" cy="176" rx="35" ry="13" fill="' +
+      fill(2) +
+      '" stroke="' +
+      ink +
+      '"/><path d="M222 176l8 -6 8 12 8 -12 8 12 9 -12 8 6" stroke="' +
+      ink +
+      '" fill="none"/>';
+    if (boxes)
+      s +=
+        '<ellipse cx="223" cy="48" rx="29" ry="12" stroke="' +
+        ink +
+        '" fill="' +
+        fill(5) +
+        '"/>';
+    const [x, y] = [
+      [183, 110],
+      [280, 24],
+      [250, 176],
+      [305, 191],
+      [455, 15],
+      [223, 48],
+      [350, 120],
+    ][i];
+    s +=
+      line(x, y, 474, 221, ink, 1.5) +
+      dot(x, y, 5, accent, ink) +
+      label(280, 242, part, "middle", 16) +
+      label(280, 269, role);
+  }
   if (d.visual === "argand") {
     const radius = Math.hypot(u, v),
       scale = 99 / (radius || 1),

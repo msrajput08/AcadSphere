@@ -17,7 +17,15 @@ def clean(html):
             "a b strong i em u h1 h2 h3 h4 h5 h6 p ol ul li table thead tbody th tr td hr br pre code blockquote img span div s sup sub".split()
         ),
         attributes={
-            "*": {"data-latex", "data-type", "style"},
+            "*": {
+                "data-latex",
+                "data-type",
+                "style",
+                "data-note",
+                "data-academic",
+                "data-anchor",
+                "data-target",
+            },
             "img": {"src", "alt"},
             "a": {"href"},
         },
@@ -85,12 +93,68 @@ def unpack(ext, data):
 
         doc = Document(stream)
         out = []
+        from docx.oxml.ns import qn
+
+        notes = {}
+        for rel in doc.part.rels.values():
+            if rel.reltype.endswith("/footnotes") and not rel.is_external:
+                for note in fromstring(rel.target_part.blob):
+                    notes[note.get(qn("w:id"))] = "".join(
+                        x.text or "" for x in note.iter(qn("w:t"))
+                    ).strip()
+        noteNo = 0
         for part in doc.iter_inner_content():
             if isinstance(part, Table):
                 out.append(tbl([[c.text for c in r.cells] for r in part.rows]))
             else:
                 level = re.fullmatch("Heading ([1-6])", part.style.name)
-                out.append(para(part.text, "h" + level[1] if level else "p"))
+                tag = "h" + level[1] if level else "p"
+                align = {0: "left", 1: "center", 2: "right", 3: "justify"}.get(
+                    part.alignment, "left"
+                )
+                out.append(f'<{tag} style="text-align:{align}">')
+                media = []
+                for item in part.iter_inner_content():
+                    for run in getattr(item, "runs", [item]):
+                        fragment = e(run.text).replace("\n", "<br>")
+                        for flag, key in [
+                            (run.bold, "strong"),
+                            (run.italic, "em"),
+                            (run.underline, "u"),
+                            (run.font.superscript, "sup"),
+                            (run.font.subscript, "sub"),
+                        ]:
+                            if flag:
+                                fragment = f"<{key}>{fragment}</{key}>"
+                        if run.font.size and 8 <= run.font.size.pt <= 48:
+                            fragment = f'<span style="font-size:{round(run.font.size.pt)}pt">{fragment}</span>'
+                        out.append(fragment)
+                        for x in run._r.iter(qn("w:footnoteReference")):
+                            noteNo += 1
+                            out.append(
+                                f'<span data-academic="footnote" data-note="{e(notes.get(x.get(qn("w:id")),""))}">{noteNo}</span>'
+                            )
+                        for x in run._r.iter(qn("a:blip")):
+                            image = doc.part.related_parts.get(x.get(qn("r:embed")))
+                            if image and image.content_type in (
+                                "image/png",
+                                "image/jpeg",
+                            ):
+                                desc = next(
+                                    (
+                                        y.get("descr", "")
+                                        for y in run._r.iter(qn("wp:docPr"))
+                                    ),
+                                    "",
+                                )
+                                media.append(
+                                    f'<img alt="{e(desc)}" src="data:{image.content_type};base64,{base64.b64encode(image.blob).decode()}">'
+                                )
+                        for x in run._r.iter(qn("w:br")):
+                            if x.get(qn("w:type")) == "page":
+                                media.append("<hr>")
+                out.append(f"</{tag}>")
+                out.extend(media)
         return dict(
             html="".join(out),
             margin=(
@@ -103,14 +167,20 @@ def unpack(ext, data):
         from pptx import Presentation
 
         slides = []
+
+        def shape(sh):
+            if sh.has_table:
+                return tbl([[c.text for c in row.cells] for row in sh.table.rows])
+            if sh.has_text_frame:
+                return para(sh.text, "h2" if sh == s.shapes.title else "p")
+            if sh.shape_type == 13 and sh.image.ext in ("png", "jpg", "jpeg"):
+                return f'<img alt="" src="data:{sh.image.content_type};base64,{base64.b64encode(sh.image.blob).decode()}">'
+            return ""
+
         for s in Presentation(stream).slides:
             slides.append(
                 dict(
-                    html="".join(
-                        para(sh.text, "h2" if sh == s.shapes.title else "p")
-                        for sh in s.shapes
-                        if sh.has_text_frame
-                    ),
+                    html="".join(shape(sh) for sh in s.shapes),
                     notes=(
                         s.notes_slide.notes_text_frame.text
                         if s.has_notes_slide and s.notes_slide.notes_text_frame
@@ -223,6 +293,19 @@ def export(d):
         field = OxmlElement("w:fldSimple")
         field.set(qn("w:instr"), "PAGE")
         footer._p.append(field)
+        footnotes = []
+
+        def note(paragraph, text):
+            n = len(footnotes) + 1
+            ref = OxmlElement("w:footnoteReference")
+            ref.set(qn("w:id"), str(n))
+            run = paragraph.add_run()
+            run.font.superscript = True
+            run._r.append(ref)
+            footnotes.append(
+                f'<w:footnote w:id="{n}"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> {e(text)}</w:t></w:r></w:p></w:footnote>'
+            )
+
         for x in s.children:
             if x.name == "table":
                 rows = x.find_all("tr")
@@ -241,7 +324,11 @@ def export(d):
                             for run in par.runs:
                                 run.bold = True
             elif x.name == "img":
-                doc.add_picture(picture(x), width=Mm(210 - margin * 2))
+                image = doc.add_picture(picture(x), width=Mm(210 - margin * 2))
+                image._inline.docPr.set("descr", x.get("alt", ""))
+                if image.height > Mm(260 - margin * 2):
+                    image.width = int(image.width * Mm(260 - margin * 2) / image.height)
+                    image.height = Mm(260 - margin * 2)
             elif x.name == "hr":
                 doc.add_page_break()
             elif x.name in ("ul", "ol"):
@@ -258,7 +345,25 @@ def export(d):
                     if a.name == "br":
                         p.add_run().add_break()
                     elif not a.name:
+                        host = a.parent
+                        if host.get("data-academic") == "footnote":
+                            note(p, host.get("data-note", ""))
+                            continue
                         r = p.add_run(str(a))
+                        r.font.superscript = bool(a.find_parent("sup"))
+                        if a.find_parent("sub"):
+                            r.font.subscript = True
+                        for span in a.find_parents("span"):
+                            style = span.get("style", "")
+                            size = re.search(r"font-size:\s*(\d{1,2})pt", style)
+                            if size and 8 <= int(size[1]) <= 48:
+                                r.font.size = Pt(int(size[1]))
+                            font = re.search(
+                                r"font-family:\s*[^a-zA-Z]*(Arial|Georgia|Inter|Times New Roman)",
+                                style,
+                            )
+                            if font:
+                                r.font.name = font[1]
                         r.bold = bool(a.find_parent(["strong", "b"]))
                         r.italic = bool(a.find_parent(["i", "em"]))
                         r.underline = bool(a.find_parent("u"))
@@ -267,6 +372,25 @@ def export(d):
                         p.alignment = i
             elif str(x).strip():
                 doc.add_paragraph(str(x))
+        if footnotes:
+            from docx.opc.part import Part
+            from docx.opc.packuri import PackURI
+            from docx.opc.constants import RELATIONSHIP_TYPE as RT, CONTENT_TYPE as CT
+
+            xml = (
+                '<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>'
+                + "".join(footnotes)
+                + "</w:footnotes>"
+            )
+            doc.part.relate_to(
+                Part(
+                    PackURI("/word/footnotes.xml"),
+                    CT.WML_FOOTNOTES,
+                    xml.encode(),
+                    doc.part.package,
+                ),
+                RT.FOOTNOTES,
+            )
         doc.save(buf)
     elif ext == "pptx":
         from pptx import Presentation
@@ -286,25 +410,54 @@ def export(d):
             ):
                 title = body.p
             head = title.extract().get_text() if title else d["title"]
+            grid = body.table.extract() if body.table else None
             for txt, y, sz in [
                 (head, 0.55, 34),
                 (body.get_text("\n", strip=True), 1.65, 21),
             ]:
                 tf = page.shapes.add_textbox(
-                    Inches(0.7), Inches(y), Inches(6 if body.img else 11.8), Inches(5)
+                    Inches(0.7),
+                    Inches(y),
+                    Inches(6 if (body.img or grid) and y > 1 else 11.8),
+                    Inches(5),
                 ).text_frame
                 tf.word_wrap = True
                 tf.text = txt
                 for p in tf.paragraphs:
                     p.font.size = Pt(sz)
                     p.font.color.rgb = RGBColor(24, 64, 55)
+            if grid:
+                rows = [
+                    [c.get_text(" ", strip=True) for c in r.find_all(["th", "td"])]
+                    for r in grid.find_all("tr")
+                ]
+                cols = max(map(len, rows))
+                if not 1 <= cols <= 30 or len(rows) > 100:
+                    raise ValueError
+                table = page.shapes.add_table(
+                    len(rows),
+                    cols,
+                    Inches(7),
+                    Inches(1.65),
+                    Inches(5.4),
+                    Inches(2.25 if body.img else 4.5),
+                ).table
+                for i, row in enumerate(rows):
+                    for j, v in enumerate(row):
+                        cell = table.cell(i, j)
+                        cell.text = v
+                        cell.text_frame.paragraphs[0].font.size = Pt(14)
             if body.img:
                 image = page.shapes.add_picture(
-                    picture(body.img), Inches(7), Inches(1.65), width=Inches(5.4)
+                    picture(body.img),
+                    Inches(7),
+                    Inches(4.1 if grid else 1.65),
+                    width=Inches(5.4),
                 )
-                if image.height > Inches(5):
-                    image.width = int(image.width * Inches(5) / image.height)
-                    image.height = Inches(5)
+                target = Inches(2.8 if grid else 5)
+                if image.height > target:
+                    image.width = int(image.width * target / image.height)
+                    image.height = target
             page.notes_slide.notes_text_frame.text = slide.get("notes", "")
         prs.save(buf)
     else:

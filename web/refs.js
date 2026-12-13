@@ -29,7 +29,29 @@ import {
 for (let [key, style] of Object.entries({ ieee, mla, chicago }))
   plugins.config.get("@csl").styles.add(key, style);
 let style = "apa";
-function draw(refs, insert) {
+function draw(refs, insert, initialStyle) {
+  if (
+    initialStyle &&
+    ["apa", "ieee", "mla", "chicago", "harvard1", "vancouver"].includes(
+      initialStyle,
+    )
+  )
+    style = initialStyle;
+  function sync(html, id) {
+    if (!insert) return;
+    const labels = new Map();
+    if (refs.length) {
+      const records = new Cite(refs),
+        opts = { style, format: "text", lang: "en-US" };
+      labels.set("bib", records.format("bibliography", opts).trim());
+      for (const ref of refs)
+        labels.set(
+          ref.id,
+          records.format("citation", { ...opts, entry: [ref.id] }),
+        );
+    }
+    insert(html, id, style, labels);
+  }
   let inside = !!insert;
   let markup = `<div class="${inside ? "stack" : "split"}"><section class="stack ${inside ? "" : "panel"}"><h3>Source details</h3>${form("manual", field("family", "Family name", "", "text", "required") + field("given", "Given name") + field("title", "Title", "", "text", "required") + field("year", "Year", "", "number", 'required min="1" max="9999"') + field("journal", "Journal or book series") + field("doi", "DOI, if available"), "Add reference")}
  <details><summary>Look up a DOI</summary>${form("lookup", "<p>Only the DOI is sent to Crossref.</p>" + field("doi", "DOI", "", "text", "required"), "Look up")}</details>
@@ -48,7 +70,7 @@ function draw(refs, insert) {
    style,
  )}<div id="bib"></div>
  ${refs.length ? '<div class="actions"><button class="primary" id="use">' + (insert ? "Insert bibliography" : "Add to report") + '</button><button id="bibtex">BibTeX</button><button id="ris">RIS</button>' + (user && !insert ? '<button id="store">Save collection</button>' : "") + "</div>" : ""}
- <small>Review missing fields and the order of numeric citations before submission. Entries are inserted as text.</small><small>Formatting by <a href="https://github.com/Juris-M/citeproc-js" rel="noreferrer">citeproc-js</a> © Frank Bennett, 2009–2019. <a href="https://github.com/citation-style-language/styles" rel="noreferrer">CSL styles</a> under <a href="https://creativecommons.org/licenses/by-sa/3.0/" rel="noreferrer">CC BY-SA 3.0</a>.</small></section></div>`;
+ <small>Review missing fields and the order of numeric citations before submission. Linked entries update when you change the style or source list.</small><small>Formatting by <a href="https://github.com/Juris-M/citeproc-js" rel="noreferrer">citeproc-js</a> © Frank Bennett, 2009–2019. <a href="https://github.com/citation-style-language/styles" rel="noreferrer">CSL styles</a> under <a href="https://creativecommons.org/licenses/by-sa/3.0/" rel="noreferrer">CC BY-SA 3.0</a>.</small></section></div>`;
   if (inside) modal("Citations", markup);
   else app.innerHTML = markup;
   function add(list) {
@@ -69,7 +91,7 @@ function draw(refs, insert) {
       n++;
     }
     if (!n) throw Error("No new references. Check for duplicates.");
-    insert?.();
+    sync();
     draw(refs, insert);
   }
   submit("#manual", (d) =>
@@ -90,6 +112,7 @@ function draw(refs, insert) {
     "[name=style]",
     (ev) => {
       style = ev.target.value;
+      sync();
       draw(refs, insert);
     },
     "change",
@@ -121,14 +144,14 @@ function draw(refs, insert) {
   all("[data-cite]").forEach((b, i) =>
     on(b, () => {
       let text = cite.format("citation", { ...opts, entry: [refs[i].id] });
-      insert(" " + e(text));
+      sync(null, refs[i].id);
       dialog.close();
     }),
   );
   all("[data-remove]").forEach((b, i) =>
     on(b, () => {
       refs.splice(i, 1);
-      insert?.();
+      sync();
       draw(refs, insert);
     }),
   );
@@ -140,7 +163,7 @@ function draw(refs, insert) {
         .map((line) => "<p>" + e(line) + "</p>")
         .join("");
     if (inside) {
-      insert(html);
+      sync(html);
       dialog.close();
     } else transfer({ title: "References", html, refs, insert: true });
   });

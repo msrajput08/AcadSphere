@@ -1,3 +1,4 @@
+import { proposals } from "./brief.js";
 import { progress } from "./progress.js";
 import {
   $,
@@ -135,6 +136,11 @@ function assess(body, r, explicit) {
       checks.at(-1).position = position;
     }
   }
+  const locate = (start, len) => ({
+    start,
+    end: start + len,
+    line: text.slice(0, start).split("\n").length,
+  });
   const images = [...doc.images];
   for (let [k, n] of [
     ["figures", images.length],
@@ -143,20 +149,34 @@ function assess(body, r, explicit) {
     if (+r[k])
       add(
         "Minimum " + r[k],
-        body.html ? n >= +r[k] : null,
+        body.html && (!["pdf", "txt", "md"].includes(body.ext) || n >= +r[k])
+          ? n >= +r[k]
+          : null,
         n + " detected of " + r[k] + " required",
         "Review original objects and add missing evidence.",
       );
-  for (let i = 1; i <= Math.min(100, +r.questions); i++)
+  for (let i = 1; i <= Math.min(100, +r.questions); i++) {
+    const hit = new RegExp(
+      "^#*[ \\t]*(?:(?:Q(?:uestion)?)[ \\t]*" +
+        i +
+        "(?:[.):\\s]|$)|" +
+        i +
+        "[.):](?=\\s|$))[^\\n]*",
+      "im",
+    ).exec(text);
     add(
       "Question " + i,
-      new RegExp(
-        "^#*\\s*(?:Q(?:uestion)?\\s*)?" + i + "(?:[.):\\s]|$)",
-        "im",
-      ).test(text),
-      "Checked line starts for Q" + i + ", Question " + i + " or " + i + ".",
-      "Number the response explicitly.",
+      hit ? true : false,
+      hit
+        ? "Response label on line " +
+            locate(hit.index, 0).line +
+            ": " +
+            hit[0].slice(0, 100)
+        : "No response label found for Q" + i,
+      "Check the numbering and include a response.",
     );
+    if (hit) checks.at(-1).position = locate(hit.index, hit[0].length);
+  }
   if (r.format && r.format !== "Any")
     add(
       "File format",
@@ -204,6 +224,51 @@ function assess(body, r, explicit) {
         "Confirm each number maps to a source. Brackets may also indicate notes.",
       );
   }
+  const linked = [...doc.querySelectorAll('[data-academic="citation"]')],
+    used = new Set(linked.map((el) => el.dataset.target));
+  for (const el of linked) {
+    const record = body.refs?.find((r) => r.id === el.dataset.target);
+    add(
+      "Linked citation",
+      !!record,
+      record?.title || "No matching source in this draft",
+      "Reinsert the reference from Citations.",
+    );
+    let index = text.indexOf(el.textContent);
+    if (index >= 0)
+      checks.at(-1).position = locate(index, el.textContent.length);
+  }
+  if (linked.length)
+    for (const ref of body.refs || []) {
+      if (!used.has(ref.id))
+        add(
+          "Source without linked citation",
+          null,
+          String(ref.title),
+          "Check for manual citations or remove unused sources.",
+        );
+      if (!ref.author?.length || !ref.issued || !ref.title)
+        add(
+          "Incomplete source metadata",
+          null,
+          String(ref.title),
+          "Check title, authors and year against the original.",
+        );
+    }
+  for (const match of text.matchAll(
+    /Missing target|Missing citation|\b(?:teh|recieve|seperate|occured|adress)\b/gi,
+  )) {
+    const broken = /^Missing/.test(match[0]);
+    add(
+      broken ? "Unresolved field" : "Check spelling",
+      null,
+      match[0],
+      broken
+        ? "Check the target or replace the field."
+        : "Review this word in context.",
+    );
+    checks.at(-1).position = locate(match.index, match[0].length);
+  }
   const repeated = text.match(/\b([A-Za-z]+)\s+\1\b/i);
   if (repeated)
     add(
@@ -212,6 +277,8 @@ function assess(body, r, explicit) {
       repeated[0],
       "Read in context and remove any accidental repetition.",
     );
+  if (repeated)
+    checks.at(-1).position = locate(repeated.index, repeated[0].length);
   return { checks, words };
 }
 function result(body, r, explicit) {
@@ -258,7 +325,7 @@ function checker() {
       "rules",
       "<details><summary>Read instructions or rubric</summary>" +
         field("brief", "Upload a text or Office brief", "", "file") +
-        '<p>Review the extracted text and enter explicit requirements below. Judgment stays with your teacher.</p><div class="scroll" id="brief"></div></details>' +
+        '<p>Review the extracted text and enter explicit requirements below. Choose only suggestions that match the brief. Check for exceptions, conflicting limits and optional sections.</p><div id="candidates" class="stack"></div><div class="scroll" id="brief"></div></details>' +
         rules(r),
       "Check requirements",
     ) +
@@ -306,6 +373,32 @@ function checker() {
       $("#brief").textContent = textOf(
         (await convert(ev.target.files[0])).html,
       );
+      let list = proposals($("#brief").textContent);
+      $("#candidates").innerHTML =
+        list
+          .map(
+            (x, i) =>
+              '<div class="item"><small>' +
+              e(x.source) +
+              '</small><br><button type="button" data-proposal="' +
+              i +
+              '">Apply ' +
+              e(x.key) +
+              " · " +
+              e(String(x.value)) +
+              "</button></div>",
+          )
+          .join("") || "<small>No clear rules found. Enter them below.</small>";
+      $("#candidates").onclick = (event) => {
+        const btn = event.target.closest("[data-proposal]");
+        if (!btn) return;
+        let x = list[+btn.dataset.proposal];
+        $("#rules").elements[x.key].value = x.value;
+        for (let b of $("#candidates").querySelectorAll("button"))
+          if (list[+b.dataset.proposal].key === x.key) b.disabled = false;
+        btn.disabled = true;
+        run();
+      };
     },
     "change",
   );

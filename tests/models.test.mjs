@@ -152,3 +152,36 @@ console.log(
   invalid,
   "expected rejections",
 );
+assert.equal(
+  run("stellar-classification", 5772).stats["At selected temperature"],
+  "G",
+);
+assert.equal(
+  run("stellar-classification", 30000).stats["At selected temperature"],
+  "O",
+);
+assert.equal(run("linear-equation", 0, 0).stats.Root, "All real numbers");
+assert.equal(run("linear-equation", 0, 2).stats.Root, "No root");
+assert.equal(run("coordinate-geometry").stats.Length, "5");
+assert.deepEqual(run("polynomial-grapher").rows[50], [0, 1, -3]);
+close(run("definite-integral", 2, 5, 50).rows.at(-1)[1], 2.5);
+close(run("definite-integral", 2, 5, 50).rows.at(-1)[2], 6.5);
+for (const [a, b] of run("light-reflection").rows) close(a, b);
+for (const [i, s, c] of run("binary-adder").rows)
+  assert.equal(s + 2 * c, [...i.toString(2)].filter((b) => b === "1").length);
+assert.equal(run("cell-structure", 0).rows.length, 4);
+assert.equal(run("cell-structure", 1).rows[5][2], "Chloroplast");
+for (let i = 1; i < 4; i++)
+  for (let j = 1; j < 4; j++)
+    assert.equal(run("ionic-bond", i, j).rows.at(-1)[1], 0);
+const last = (...params) =>
+  run(...params)
+    .frames.at(-1)
+    .rows.map((row) => row[1]);
+assert.deepEqual(last("array-insertion", "2,3,4,5", 7), [2, 3, 7, 4, 5]);
+assert.deepEqual(last("binary-tree", "1,2,3,4,5,6,7"), [1, 2, 4, 5, 3, 6, 7]);
+assert.deepEqual(last("recursive-sum", "1,2,3,-5"), [1]);
+assert.throws(() => run("recursive-sum", "1,,2"));
+console.log(
+  "PASS new diagram, structure, arithmetic and conservation fixtures",
+);
