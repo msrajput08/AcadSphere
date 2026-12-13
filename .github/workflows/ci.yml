@@ -1,13 +1,50 @@
-name: Core checks
+name: Academic workspace checks
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   core:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: study
+          POSTGRES_USER: study
+          POSTGRES_PASSWORD: ephemeral-ci-only
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U study" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPASSWORD: ephemeral-ci-only
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - run: node tests/core.test.mjs
-      - run: node --check public/app.mjs
-      - run: node --check server.mjs
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: npm ci && npm run build
+      - run: npm test && node --check public/app.mjs && node --check server.mjs
+      - run: pip install -r requirements.txt playwright && pip check
+      - run: python manage.py collectstatic --noinput && python manage.py makemigrations --check && python manage.py test
+      - run: python -m playwright install --with-deps chromium
+      - name: Live browser flows and visual accessibility checks
+        run: |
+          python manage.py migrate
+          python manage.py runserver 127.0.0.1:8000 --noreload &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl --retry 12 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/health/
+          python tests/browser.py
+          python tests/audit.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-audit
+          path: qa-output/audit.json
+      - run: npm audit --audit-level=high
+      - run: docker build -t studyquire:ci .

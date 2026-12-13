@@ -1,0 +1,11 @@
+.git
+.venv
+.env
+.local-key
+outbox
+*.sqlite3*
+node_modules
+static/dist
+collected
+**/__pycache__
+qa-output

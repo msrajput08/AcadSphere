@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: study
+      POSTGRES_USER: study
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U study"]
+      interval: 5s
+      retries: 12
+      timeout: 5s
+  app:
+    build: .
+    env_file: .env
+    environment:
+      PGHOST: db
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh","-c","python manage.py migrate --noinput && exec gunicorn siteconfig.wsgi:application -b 0.0.0.0:8000 -w 2 --threads 3 --timeout 40"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - mail:/app/outbox
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u,os; r=u.Request('http://127.0.0.1:8000/health/',headers={'Host':os.environ['ORIGIN'].split('//')[1],'X-Forwarded-Proto':'https'}); u.urlopen(r,timeout=5)"]
+      interval: 30s
+      retries: 3
+      timeout: 8s
+volumes:
+  database:
+  mail:
