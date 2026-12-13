@@ -14,22 +14,25 @@
       "overflow": 0,
       "axe": [],
       "lab": {
-        "lcp": 212,
-        "cls": 0.0035029956382501334,
+        "lcp": 320,
+        "cls": 0.0044134452170004725,
         "events": [
+          32,
+          32,
+          32,
           24,
           24,
           24,
-          16,
-          16,
-          16,
+          32,
+          32,
+          24,
+          32,
+          32,
+          40,
+          32,
           24,
           24,
-          16,
-          16,
-          16,
-          16,
-          16
+          24
         ]
       }
     },
@@ -252,6 +255,76 @@
     },
     {
       "path": "/templates/research-paper/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/dc-circuit-builder/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/dc-circuit-builder/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/molecular-geometry/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/molecular-geometry/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/complex-plane/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/complex-plane/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/hr-diagram/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/hr-diagram/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/boolean-truth-table/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/boolean-truth-table/",
       "width": 1366,
       "theme": "dark",
       "overflow": 0,
@@ -269,25 +342,25 @@
       "theme": "dark",
       "overflow": 0,
       "lab": {
-        "lcp": 116,
-        "cls": 0.010544691234827042,
+        "lcp": 80,
+        "cls": 0.010160420089960098,
         "events": [
-          16,
-          16,
-          16,
+          24,
+          24,
+          24,
           16,
           16,
           16,
           24,
           24,
+          16,
+          16,
+          16,
           24,
           16,
           24,
-          16,
-          16,
-          16,
-          16,
-          16
+          24,
+          24
         ]
       }
     },
@@ -479,6 +552,66 @@
     },
     {
       "path": "/templates/research-paper/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/dc-circuit-builder/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/dc-circuit-builder/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/molecular-geometry/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/molecular-geometry/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/complex-plane/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/complex-plane/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/hr-diagram/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/hr-diagram/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/boolean-truth-table/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/boolean-truth-table/",
       "width": 768,
       "theme": "dark",
       "overflow": 0
@@ -497,23 +630,26 @@
       "overflow": 0,
       "axe": [],
       "lab": {
-        "lcp": 48,
-        "cls": 0.0009379729833630802,
+        "lcp": 88,
+        "cls": 0.00215236046774815,
         "events": [
-          16,
-          16,
-          16,
           24,
           24,
           24,
           16,
           16,
           16,
+          32,
+          24,
+          24,
           16,
+          24,
           16,
-          16,
-          16,
-          16
+          32,
+          24,
+          32,
+          32,
+          32
         ]
       }
     },
@@ -736,6 +872,76 @@
     },
     {
       "path": "/templates/research-paper/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/dc-circuit-builder/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/dc-circuit-builder/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/molecular-geometry/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/molecular-geometry/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/complex-plane/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/complex-plane/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/hr-diagram/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/hr-diagram/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/boolean-truth-table/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/boolean-truth-table/",
       "width": 390,
       "theme": "dark",
       "overflow": 0,

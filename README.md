@@ -1,6 +1,6 @@
 # StudyQuire
 
-Run a numerical experiment, move the figure and observations into a report, check the assignment requirements and return a marked revision to the student. This repository contains the Django application and the client for that workflow. The original repository name is AcadSphere. StudyQuire is a provisional name pending trademark, domain and pronunciation review.
+Run a numerical experiment, move the figure and observations into a report, check the assignment requirements and return a marked revision to the student. This repository contains the Django application and the client for that workflow. There are 67 model pages, 19 guided templates and 12 standalone tool pages. The original repository name is AcadSphere. StudyQuire is a provisional name pending trademark, domain and pronunciation review.
 
 **Release status — internal evaluation only.** Use synthetic data. Commercial release, real student records, live purchases and search indexing remain on hold. See [verification and outstanding work](docs/verification.md) for the differences between the working implementation and the requested product.
 
@@ -49,9 +49,10 @@ python tests/browser.py
 python tests/audit.py
 python tests/catalog.py
 python tests/sample.py
+python tests/diagrams.py
 ```
 
-CI uses PostgreSQL 17, builds the container image and attaches the public browser audit. Local browser captures and exported fixtures are in the ignored qa-output directory. The [workflow](.github/workflows/ci.yml) builds and tests without deploying. The [run list](https://github.com/msrajput08/AcadSphere/actions/workflows/ci.yml) shows results by revision.
+CI uses PostgreSQL 17, attaches the public browser audit, builds the container, restores synthetic records and checks the image using the restored database. Local browser captures and exported fixtures are in the ignored qa-output directory. The [workflow](.github/workflows/ci.yml) builds and tests without deploying. The [run list](https://github.com/msrajput08/AcadSphere/actions/workflows/ci.yml) shows results by revision.
 
 ## Project guide
 

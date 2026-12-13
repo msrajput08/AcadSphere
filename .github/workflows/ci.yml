@@ -44,9 +44,14 @@ jobs:
           python tests/audit.py
           python tests/catalog.py
           python tests/sample.py
+          python tests/diagrams.py
       - uses: actions/upload-artifact@v4
         with:
           name: browser-audit
           path: qa-output/audit.json
       - run: npm audit --audit-level=high
       - run: docker build -t studyquire:ci .
+      - name: Restore synthetic coursework and run the built staging image
+        env:
+          CI_POSTGRES: ${{ job.services.postgres.id }}
+        run: bash tests/recovery.sh

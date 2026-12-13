@@ -69,3 +69,9 @@ Assume each monthly active user generates 20 MB logical retained content, 100 MB
 | 100,000 | 2 TB | 10 TB | 278 | $700–3,000 | $900–4,500 | $400–2,500 | $2,000–10,000 |
 
 The low end at 100 users co-hosts PostgreSQL. The two largest scenarios require external blob storage, managed backups, queueing and load verification before relying on the estimates. Payment fees, taxes, staff, compliance, domains, support and incident response excluded. No infrastructure was purchased.
+
+## Automated recovery check
+
+The final workflow step uses the isolated PostgreSQL 17 service created for that job. It streams a custom-format pg_dump into pg_restore in a separate database. It compares SHA-256 digests of ordered JSON rows across nine identity and coursework tables, verifies that a second attempt with a grade survives, and starts the built image using the restored database. It checks application health, six routes and a noindex response header on a loopback listener. See [test script](../tests/recovery.sh) and the Actions run associated with the commit for actual status.
+
+The service and backup are disposable and contain synthetic data. This does not exercise cloud snapshots, retention, independent storage, key recovery, real ingress or recovery objectives. Keep the managed restore drill separate. Do not run the test script against personal databases.
