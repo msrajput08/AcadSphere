@@ -1,0 +1,119 @@
+{
+  "status": "provisional",
+  "researchDate": "2026-12-13",
+  "brand": null,
+  "modules": [
+    {
+      "internal": "Academic Studio",
+      "public": "Academic Document Tools"
+    },
+    {
+      "internal": "ConceptLab",
+      "public": "Interactive Science Simulations"
+    },
+    {
+      "internal": "AssignmentReady",
+      "public": "Assignment & Rubric Tools"
+    }
+  ],
+  "pages": [
+    {
+      "slug": "/tools/academic-report-maker/",
+      "title": "Academic Report Maker",
+      "h1": "Academic Report Maker",
+      "description": "Create a structured report using your own content",
+      "module": "Academic Document Tools",
+      "keywordCandidates": [
+        "laboratory report template",
+        "academic report maker"
+      ],
+      "monthlySearchVolume": null,
+      "organicKeywordDifficulty": null,
+      "seasonality": null,
+      "geographicDemand": null,
+      "evidence": "qualitative competitor and product-intent research; not measured",
+      "canonical": null,
+      "launchApproved": false
+    },
+    {
+      "slug": "/simulations/projectile-motion/",
+      "title": "Projectile Motion Simulator",
+      "h1": "Projectile Motion Simulator",
+      "description": "Calculate and explore ideal projectile trajectories",
+      "module": "Interactive Science Simulations",
+      "keywordCandidates": [
+        "projectile motion calculator",
+        "projectile motion simulator"
+      ],
+      "monthlySearchVolume": null,
+      "organicKeywordDifficulty": null,
+      "seasonality": null,
+      "geographicDemand": null,
+      "evidence": "qualitative competitor and product-intent research; not measured",
+      "canonical": null,
+      "launchApproved": false
+    },
+    {
+      "slug": "/simulations/ohms-law/",
+      "title": "Ohm's Law Calculator",
+      "h1": "Ohm's Law Calculator",
+      "description": "Calculate current and dissipated power",
+      "module": "Interactive Science Simulations",
+      "keywordCandidates": [
+        "ohms law calculator",
+        "resistance voltage current calculator"
+      ],
+      "monthlySearchVolume": null,
+      "organicKeywordDifficulty": null,
+      "seasonality": null,
+      "geographicDemand": null,
+      "evidence": "qualitative competitor and product-intent research; not measured",
+      "canonical": null,
+      "launchApproved": false
+    },
+    {
+      "slug": "/tools/assignment-requirement-checker/",
+      "title": "Assignment Requirement Checker",
+      "h1": "Assignment Requirement Checker",
+      "description": "Check exact headings and word count before submission",
+      "module": "Assignment & Rubric Tools",
+      "keywordCandidates": [
+        "assignment checklist",
+        "assignment word count checker"
+      ],
+      "monthlySearchVolume": null,
+      "organicKeywordDifficulty": null,
+      "seasonality": null,
+      "geographicDemand": null,
+      "evidence": "qualitative competitor and product-intent research; not measured",
+      "canonical": null,
+      "launchApproved": false
+    },
+    {
+      "slug": "/tools/academic-rubric-calculator/",
+      "title": "Academic Rubric Calculator",
+      "h1": "Academic Rubric Calculator",
+      "description": "Calculate teacher-entered rubric marks",
+      "module": "Assignment & Rubric Tools",
+      "keywordCandidates": [
+        "rubric score calculator",
+        "weighted rubric calculator"
+      ],
+      "monthlySearchVolume": null,
+      "organicKeywordDifficulty": null,
+      "seasonality": null,
+      "geographicDemand": null,
+      "evidence": "qualitative competitor and product-intent research; not measured",
+      "canonical": null,
+      "launchApproved": false
+    }
+  ],
+  "requiredBeforeLaunch": [
+    "Domain and trademark clearance",
+    "Keyword Planner and Trends exports",
+    "Competitor organic SERP assessment",
+    "Technical SEO verification",
+    "Search Console setup",
+    "Indexing verification"
+  ]
+}
