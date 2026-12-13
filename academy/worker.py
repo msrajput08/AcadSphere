@@ -28,7 +28,12 @@ def clean(html):
                 else None
             )
             if k == "src"
-            else v
+            else (
+                None
+                if k == "href"
+                and not v.lower().startswith(("https://", "http://", "#"))
+                else v
+            )
         ),
         url_schemes={"https", "http", "data"},
         filter_style_properties={"text-align", "font-family", "font-size"},
@@ -274,6 +279,12 @@ def export(d):
             page = prs.slides.add_slide(prs.slide_layouts[6])
             body = soup(slide["html"])
             title = body.find(["h1", "h2", "h3"])
+            if (
+                not title
+                and body.p
+                and len(body.p.get_text(strip=True)) in range(1, 80)
+            ):
+                title = body.p
             head = title.extract().get_text() if title else d["title"]
             for txt, y, sz in [
                 (head, 0.55, 34),

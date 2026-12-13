@@ -17,4 +17,4 @@ COPY --from=build /app/static/dist ./static/dist
 RUN python manage.py collectstatic --noinput && rm -f .local-key && mkdir -p /app/outbox && chown study:study /app /app/outbox
 USER study
 EXPOSE 8000
-CMD ["gunicorn", "siteconfig.wsgi:application", "-b", "0.0.0.0:8000", "-w", "2", "--threads", "3", "--timeout", "40", "--access-logfile", "-"]
+CMD ["gunicorn", "--no-control-socket", "siteconfig.wsgi:application", "-b", "0.0.0.0:8000", "-w", "2", "--threads", "3", "--timeout", "40", "--access-logfile", "-"]

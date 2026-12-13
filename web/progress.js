@@ -26,7 +26,7 @@ export function progress(section, c) {
   const complete = rows.reduce((n, r) => n + r.latest.length, 0),
     graded = rows.reduce((n, r) => n + r.graded.length, 0);
   const stats = document.createElement("section");
-  stats.className = "panel stack";
+  stats.className = "panel stack analytics";
   stats.innerHTML =
     '<div class="bar"><h3>Class progress</h3><button id="report' +
     c.id +
@@ -70,7 +70,7 @@ export function progress(section, c) {
           "</div>",
       )
       .join("");
-  section.append(stats);
+  section.querySelector(".tasks").append(stats);
   const records = c.students.flatMap((m) =>
     rows.map(({ t, latest, max }) => {
       const s = latest.find((x) => x.uid === m.id);

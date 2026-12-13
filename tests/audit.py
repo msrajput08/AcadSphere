@@ -48,7 +48,7 @@ with sync_playwright() as w:
                 p.wait_for_selector("#plot svg")
             if path == "/templates/research-paper/":
                 p.wait_for_selector(".tiptap")
-            if width == 1366:
+            if width in (1366, 390):
                 p.evaluate(
                     Path("node_modules/axe-core/axe.min.js").read_text() + "\n;void 0;"
                 )
@@ -59,7 +59,7 @@ with sync_playwright() as w:
                 overflow = p.evaluate("document.documentElement.scrollWidth-innerWidth")
                 p.screenshot(path=out / f"v-{width}-{j}-{theme}.png")
                 result = dict(path=path, width=width, theme=theme, overflow=overflow)
-                if width == 1366:
+                if width in (1366, 390):
                     result["axe"] = p.evaluate(
                         """async()=> (await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>[v.id,v.impact,v.nodes.slice(0,3).map(n=>n.target)])"""
                     )

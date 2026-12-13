@@ -1,12 +1,68 @@
-# SEO research — 13 December 2026
+# Naming, acquisition and competitive research
 
-## Evidence and scope
-- Existing exact-name education product: https://www.acadsphere.in/privacy and https://fossunited.org/hack/fosshack26/p/01c520jkhp . Reject AcadSphere as a launch name unless cleared.
-- AcademicFlow also conflicts: https://apps.apple.com/in/app/academicflow-app/id6827514782 and https://myacademicflow.com/ . Neither is a final brand.
-- Domain registration and trademark clearance are unverified. Do not purchase domains or rename the repository automatically. Check ICANN/RDAP, WIPO Global Brand Database, India IP India, EUIPO and USPTO for finalists.
-- Competitor sources: https://www.overleaf.com/user/subscription/plans ; https://phet.colorado.edu/en/studio/overview/about ; https://www.notelifyapp.com/about ; https://edu.google.co.in/intl/en_in/workspace-for-education/products/classroom/editions/ ; https://www.bookwidgets.com/ ; https://www.submitra.in/ ; https://handincheck.com/ ; https://rubricheck.com/ ; https://www.paperrevise.com/ . These establish competitive offerings, not market size, demand or customer complaints.
-- Relevant commercial competitors already exist in report creation and assignment checks. Differentiate through simulation → report → explicit requirement check, not claims of zero competition.
-- GeoGebra commercial usage has licensing restrictions: https://www.geogebra.org/license . Do not embed without review.
-- Search volume and keyword difficulty: unavailable; no measured values. Google Keyword Planner https://support.google.com/google-ads/answer/7337243?hl=en-IN offers location-specific data; Google Trends https://developers.google.com/search/docs/monitor-debug/trends-start can assess relative seasonality, not absolute volume. No exports obtained.
-- Candidate keywords in registry are search-intent hypotheses based on competitor positioning and functional scope. Competition assessment and geographic/seasonal demand still unmeasured. Compare India, US, UK, Canada, Australia and worldwide, English, 24-month trend and 12-month average. Paid advertising competition is not organic SEO difficulty.
-- Final domain, brand, canonical URLs, absolute sitemap, Search Console indexing and production Core Web Vitals are blocked until deployment and clearance. Do not index incomplete pages on a public launch domain.
+Review date 13 December 2026. The [page map](page-map.csv) covers every candidate public URL. [Registry](seo-registry.json) and [dependency inventory](dependencies.csv) regenerate with `python inventory.py` after the client build. Route definitions live in `academy/registry.py`, `web/models.js`, `web/algorithms.js` and `docs/pages.txt`. Internal screens are excluded from the search catalog.
+
+## Brand decision
+
+**StudyQuire** is the engineering selection. Study describes the audience's activity and quire suggests a collection of pages. One word, ten letters, usable beyond science. The spelling and pronunciation of “quire” need testing, especially in spoken referrals. No launch clearance or domain purchase. Keep the repository identifier.
+
+| Candidate | Evidence from this review | Decision |
+|---|---|---|
+| AcadSphere | [Student platform](https://www.acadsphere.in/privacy), [another academic project](https://fossunited.org/hack/fosshack26/p/01c520jkhp), .com RDAP 200 | Reject for category confusion |
+| StudyMargin | Exact phrase web search inconclusive. .com RDAP 200 | Registered domain and narrower association with documents |
+| ClassMargin | .com RDAP 200 | Implies classroom use rather than independent research |
+| LabQuire | .com RDAP 200 | Too narrow for humanities |
+| StudyQuire | Exact web search produced no clear match. [Verisign .com query](https://rdap.verisign.com/com/v1/domain/studyquire.com) returned 404 in this environment. [Quire LMS](https://docs.quirelms.com/learner/) is a nearby education name. | Provisional. A missing registry record does not establish availability. |
+
+Search engines were also queried for StudyQuire on official trademark domains. No definitive register result was obtained. Search similar sounds and spellings for education, software and hosted services with [IP India](https://tmrsearch.ipindia.gov.in/ESEARCH), [WIPO](https://www.wipo.int/en/web/global-brand-database/index), [USPTO](https://tmsearch.uspto.gov/) and [EUIPO](https://www.euipo.europa.eu/). Have qualified counsel evaluate overlap and territory. Confirm price and availability at a registrar before committing to branding.
+
+## What the demand numbers mean
+
+Third-party **estimates** from the linked KWS Trends US keyword reports. Global and country columns are monthly searches. Difficulty is that provider's US SEO score out of 100. A dash means unavailable. No first-party query volumes, Search Console traffic, paid conversion data or country-specific difficulty scores were obtained. The provider's separate planner panel sometimes shows different averages. Use these only as rough comparisons, never as expected visits.
+
+| Query | World | US | India | Canada | UK | US difficulty | US peak / low in reported period |
+|---|---:|---:|---:|---:|---:|---:|---|
+| [Molar mass calculator](https://www.kwstrends.com/keywords/us/molar-mass-calculator) | 8,900 | 4,400 | 480 | 390 | 170 | 26 | Feb / Aug |
+| [Chemical equation balancer](https://www.kwstrends.com/keywords/us/chemical-equation-balancer) | 35,000 | 9,900 | 8,100 | 1,300 | 590 | 47 | Jan / Jul |
+| [IEEE citation generator](https://www.kwstrends.com/keywords/us/ieee-citation-generator) | 30,000 | 22,000 | 390 | 3,600 | — | 34 | Mar / Aug |
+| [Citation generator](https://www.kwstrends.com/keywords/us/citation-generator) | — | 1,000,000 | — | — | — | 85 | May / Aug |
+
+Start with the first two calculator pages and the lab-report workflow. The Indian estimate for balancing is materially larger than that for molar mass. US demand points toward IEEE formatting, supported within one citation page to avoid creating near-duplicates. Seasonal peaks above are US observations in one provider's series. Do not extrapolate them to India or assume they recur every year. Verify with [Google Trends](https://developers.google.com/search/docs/monitor-debug/trends-start) over multiple academic terms, plus [Keyword Planner](https://support.google.com/google-ads/answer/7337243) by country. Advertising competition is a separate measure.
+
+## Naming decisions and user intent
+
+| Internal name | Public entry | User action and route |
+|---|---|---|
+| Academic Studio | Academic Report Maker | Draft or format an editable report, /tools/academic-report-maker/ and /tools/assignment-formatter/ |
+| ConceptLab | Interactive simulations | Choose a subject and change inputs at /simulations/. Each model has a subject-specific landing page. |
+| AssignmentReady | Assignment Requirement Checker | Check explicit headings, figures and length at /tools/assignment-requirement-checker/. No promise of originality detection or grades. |
+| Teacher evaluation | Academic Rubric Builder | Define weights at /tools/academic-rubric-calculator/. Keep the existing URL. |
+| Reference manager | Citation & Bibliography Generator | Add DOI or manual metadata, generate formatted references at /tools/citation-generator/ |
+
+Student searches likely emphasize immediate actions, file types and course deliverables. Teacher searches likely emphasize reusable grading criteria, classroom management and export. These are inferred jobs, not surveyed behavior. Test “practical journal observation table format” and “projectile motion simulator with CSV” as long-tail opportunities. No measured evidence of low competition for those phrases. Commercial intent possibilities include teacher grading software and student report editor pricing. Use the pricing and audience pages. Do not target buy-now searches while checkout is unavailable.
+
+## Competitor evidence and design trade-offs
+
+This is a desk review of publicly documented interfaces, examples, plan descriptions and selected user reports. We did not run timed authenticated competitor trials, paid-plan tests or interviews. Friction described below is a design hypothesis unless attributed.
+
+| Product and public evidence | Observed design or pricing | Decision in StudyQuire |
+|---|---|---|
+| [Notelify](https://www.notelifyapp.com/about) and [credit policy](https://www.notelifyapp.com/credits) | Source-first notes, flashcards and quizzes with credit limits. Public pages differ on ongoing free credits. | Keep experiment settings visible and free from per-generation credits. |
+| [Overleaf](https://docs.overleaf.com/getting-started/free-and-premium-plans/plan-limits) | Free and premium project limits. [Individual accounts of timeouts](https://www.reddit.com/r/LaTeX/comments/1ndn0r3/overleafs_new_compilation_timeout_is_a_joke/) illustrate a frustration, without establishing its prevalence. | Inline math preview without compiling the report. Full LaTeX publishing remains an Overleaf strength. |
+| [Canva Education](https://www.canva.com/en_in/education/teachers/) | Template-first visual authoring and eligibility-based education access. | Editable section starters with direct access. Slides have fewer design controls. |
+| [Classroom](https://support.google.com/edu/classroom/answer/9335069?hl=en) and [Gradescope](https://guides.gradescope.com/hc/en-us/articles/22249389005709-Grading-submissions-with-rubrics) | Reuse or attach criteria, grade against them, revisit work. | Reuse an existing score sheet and keep revisions with earlier feedback. The first rubric still requires a separate authoring screen. |
+| [PhET](https://phet.colorado.edu/en/simulations/projectile-motion), [GeoGebra](https://www.geogebra.org/m/kNx2CjFG), [Desmos](https://help.desmos.com/hc/en-us/articles/202529069-Sliders-and-Movable-Points-in-a-Graph) | Direct slider manipulation, dynamic visualization and public interactive materials. Licenses vary, including [GeoGebra restrictions](https://www.geogebra.org/license). | Original models combine sliders with exact values, a table and export. No third-party simulation assets. |
+| [BookWidgets](https://www.bookwidgets.com/pricing), [Formative](https://help.formative.com/en/articles/6188034-building-an-activity-create-with-the-formative-lesson-editor), [Wayground](https://help.wayground.com/support/solutions/articles/158000403874-understanding-wayground-plans) | Interactive assignments. Trial or free entry with paid functionality and capacity limits. | Put requirements, model links and deadlines on the same assignment. No claim of equivalent LMS integration. |
+| [Notion](https://www.notion.com/help/keyboard-shortcuts), [Linear](https://linear.app/docs/editor), [Figma](https://help.figma.com/hc/en-us/articles/23570416033943-Use-the-actions-menu-in-Figma-Design) | Search shortcuts and contextual commands reduce dependence on deep menus. Hidden shortcuts can be hard to discover. | A visible search action and Ctrl/Cmd K. Use labeled Insert and Layout menus. |
+| [Google Docs](https://support.google.com/docs/answer/10090962?hl=en), [Grammarly](https://www.grammarly.com/citations), [SciSpace](https://scispace.com/pricing) | In-document citation entry, free citation tools, research assistance with premium plans. | Keep user-supplied metadata separate from the report, review it before insertion, avoid inferring missing sources. |
+| [MarkMate](https://www.markmate.education/assignment-checker), [StudyVertex](https://studyvertex.in/assignment-checklist), [HandInCheck](https://handincheck.com/) | Rubric comparisons, checklists and formatting analysis already compete for assignment-checking queries. | Show evidence and manual-review status. Separate file extraction from text checks. |
+
+**Workflow comparison.** From an open model with valid inputs, one Add to report action opens an editable report if there is no earlier local draft. One Check work action opens its review. A manual workflow combining a separate graphing app and an editor needs at least a transfer out and insertion into the other app for a graph, plus handling its inputs and data. This is a logical comparison, not a measured competitor click count. An existing draft adds a choice. For grading, this build uses class → assignment → rubric selection → publish, comparable to documented classroom workflows. No evidence of a faster first rubric or preference superiority.
+
+## Search operations and acquisition
+
+1. Keep staging blocked. Resolve brand, hosting, operator identity, consent, adult access and accessibility issues first. Run the full sitemap crawl again on the chosen hostname. Verify rendered headings, canonical origin, internal navigation, image delivery, HTTP 200 responses, real 404s, mobile layout and no private links. Exclude thin template pages from release until each has enough self-contained discipline guidance.
+2. Configure ORIGIN and GSC_TOKEN, verify the appropriate Search Console property, and inspect the URL-prefix meta tag or use DNS verification for a domain property. When approved, set INDEX=1, check robots and headers externally, [submit the sitemap](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap) and inspect representative URLs. Submission, crawling and indexing are distinct outcomes. No Google property has been verified here.
+3. Link each model to a worked lesson, model limitations and relevant templates. Begin with a fixed-speed angle comparison and a checklist for experimental reports. Add original worked examples based on query evidence, avoid multiple country copies in English. Share teaching materials only through approved channels.
+4. Review impressions, clicks and click-through rates by page, country and device every four weeks. Compare similar academic periods. Pair these with opt-in aggregate tool views. There is no measured conversion funnel yet. Instrument explicit save, report transfer and class completion events only after privacy review. Never log drafts, invitations, queries, identifiers or uploaded content.
+5. For every new public route document a distinct task, supporting evidence, title, intent, example, accessible fallback, FAQ, internal links and owner. Check the generated map for overlap. Consolidate synonyms and preserve established slugs. No ranking, adoption or traffic guarantees.

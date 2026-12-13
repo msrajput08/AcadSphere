@@ -20,7 +20,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: ["sh","-c","python manage.py migrate --noinput && exec gunicorn siteconfig.wsgi:application -b 0.0.0.0:8000 -w 2 --threads 3 --timeout 40"]
+    command: ["sh","-c","python manage.py migrate --noinput && exec gunicorn --no-control-socket siteconfig.wsgi:application -b 0.0.0.0:8000 -w 2 --threads 3 --timeout 40"]
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

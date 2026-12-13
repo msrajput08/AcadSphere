@@ -143,6 +143,7 @@ def flows(b):
         assert "word/media/image1.png" in z.namelist() and b"40.775" in z.read(
             "word/document.xml"
         )
+    (out / "lab-report.docx").write_bytes(doc.read_bytes())
     student.click("#check")
     student.wait_for_selector("#findings h3")
     assert "0 issues" in student.inner_text("#findings")
@@ -203,7 +204,23 @@ def flows(b):
     teacher.fill("[name=feedback]", "Accepted, with clearly labeled simulated data.")
     teacher.click("#grade button")
     teacher.wait_for_selector("text=Accepted, with clearly labeled simulated data.")
+    teacher.wait_for_selector(".analytics")
+    assert "Mean 9.0 / 10" in teacher.inner_text(".analytics")
+    with teacher.expect_download() as dl:
+        teacher.get_by_text("Progress CSV").click()
+    assert "Sam" in dl.value.path().read_text()
     shot(teacher, "teacher")
+    for width, height in [(390, 844), (768, 1024), (1366, 960)]:
+        teacher.set_viewport_size({"width": width, "height": height})
+        for theme in ["dark", "light"]:
+            teacher.click("#theme")
+            assert teacher.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            shot(teacher, f"class-{width}-{theme}")
+    go(student, "/workspace/")
+    with student.expect_download() as dl:
+        student.click("#calendar")
+    assert "BEGIN:VALARM" in dl.value.path().read_text()
+    shot(student, "workspace")
     print("PASS submission, bulk check, revision, resubmission and grading")
     go(student, "/tools/assignment-formatter/")
     student.fill("[name=margin]", "25")
@@ -236,12 +253,18 @@ def flows(b):
         assert b"Model limitations" in z.read(
             "ppt/slides/slide2.xml"
         ) and b"Compare these" in z.read("ppt/notesSlides/notesSlide2.xml")
+    with zipfile.ZipFile(path) as z:
+        assert b"Untitled" not in z.read("ppt/slides/slide2.xml")
     print("PASS editable presentation with notes")
     go(student, "/account/")
     student.select_option("[name=role]", "researcher")
     student.click("#profile button")
     student.wait_for_url("**/workspace/")
     go(student, "/templates/research-paper/")
+    student.locator(".tiptap h2").nth(1).locator(
+        "xpath=following-sibling::p[1]"
+    ).click()
+    student.keyboard.type("Historical source for the discussion of motion. ")
     student.click("#cite")
     student.fill("[name=family]", "Newton")
     student.fill("[name=given]", "Isaac")
@@ -256,6 +279,7 @@ def flows(b):
     student.click("#cite")
     student.click("#use")
     assert "Newton" in student.inner_text(".tiptap")
+    assert student.locator(".tiptap h2:text-is('References')").count() == 1
     student.click("#import")
     student.set_input_files(
         "[name=file]",
@@ -267,6 +291,9 @@ def flows(b):
     )
     student.click("#promptForm button")
     student.wait_for_selector(".tiptap table")
+    student.locator(".tiptap h2").nth(2).locator(
+        "xpath=following-sibling::p[1]"
+    ).click()
     student.click("#insert")
     student.click('[data-act="0"]')
     student.click("#math button")

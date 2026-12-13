@@ -36,6 +36,21 @@ import {
   take,
   options,
 } from "./ui.js";
+purify.addHook("uponSanitizeAttribute", (_, attribute) => {
+  if (attribute.attrName === "style") {
+    attribute.attrValue = attribute.attrValue
+      .split(";")
+      .filter((rule) =>
+        /^\s*text-align:\s*(left|right|center|justify)\s*$/i.test(rule),
+      )
+      .join(";");
+  }
+  if (
+    attribute.attrName === "src" &&
+    !/^data:image\/(png|jpeg);base64,/i.test(attribute.attrValue)
+  )
+    attribute.keepAttr = false;
+});
 const clean = (html) =>
   purify.sanitize(html, {
     USE_PROFILES: { html: true },
@@ -49,7 +64,7 @@ const clean = (html) =>
       "audio",
       "object",
     ],
-    FORBID_ATTR: ["style", "id", "name"],
+    FORBID_ATTR: ["id", "name"],
   });
 const slides = page.type === "slides",
   shared = page.path === "/shared/";
@@ -844,7 +859,23 @@ export async function start() {
   });
   on("#cite", async () => {
     (await import("./refs.js")).panel(refs, (html) => {
-      if (html) editor.chain().focus().insertContent(html).run();
+      if (html?.startsWith("<h2>References</h2>")) {
+        let target = null;
+        editor.state.doc.forEach((node, pos) => {
+          if (
+            node.type.name === "heading" &&
+            node.textContent.trim() === "References"
+          )
+            target = pos + node.nodeSize;
+        });
+        if (target !== null)
+          editor
+            .chain()
+            .focus()
+            .insertContentAt(target, html.slice("<h2>References</h2>".length))
+            .run();
+        else editor.chain().focus("end").insertContent(html).run();
+      } else if (html) editor.chain().focus().insertContent(html).run();
       changed();
     });
   });
