@@ -1,0 +1,326 @@
+from .accounts import require, field
+from .models import *
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models.functions import Length, Cast
+from django.db.models import TextField, Sum, Q
+from django.utils.dateparse import parse_datetime
+from django.utils.timezone import is_aware
+import json, math
+from .billing import PLANS
+
+
+def size(q):
+    return q.aggregate(total=Sum(Length(Cast("body", TextField()))))["total"] or 0
+
+
+def validate(body):
+    require(
+        isinstance(body, dict)
+        and isinstance(body.get("html", ""), str)
+        and len(json.dumps(body)) <= 4500000,
+        "Document too large or invalid (4.5 MB encoded limit).",
+    )
+    return body
+
+
+def describe(f):
+    return dict(
+        title=f.title,
+        id=f.id,
+        kind=f.kind,
+        tags=f.tags,
+        folder=f.folder,
+        favorite=f.favorite,
+        trash=f.trash,
+        revision=f.revision,
+        updated=f.updated,
+    )
+
+
+@transaction.atomic
+def files(u, d):
+    op = d["action"]
+    token = d.get("link")
+    if not token and not u.is_authenticated:
+        raise PermissionDenied
+    if op in ("list", "create") and not token:
+        p = Member.objects.select_for_update().get(user=u)
+        quota = PLANS[p.plan]["storage"] * 1000000
+        used = size(u.file_set.all())
+        if op == "list":
+            return dict(
+                items=[
+                    describe(f) for f in u.file_set.order_by("-updated").defer("body")
+                ],
+                used=used,
+                quota=quota,
+            )
+        require(
+            d["kind"]
+            in ("document", "slides", "template", "simulation", "rubric", "references")
+        )
+        b = validate(d["body"])
+        require(
+            used + len(json.dumps(b)) <= quota and u.file_set.count() < 1000,
+            "Storage limit reached. Empty trash or reduce file size.",
+        )
+        return describe(
+            File.objects.create(user=u, title=field(d, "title"), body=b, kind=d["kind"])
+        )
+    q = File.objects.select_for_update()
+    if token:
+        f = q.get(link=token, trash=False, user__is_active=True)
+        access = f.access
+    else:
+        f = q.get(pk=d["id"], user=u)
+        access = "owner"
+    if op == "get":
+        return dict(
+            **describe(f),
+            body=f.body,
+            access=access,
+            link=f.link if access == "owner" else None,
+            mode=f.access,
+            comments=[
+                dict(
+                    id=c.pk,
+                    parent=c.parent_id,
+                    name=c.user.first_name,
+                    text=c.text,
+                    created=c.created,
+                )
+                for c in f.comment_set.select_related("user").order_by("created")
+            ]
+        )
+    if (
+        op == "comment"
+        and access in ("owner", "comment", "edit")
+        and u.is_authenticated
+    ):
+        parent = f.comment_set.get(pk=d["parent"]) if d.get("parent") else None
+        f.comment_set.create(user=u, parent=parent, text=field(d, "text", 4000))
+        return {}
+    if op == "save" and access in ("owner", "edit") and u.is_authenticated:
+        require(
+            f.revision == d["revision"],
+            "Version conflict. Download your work or save a separate copy before refreshing.",
+        )
+        b = validate(d["body"])
+        p = Member.objects.select_for_update().get(user=f.user)
+        require(
+            size(f.user.file_set.exclude(pk=f.pk)) + len(json.dumps(b))
+            <= PLANS[p.plan]["storage"] * 1000000,
+            "Storage limit reached.",
+        )
+        f.history.create(number=f.revision, body=f.body, title=f.title)
+        f.history.filter(number__lte=f.revision - 20).delete()
+        f.title = field(d, "title")
+        f.body = b
+        f.revision += 1
+        f.save()
+        return describe(f)
+    if access != "owner":
+        raise PermissionDenied
+    if op == "history":
+        return dict(
+            items=list(
+                f.history.order_by("-number").values("number", "title", "created")
+            )
+        )
+    if op == "version":
+        return f.history.values("title", "body").get(number=d["number"])
+    if op == "share":
+        require(d["access"] in ["view", "edit", "comment", "private"] and not f.trash)
+        f.access = d["access"]
+        f.link = None if f.access == "private" else globals()["token"]()
+    elif op == "purge" and f.trash:
+        f.delete()
+        return {}
+    elif op == "organize":
+        for k, n in [("folder", 250), ("tags", 200), ("title", 200)]:
+            if k in d:
+                setattr(f, k, str(d[k])[:n])
+        for k in ["trash", "favorite"]:
+            if k in d:
+                setattr(f, k, bool(d[k]))
+        if f.trash:
+            f.link = None
+            f.access = "private"
+    else:
+        raise ValueError()
+    f.save()
+    return dict(link=f.link)
+
+
+def rubric(items):
+    require(isinstance(items, list) and 1 <= len(items) <= 60)
+    for item in items:
+        field(item, "label")
+        require(
+            isinstance(item["max"], (float, int)) and 0 < item["max"] <= 10000,
+            "Use positive rubric weights.",
+        )
+        field(item, "levels", 1000)
+    return items
+
+
+def sub(s):
+    return dict(
+        id=s.pk,
+        student=s.user.first_name,
+        uid=s.user_id,
+        status=s.status,
+        scores=s.scores,
+        feedback=s.feedback,
+        attempt=s.attempt,
+        created=s.created,
+    )
+
+
+@transaction.atomic
+def courses(u, d):
+    op = d["action"]
+    p = Member.objects.get(user=u)
+    if op == "list":
+        return {
+            "items": [
+                dict(
+                    id=c.pk,
+                    name=c.name,
+                    subject=c.subject,
+                    owner=c.user_id == u.pk,
+                    count=c.students.count(),
+                    invite=c.invite if c.user_id == u.pk else None,
+                    students=(
+                        list(c.students.values("id", "first_name"))
+                        if c.user_id == u.pk
+                        else []
+                    ),
+                    tasks=[
+                        dict(
+                            id=t.pk,
+                            title=t.title,
+                            published=t.published,
+                            due=t.due,
+                            instructions=t.instructions,
+                            rubric=t.rubric,
+                            rules=t.rules,
+                            simulation=t.simulation,
+                            resource=bool(t.resource),
+                            submissions=[
+                                sub(s)
+                                for s in t.submission_set.select_related("user")
+                                .filter(**({} if c.user_id == u.pk else {"user": u}))
+                                .order_by("-created")
+                            ],
+                        )
+                        for t in c.task_set.filter(
+                            **({} if c.user_id == u.pk else {"published": True})
+                        ).order_by("due")
+                    ],
+                )
+                for c in Course.objects.filter(Q(user=u) | Q(students=u)).distinct()
+            ]
+        }
+    if op == "create":
+        require(p.role == "teacher", "Switch to teacher in your profile.")
+        require(u.course_set.count() < PLANS[p.plan]["classes"], "Class limit reached.")
+        return dict(
+            id=Course.objects.create(
+                user=u, name=field(d, "name", 160), subject=field(d, "subject", 160)
+            ).pk
+        )
+    if op == "join":
+        c = Course.objects.get(invite=field(d, "invite"))
+        require(c.user != u, "You teach this class.")
+        c.students.add(u)
+        return {}
+    if op in ("task", "rotate", "remove"):
+        c = u.course_set.get(pk=d["course"])
+        if op == "rotate":
+            c.invite = token()
+            c.save()
+            return {}
+        if op == "remove":
+            c.students.remove(int(d["uid"]))
+            return {}
+        due = parse_datetime(d["due"])
+        require(due and is_aware(due), "Enter the deadline with timezone.")
+        material = (
+            u.file_set.get(pk=d["resource"], trash=False).body
+            if d.get("resource")
+            else {}
+        )
+        sim = d.get("simulation", "")
+        from .registry import pages
+
+        require(not sim or sim in pages and pages[sim]["type"] == "lab")
+        require(isinstance(d["rules"], dict) and len(json.dumps(d["rules"])) < 20000)
+        t = c.task_set.create(
+            title=field(d, "title"),
+            instructions=field(d, "instructions", 12000),
+            due=due,
+            rubric=rubric(d["rubric"]),
+            rules=d["rules"],
+            simulation=sim,
+            resource=material,
+            published=bool(d.get("published")),
+        )
+        return dict(id=t.pk)
+    if op in ("submit", "resource", "publish"):
+        t = Task.objects.select_for_update().get(pk=d["task"])
+        if op == "publish" and t.course.user == u:
+            t.published = True
+            t.save()
+            return {}
+        if op == "resource" and (
+            t.course.user == u
+            or t.published
+            and t.course.students.filter(pk=u.pk).exists()
+        ):
+            return t.resource
+        if (
+            op == "submit"
+            and t.published
+            and t.course.students.filter(pk=u.pk).exists()
+        ):
+            previous = t.submission_set.filter(user=u).order_by("-attempt").first()
+            require(
+                not previous or previous.status == "revision",
+                "Ask your teacher to open a revision first.",
+            )
+            f = u.file_set.get(pk=d["file"], trash=False, kind="document")
+            return sub(
+                t.submission_set.create(
+                    user=u,
+                    body=dict(f.body, title=f.title),
+                    attempt=previous.attempt + 1 if previous else 1,
+                )
+            )
+        raise PermissionDenied
+    s = Submission.objects.select_for_update().get(pk=d["id"])
+    if op == "read" and u in (s.user, s.task.course.user):
+        return s.body
+    if op == "grade" and u == s.task.course.user:
+        require(
+            not s.task.submission_set.filter(
+                user=s.user, attempt__gt=s.attempt
+            ).exists(),
+            "Review the latest attempt.",
+        )
+        scores = d["scores"]
+        require(
+            len(scores) == len(s.task.rubric)
+            and all(
+                type(x) in (int, float) and 0 <= x <= a["max"]
+                for x, a in zip(scores, s.task.rubric)
+            ),
+            "Marks must be in range.",
+        )
+        s.scores = scores
+        s.status = "revision" if d.get("revision") else "graded"
+        s.feedback = field(d, "feedback", 6000)
+        s.save()
+        return sub(s)
+    raise PermissionDenied

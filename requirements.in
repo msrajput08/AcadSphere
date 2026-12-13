@@ -1,0 +1,17 @@
+Django>=5.2.12,<5.3
+whitenoise
+gunicorn
+psycopg[binary]
+python-docx
+python-pptx
+pypdf
+openpyxl
+defusedxml
+nh3
+beautifulsoup4
+Pillow
+markdown-it-py
+markdownify
+periodictable
+sympy
+black

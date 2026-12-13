@@ -1,0 +1,176 @@
+from django.contrib.auth import login, logout, authenticate, update_session_auth_hash
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator as tokens
+from django.conf import settings
+from django.core.mail import send_mail
+from django.core.validators import validate_email
+from django.contrib.sessions.models import Session
+from django.utils.timezone import now
+from .models import *
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+import hashlib
+
+
+def require(ok, msg="Invalid request"):
+    if not ok:
+        raise ValueError(msg)
+
+
+def field(d, k, n=200):
+    v = d.get(k)
+    require(
+        isinstance(v, str) and 0 < len(v.strip()) <= n,
+        f"Enter {k} (up to {n} characters).",
+    )
+    return v.strip()
+
+
+def profile(u):
+    if not u.is_authenticated:
+        return None
+    p, _ = Member.objects.get_or_create(user=u)
+    return dict(
+        id=u.pk,
+        email=u.email,
+        name=u.first_name,
+        role=p.role,
+        plan=p.plan,
+        state=p.state,
+        staff=u.is_staff,
+    )
+
+
+def auth(r, d):
+    op = d.get("action")
+    u = r.user
+    pw = d.get("password", "")
+    if op == "logout":
+        logout(r)
+        return {}
+    if op == "verify" or op == "reset":
+        u = User.objects.get(id=int(d["uid"]))
+        require(tokens.check_token(u, d["token"]), "Link expired or already used.")
+        if op == "reset":
+            require(u.is_active)
+            validate_password(pw, u)
+            u.set_password(pw)
+        else:
+            require(not u.is_active)
+            u.is_active = True
+        u.save()
+        return {"message": "You can now sign in."}
+    if op in ("register", "login", "forgot"):
+        email = field(d, "email", 150).lower()
+        validate_email(email)
+        if op == "login":
+            u = authenticate(r, username=email, password=pw)
+            require(
+                u is not None, "Check your credentials and confirm your email first."
+            )
+            login(r, u)
+            Device.objects.update_or_create(
+                user=u,
+                key=r.session.session_key,
+                defaults={"agent": r.headers.get("User-Agent", "")[:150]},
+            )
+            return profile(u)
+        u = User.objects.filter(username=email).first()
+        if op == "register":
+            require(d.get("adult") == True, "Adult accounts only during evaluation.")
+            require(d.get("role") in ["teacher", "student", "researcher"])
+            if not u:
+                u = User(
+                    username=email,
+                    email=email,
+                    first_name=field(d, "name", 90),
+                    is_active=False,
+                )
+                validate_password(pw, u)
+                u.set_password(pw)
+                u.save()
+                Member.objects.create(user=u, role=d["role"])
+        if u and u.is_active == (op == "forgot"):
+            path = "reset" if u.is_active else "verify"
+            link = f"{settings.ORIGIN}/{path}/#{u.pk}/{tokens.make_token(u)}"
+            send_mail(
+                "StudyQuire • " + path,
+                "Open this link within one hour. Ignore this message if you did not request it.\n"
+                + link,
+                settings.DEFAULT_FROM_EMAIL,
+                [email],
+            )
+        return {
+            "message": "If eligible, check your email for a link valid for one hour."
+        }
+    if not u.is_authenticated:
+        raise PermissionDenied
+    if op == "profile":
+        require(d["role"] in ["teacher", "student", "researcher"])
+        u.first_name = field(d, "name", 90)
+        u.save()
+        u.member.role = d["role"]
+        u.member.save(update_fields=["role"])
+    elif op == "sessions":
+        return {
+            "items": [
+                dict(
+                    id=x.pk,
+                    agent=x.agent,
+                    created=x.created,
+                    current=x.key == r.session.session_key,
+                )
+                for x in Device.objects.filter(
+                    user=u,
+                    key__in=Session.objects.filter(expire_date__gt=now()).values(
+                        "session_key"
+                    ),
+                )
+            ]
+        }
+    elif op == "revoke":
+        device = Device.objects.get(pk=d["id"], user=u)
+        Session.objects.filter(pk=device.key).delete()
+        device.delete()
+    elif op == "password" or op == "delete":
+        require(u.check_password(pw), "Current password required.")
+        if op == "password":
+            validate_password(d["new"], u)
+            u.set_password(d["new"])
+            u.save()
+            update_session_auth_hash(r, u)
+            Device.objects.create(
+                user=u,
+                key=r.session.session_key,
+                agent=r.headers.get("User-Agent", "")[:150],
+            )
+        else:
+            require(
+                u.member.state in ["free", "canceled"],
+                "Cancel your subscription before deletion.",
+            )
+            require(
+                not u.course_set.filter(students__isnull=False).exists(),
+                "Remove class memberships before deleting a teaching account.",
+            )
+            Session.objects.filter(pk__in=u.device_set.values("key")).delete()
+            Ticket.objects.filter(email=u.email).delete()
+            u.delete()
+            logout(r)
+            return {}
+    elif op == "export":
+        return dict(
+            profile=profile(u),
+            files=list(u.file_set.values()),
+            versions=list(Revision.objects.filter(file__user=u).values()),
+            comments=list(u.comment_set.values()),
+            classes=list(u.course_set.values()),
+            joined=list(u.courses.values("id", "name")),
+            assignments=list(Task.objects.filter(course__user=u).values()),
+            submissions=list(u.submission_set.values()),
+            events=list(u.member.event_set.values()),
+            tickets=list(Ticket.objects.filter(email=u.email).values()),
+        )
+    else:
+        raise ValueError()
+    return profile(u)
