@@ -178,20 +178,25 @@ worksheet|Worksheet|School|Name and date,Warm-up,Practice,Challenge,Self-assessm
 lab-manual|Laboratory Manual|Engineering|Learning objectives,Safety and preparation,Equipment,Procedure,Observations,Review questions
 lesson-plan|Lesson Plan|School|Class and duration,Learning outcomes,Materials,Opening activity,Guided practice,Assessment,Homework
 progress-report|Academic Progress Report|School|Reporting period,Completed work,Assessment evidence,Strengths,Next steps,Teacher comments"""
+template_guides = {}
+for row in (settings.BASE_DIR / "docs/template-guides.txt").read_text().splitlines():
+    key, guide, question, answer = row.split("|")
+    template_guides[key] = (guide, question + "|" + answer)
 for row in outlines.splitlines():
     slug, name, group, sections = row.split("|")
     parts = sections.split(",")
+    guide, faq = template_guides[slug]
     page(
         "/templates/" + slug + "/",
         name + " Template",
         "template",
         f'Prepare a {name.lower()} with editable sections for {", ".join(parts[:3]).lower()} and more.',
-        f"Start with {parts[0]}. Use {parts[-1]} to close your {name.lower()}. Remove sections outside your brief.",
+        guide,
         group,
-        "Is this an official format?|No. Adjust the headings and page layout to match your course requirements.",
+        faq,
         sections=parts,
     )
-for slug, title, category, note, formula in json.loads(
+for slug, title, category, note, formula, worked in json.loads(
     (settings.BASE_DIR / "static/dist/labs.json").read_text()
 ):
     page(
@@ -203,6 +208,7 @@ for slug, title, category, note, formula in json.loads(
         category,
         "Can I use these results as measured data?|No. Keep the simulated label, inputs and assumptions with your figure.",
         slug=slug,
+        worked=worked,
     )
 for path, title, kind in [
     ("workspace", "My workspace", "workspace"),

@@ -1259,14 +1259,14 @@ body.slides .stage .tiptap {
     max-height: 114px;
   }
 }
-.demo:empty {
+.demo[aria-busy="true"] .loading {
   min-height: clamp(380px, 34vw, 470px);
 }
 .hero .demo .plot svg {
   aspect-ratio: 560/234;
 }
 @media (max-width: 600px) {
-  .demo:empty {
+  .demo[aria-busy="true"] .loading {
     min-height: 335px;
   }
 }
@@ -1309,4 +1309,10 @@ small a:not(.btn),
 li a:not(.btn) {
   text-decoration: underline;
   text-underline-offset: 0.17em;
+}
+
+@media (max-width: 900px) {
+  .lab .labgrid > div:first-child > label {
+    grid-column: 1/-1;
+  }
 }

@@ -1,3 +1,4 @@
+import { extra } from "./extensions.js";
 import { projectile, ohmsLaw } from "../public/core.mjs";
 import { algorithms } from "./algorithms.js";
 export const models = {};
@@ -688,3 +689,5 @@ add(
     ]),
   }),
 );
+
+Object.assign(models, extra);

@@ -1,3 +1,4 @@
+import { illustration } from "./diagrams.js";
 import {
   $,
   all,
@@ -137,6 +138,8 @@ function current() {
   return data.frames?.[index] || data;
 }
 function exportChart() {
+  if (!data) throw Error("Correct the inputs before exporting.");
+  if (data.visual) return illustration(data, index, true);
   return chart(
     current().rows,
     data.labels,
@@ -189,7 +192,12 @@ function exportsUI() {
       "</p><p>" +
       e(
         model
-          ? model.params.map((v, i) => v.name + " = " + params[i]).join(", ")
+          ? model.params
+              .map(
+                (v, i) =>
+                  v.name + " = " + (v.choices?.[params[i]] ?? params[i]),
+              )
+              .join(", ")
           : "",
       ) +
       "</p><h2>Results</h2><p>" +
@@ -211,17 +219,19 @@ function exportsUI() {
       "</p>" +
       table(data.labels, round(observations)) +
       "<h2>Discussion</h2><p></p><h2>Conclusion</h2><p></p>";
-    transfer({ html, title: model?.title || page.title, insert: true });
+    transfer({
+      html,
+      title: model?.title || page.title,
+      insert: true,
+      rules: { headings: "Objective\nMethod\nResults\nDiscussion\nConclusion" },
+    });
   });
 }
 function draw() {
   let f = current();
-  $("#plot").innerHTML = chart(
-    f.rows,
-    data.labels,
-    data.frames ? 0 : index,
-    data.bars,
-  );
+  $("#plot").innerHTML = data.visual
+    ? illustration(data, index, false)
+    : chart(f.rows, data.labels, data.frames ? 0 : index, data.bars);
   $("#stats").innerHTML = stats(data.stats);
   if (home) return;
   $("#progress").value = index;
@@ -265,6 +275,7 @@ function calculate() {
   } catch (x) {
     $("#plot").textContent = x.message;
     $("#stats").textContent = "";
+    data = null;
     if (!home)
       for (let id of ["frame", "series", "recorded"])
         $("#" + id).textContent = "";
@@ -275,14 +286,41 @@ function lab() {
   let initial = [];
   try {
     initial = JSON.parse(query.get("v") || "[]") || [];
+    if (!Array.isArray(initial)) initial = [];
   } catch {}
-  let controls = model.params.map(({ name, val, min, max, step }, i) => {
-    let value = initial[i] ?? val;
-    if (typeof val === "string")
-      return `<label>${e(name)}<input id="p${i}" maxlength="350" value="${e(value)}"></label>`;
-    let attrs = `min="${min}" max="${max}" step="${step}" value="${e(value)}"`;
-    return `<div><label for="p${i}">${e(home ? ["Speed", "Angle"][i] || name : name)} ${home ? '<output id="o' + i + '"></output>' : ""}</label>${home ? "" : '<input required id="p' + i + '" type="number" ' + attrs + ">"}<input aria-label="${e(name)} slider" type="range" id="${home ? "p" : "s"}${i}" ${attrs}></div>`;
-  });
+  let controls = model.params.map(
+    ({ name, val, min, max, step, choices }, i) => {
+      let value = ["number", "string"].includes(typeof initial[i])
+        ? initial[i]
+        : val;
+      if (choices) {
+        return (
+          "<label>" +
+          e(name) +
+          '<select id="p' +
+          i +
+          '">' +
+          choices
+            .map(
+              (name, j) =>
+                '<option value="' +
+                j +
+                '"' +
+                (+value === j ? " selected" : "") +
+                ">" +
+                e(name) +
+                "</option>",
+            )
+            .join("") +
+          "</select></label>"
+        );
+      }
+      if (typeof val === "string")
+        return `<label>${e(name)}<input id="p${i}" maxlength="350" value="${e(value)}"></label>`;
+      let attrs = `min="${min}" max="${max}" step="${step}" value="${e(value)}"`;
+      return `<div><label for="p${i}">${e(home ? ["Speed", "Angle"][i] || name : name)} ${home ? '<output id="o' + i + '"></output>' : ""}</label>${home ? "" : '<input required id="p' + i + '" type="number" ' + attrs + ">"}<input aria-label="${e(name)} slider" type="range" id="${home ? "p" : "s"}${i}" ${attrs}></div>`;
+    },
+  );
   let play = icon("Play", "Play", "play", "icon primary");
   const plot = '<div class="plot" id="plot"></div>';
   if (home)

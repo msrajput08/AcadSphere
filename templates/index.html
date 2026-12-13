@@ -31,7 +31,7 @@
 {% elif p.type == 'article' %}
 <article class="panel">{% for paragraph in p.content %}<p>{{paragraph}}</p>{% endfor %}<a class="btn" href="{{p.cta}}">Continue to {{p.cta|cut:'/'|title}} →</a></article>
 {% else %}<div id="app" aria-busy="true"><div class="loading" role="status">Opening {{p.title}}…</div></div>{% endif %}
-{% if p.faq %}<aside class="tips"><div><h2>How to use it</h2><p>{% if p.type == 'lab' %}Change an input and compare steps. Record a row or download the series. The model uses the following rule.</p><strong>{{p.example}}</strong>{% else %}{{p.example}}</p>{% endif %}</div><div><h2>Common question</h2><h3>{{faq.0}}</h3><p>{{faq.1}}</p></div><div><h2>Related tools</h2>{% for link in related %}<a href="{{link.path}}">{{link.title}}</a>{% endfor %}</div></aside>{% endif %}
+{% if p.faq %}<aside class="tips"><div><h2>How to use it</h2><p>{% if p.type == 'lab' %}Change an input and compare steps. Record a row or download the series. The model uses the following rule.</p><strong>{{p.example}}</strong><h3>Try the default inputs</h3><p>{{p.worked}}</p>{% else %}{{p.example}}</p>{% endif %}</div><div><h2>Common question</h2><h3>{{faq.0}}</h3><p>{{faq.1}}</p></div><div><h2>Related tools</h2>{% for link in related %}<a href="{{link.path}}">{{link.title}}</a>{% endfor %}</div></aside>{% endif %}
 {% endif %}
 </main>
 <footer><div class="wrap foot"><div><a class="brand" href="/"><img width="32" height="32" alt="" src="/static/mark.svg">StudyQuire</a><p>Explore, write and review.</p><a href="/about/">About</a><a href="/features/">Features</a><a href="/changelog/">Release notes</a></div>

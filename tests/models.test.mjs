@@ -52,3 +52,51 @@ assert.equal(run("dna-base-pairing", "ACGT").stats["GC content"], "50%");
 assert.equal(run("matrix-transformation", 1, 2, 3, 4).stats.Determinant, "-2");
 assert.equal(run("descriptive-statistics", "1,2,3").stats["Sample SD"], "1");
 assert.equal(run("solar-system").rows[2][1], 1);
+const close = (actual, expected, tol = 1e-9) =>
+  assert.ok(
+    Math.abs(actual - expected) < tol,
+    String(actual) + " != " + expected,
+  );
+const circuit = run("dc-circuit-builder", 12, "100+100,200");
+assert.deepEqual(circuit.rows[0], [12, 120, 60, 60]);
+for (const [volts, total, first, second] of circuit.rows) {
+  close(total, first + second);
+  close(total, 10 * volts);
+}
+for (const bad of ["", "1++2", "-50", "100, 0", "NaN", "10,10,10,10,10"])
+  assert.throws(() => run("dc-circuit-builder", 5, bad));
+assert.deepEqual(
+  run("boolean-truth-table", "A ^ B").rows.map((r) => r[1]),
+  [0, 1, 1, 0],
+);
+assert.deepEqual(
+  run("boolean-truth-table", "A | B & C").rows.map((r) => r[1]),
+  [0, 0, 0, 1, 1, 1, 1, 1],
+);
+assert.throws(() => run("boolean-truth-table", "A && B"));
+assert.throws(() => run("boolean-truth-table", "A | (B"));
+for (let i = 0; i < 4; i++) {
+  const d = run("molecular-geometry", i, 30);
+  const [a, b] = d.points;
+  const dot = a.reduce((sum, x, j) => sum + x * b[j], 0);
+  const measured =
+    (Math.acos(dot / (Math.hypot(...a) * Math.hypot(...b))) * 180) / Math.PI;
+  if (i !== 3) close(measured, d.rows[0][1], 0.01);
+  else close(d.rows[0][1], 90);
+}
+close(run("hr-diagram").rows[0][1], 1);
+close(run("hr-diagram", 11544, 2).rows[0][1], 64);
+for (const [x, y] of run("complex-plane").rows) close(Math.hypot(x, y), 5);
+close(run("complex-plane").rows.at(-1)[0], -4);
+close(run("constant-acceleration").rows.at(-1)[1], 0);
+close(run("function-transformations").rows[160][1], -3);
+const reaction = run("chemical-equilibrium");
+for (const [, a, b] of reaction.rows) close(a + b, 1);
+close(reaction.rows.at(-1)[1], 0.25, 0.002);
+assert.throws(() => run("chemical-equilibrium", 0, 0, 1, 1));
+const gas = run("isothermal-expansion");
+close(gas.rows.at(-1)[1] * 2, gas.rows[0][1]);
+close(gas.rows.at(-1)[2], 300 * 8.314462618 * Math.log(2));
+console.log(
+  "PASS network currents, truth tables, molecular angles, stellar scaling, rotation, kinematics, transformations, equilibrium and gas work",
+);

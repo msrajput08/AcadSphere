@@ -21,6 +21,11 @@ paths = [
     "/contact/",
     "/tools/periodic-table/",
     "/templates/research-paper/",
+    "/simulations/dc-circuit-builder/",
+    "/simulations/molecular-geometry/",
+    "/simulations/complex-plane/",
+    "/simulations/hr-diagram/",
+    "/simulations/boolean-truth-table/",
 ]
 with sync_playwright() as w:
     b = w.chromium.launch(

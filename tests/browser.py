@@ -326,6 +326,11 @@ def flows(b):
     student.wait_for_selector(".tiptap .katex")
     assert export(student, "docx").stat().st_size > 1000
     print("PASS researcher role, six bibliography styles, citation, table and equation")
+    student.click("#check")
+    student.wait_for_selector("#findings h3")
+    assert "Abstract" in student.input_value("[name=headings]")
+    assert "Objective" not in student.input_value("[name=headings]")
+    assert "Heading: Methods" in student.inner_text("#findings")
     go(student, "/tools/chemical-equation-balancer/")
     student.wait_for_selector("#result h2")
     assert "4Fe" in student.inner_text("#result")

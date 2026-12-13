@@ -74,6 +74,7 @@ let editor,
   deck,
   layout,
   refs = [],
+  reviewRules = {},
   cacheKey,
   dirty = false,
   busy = false,
@@ -200,7 +201,13 @@ function format() {
 function snapshot() {
   let html = editor.getHTML();
   if (slides) deck[active] = { html, notes: $("#notes").value };
-  return { html, layout, refs, ...(slides ? { slides: deck } : {}) };
+  return {
+    html,
+    layout,
+    refs,
+    rules: reviewRules,
+    ...(slides ? { slides: deck } : {}),
+  };
 }
 const title = () => $("#title").value.trim() || "Untitled";
 function changed() {
@@ -662,6 +669,7 @@ function load(body) {
     ...(body.layout || JSON.parse(localStorage.layout || "{}")),
   };
   refs = body.refs || [];
+  reviewRules = body.rules || { headings: page.sections?.join("\n") || "" };
   if (slides) {
     deck = body.slides || [
       { html: body.html || "<h1>Presentation title</h1><p></p>", notes: "" },
@@ -846,8 +854,30 @@ export async function start() {
       }
     }, 15000);
   }
+  if (page.sections) {
+    const button = document.createElement("button");
+    button.id = "templateGuide";
+    button.textContent = "Writing guide";
+    $(".toolbar").append(button);
+    on(button, () =>
+      modal(
+        page.title,
+        "<p>" +
+          e(page.example) +
+          "</p><h3>Suggested headings</h3><ol>" +
+          page.sections.map((h) => "<li>" + e(h) + "</li>").join("") +
+          "</ol><p>Use Check work to compare these headings with your draft. Adjust the list to match your own brief.</p>",
+      ),
+    );
+  }
   on("#check", async () => {
+    if (busy)
+      return toast(
+        "Saving your last change. Open the checker once it finishes.",
+      );
     await save();
+    if (dirty || busy)
+      return toast("Save the latest change before opening the checker.");
     transfer(
       {
         ...snapshot(),

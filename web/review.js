@@ -250,7 +250,7 @@ function result(body, r, explicit) {
 }
 function checker() {
   let body = take() || {},
-    r = body.rules || { headings: "Objective\nMethod\nResults\nDiscussion" };
+    r = body.rules || { headings: "" };
   const draft = textOf(body.html);
   app.innerHTML =
     '<div class="split"><div class="panel stack"><h2>Requirements</h2>' +
