@@ -37,6 +37,8 @@ jobs:
           python inventory.py
           git diff --exit-code -- docs/dependencies.csv docs/seo-registry.json docs/page-map.csv
           python tests/supply_chain.py
+          python tests/traceability.py
+          python tests/concurrency.py
           node --check static/checkout.js
       - name: Audit pinned Python runtime dependencies
         run: |

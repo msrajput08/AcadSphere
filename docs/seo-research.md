@@ -1,10 +1,10 @@
 # Naming, acquisition and competitive research
 
-Review date 13 December 2026. The [page map](page-map.csv) covers every candidate public URL. [Registry](seo-registry.json) and [dependency inventory](dependencies.csv) regenerate with `python inventory.py` after the client build. Route definitions live in `academy/registry.py`, `web/models.js`, `web/algorithms.js` and `docs/pages.txt`. Internal screens are excluded from the search catalog.
+Initial review 13 December 2026. Catalog and brand review updated 14 December 2026. The [page map](page-map.csv) covers every candidate public URL. [Registry](seo-registry.json) and [dependency inventory](dependencies.csv) regenerate with `python inventory.py` after the client build. Route definitions live in `academy/registry.py`, `web/models.js`, `web/algorithms.js` and `docs/pages.txt`. Internal screens are excluded from the search catalog.
 
 ## Brand decision
 
-**StudyQuire** is the engineering selection. Study describes the audience's activity and quire suggests a collection of pages. One word, ten letters, usable beyond science. The spelling and pronunciation of “quire” need testing, especially in spoken referrals. No launch clearance or domain purchase. Keep the repository identifier.
+**StudyQuire** is the provisional engineering name. Study describes the audience's activity and quire suggests a collection of pages. One word, ten letters, usable beyond science. The spelling and pronunciation of “quire” need testing, especially in spoken referrals. No launch clearance or domain purchase. Keep the repository identifier.
 
 | Candidate | Evidence from this review | Decision |
 |---|---|---|
@@ -69,6 +69,14 @@ This is a desk review of publicly documented interfaces, examples, plan descript
 
 ## Local crawl and editorial checks
 
-The current catalog contains 124 candidate URLs, including 67 model pages, 19 guided templates and 12 standalone tools. The audit found 15 algorithm pages that shared two descriptions. Each now describes its own task and input behavior. The local HTML crawl found 124 distinct descriptions, all candidates reachable by internal links, no missing static references and no broken internal page links among the paths checked. The CI test parses the JSON-LD and checks local noindex policy as well. These checks establish local consistency only.
+The current catalog contains 139 candidate URLs, including 82 model pages, 19 guided templates and 12 standalone tools. The audit found 15 algorithm pages that shared two descriptions. Each now describes its own task and input behavior. The local HTML crawl found 139 distinct descriptions, all candidates reachable by internal links, no missing static references and no broken internal page links among the paths checked. The CI test parses the JSON-LD and checks local noindex policy as well. These checks establish local consistency only.
 
-Each model page includes a default calculation or algorithm outcome computed by the same model as the interactive tool. Each template has a distinct drafting guide and question. The nine additional model names map to the classroom tasks in the original brief. They remain editorial hypotheses with no measured volumes. Evaluate query overlap between the simple two-resistor calculator and the new multi-branch circuit tool before indexing. Keep institutional and commercial claims out of the public catalog until the underlying workflows have been validated.
+Each model page includes a default calculation or algorithm outcome computed by the same model as the interactive tool. Each model also has an input-specific practice question based on its actual control range, choices or text fixture. Each template has a distinct drafting guide and question. The additional model names map to the classroom tasks in the original brief. They remain editorial hypotheses with no measured volumes. Evaluate query overlap between the simple two-resistor calculator and the new multi-branch circuit tool before indexing. Keep institutional and commercial claims out of the public catalog until the underlying workflows have been validated.
+
+## Screening update and next measurement
+
+The repeat exact-name search produced no conclusive clearance for StudyQuire. The earlier RDAP observation above is historical. An available registration, exclusive brand rights and spoken recognition remain unverified. Retain the working name during testing. Screen phonetic alternatives in the intended jurisdictions before public use.
+
+The [query registry](seo-registry.json) includes the secondary IEEE query under additionalQueries. The primary URL inventory deliberately has one row per candidate. The [US citation estimate](https://www.kwstrends.com/keywords/us/citation-generator) is a third-party twelve-month average, with its own update on 27 October 2026. This review found no reliable equivalent for the lab report template, rubric maker or assignment checker. The map leaves missing metrics blank. No operator search data or conversion rates were supplied.
+
+Use the indexed page as the unit of attribution after public release approval. Review country, device and query groups separately each academic term. Compare search clicks with consented, aggregate tool use. Collect no report contents, grades or search strings from private sessions. Review overlap before expanding to a new URL. Treat an unsupported query as a research lead, never as a reason to claim a feature.

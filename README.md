@@ -1,8 +1,8 @@
 # StudyQuire
 
-Run a numerical experiment, move the figure and observations into a report, check the assignment requirements and return a marked revision to the student. This repository contains the Django application and the client for that workflow. There are 67 model pages, 19 guided templates and 12 standalone tool pages. The original repository name is AcadSphere. StudyQuire is a provisional name pending trademark, domain and pronunciation review.
+Run a numerical experiment, move the figure and observations into a report, check the assignment requirements and return a marked revision to the student. This repository contains the Django application and the client for that workflow. There are 82 model pages, 19 guided templates and 12 standalone tool pages. The original repository name is AcadSphere. StudyQuire is a provisional name pending trademark, domain and pronunciation review.
 
-**Release status — internal evaluation only.** Use synthetic data. Commercial release, real student records, live purchases and search indexing remain on hold. See [verification and outstanding work](docs/verification.md) for the differences between the working implementation and the requested product.
+**Release status — internal evaluation only.** Use synthetic data. Commercial release, real student records, live purchases and search indexing remain on hold. See [release review](docs/release.md) and the [27-section acceptance matrix](docs/acceptance.md) for the differences between the working implementation and the requested product.
 
 ![Projectile motion model with parameters, results and plot](docs/screenshots/motion.webp)
 
@@ -51,6 +51,14 @@ python tests/catalog.py
 python tests/sample.py
 python tests/diagrams.py
 python tests/staff.py
+python tests/live.py
+python tests/authoring.py
+python tests/coach.py
+python tests/tour.py
+python tests/mobile.py
+python tests/supply_chain.py
+python tests/traceability.py
+python tests/concurrency.py
 ```
 
 CI uses PostgreSQL 17, attaches the public browser audit, builds the container, restores synthetic records and checks the image using the restored database. Local browser captures and exported fixtures are in the ignored qa-output directory. The [workflow](.github/workflows/ci.yml) builds and tests without deploying. The [run list](https://github.com/msrajput08/AcadSphere/actions/workflows/ci.yml) shows results by revision.
@@ -59,7 +67,10 @@ CI uses PostgreSQL 17, attaches the public browser audit, builds the container, 
 
 | Area | Contents |
 |---|---|
-| [Evidence and limitations](docs/verification.md) | Tested workflows, browser measurements, manual review, remaining gaps and release verdict |
+| [Acceptance matrix](docs/acceptance.md) | Source locations, tests, limits and decisions through section 27 |
+| [Deployment options](docs/deployment.md) | Zero-spend evaluation, provider trade-offs and sandbox setup |
+| [Offline product walkthrough](docs/pitch.html) | Open docs/pitch.html in a local browser with the repository files to navigate six scenes or print them all |
+| [Evidence and limitations](docs/release.md) | Tested workflows, browser measurements, manual review, remaining gaps and release verdict |
 | [Screenshots](docs/screenshots) | Home, report, checker, teacher, workspace, chemistry and responsive views |
 | [Operations](docs/operations.md) | Architecture, schema, HTTP interface, environments, rollback, recovery and cost assumptions |
 | [Security](SECURITY.md) | Safeguards, responsible reporting, data handling and unresolved risks |

@@ -1,4 +1,6 @@
-# Integrated academic workspace — delivery and release review
+# Historical verification · pre-continuation build
+
+> Superseded by the [14 December release review](release.md) and [acceptance matrix](acceptance.md). Counts, measurements and implementation gaps below describe the earlier build.
 
 13 December 2026 · [Repository branch](https://github.com/msrajput08/AcadSphere/tree/build/integrated-workspace) · [Revision history](https://github.com/msrajput08/AcadSphere/commits/build/integrated-workspace/) · [Actions](https://github.com/msrajput08/AcadSphere/actions/workflows/ci.yml)
 

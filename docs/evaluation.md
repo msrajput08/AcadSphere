@@ -1,6 +1,6 @@
 # StudyQuire evaluation guide
 
-**Internal review, 13 December 2026.** No public sign-ups, sales, pilot partnerships or outreach are implied. These drafts describe the tested build. Hold publication pending the release checks in [verification](verification.md). Use synthetic accounts from [local setup](../README.md). No public trial credentials are distributed.
+**Internal review, 14 December 2026.** No public sign-ups, sales, pilot partnerships or outreach are implied. These drafts describe the tested build. Hold publication pending the checks in the [release review](release.md). Use synthetic accounts from [local setup](../README.md). No public trial credentials are distributed.
 
 ## Product and audience
 
@@ -15,6 +15,8 @@ A student changes an angle, and the graph, inputs and observations can travel to
 
 ## Walk-through for a review meeting
 
+Open [the six-scene tour](pitch.html) from the local checkout. Press Tab and Enter to choose a scene. Select a screenshot for the full image. Print to show all scenes. Use the running app for the hands-on steps.
+
 1. Open [the experiment](screenshots/motion.webp). At 20 m/s, 45° and 9.81 m/s², ask which assumption makes the ideal range 40.775 m. Change just the angle and record another observation.
 2. Choose **Add to report**. In [the editor](screenshots/report.webp), show the model settings, labeled figure and table. Add an interpretation. Distinguish simulation from measurement and describe drag as a limitation.
 3. Open [the checker](screenshots/checker.webp). Require a Conclusion heading. Demonstrate the flagged omission and the line link for a matching section. A correct heading alone does not establish that the argument is sound.
@@ -25,7 +27,7 @@ A student changes an angle, and the graph, inputs and observations can travel to
 
 Compare with the [competitor review](seo-research.md). Focus on the transition from a model to the student's explanation. This build has narrower simulation and publishing capabilities than dedicated subject and typesetting tools. Evaluate the complete task, including fixing errors, with equivalent inputs. Do not promise a time saving before testing it.
 
-The free evaluation includes public tools and one class. The proposed monthly student price is US$4.99 or ₹199, and the teacher price is US$9.99 or ₹399. These are test assumptions from configuration. No live checkout, exchange-rate equivalence or tax treatment is implied. Proposed subscriptions would fund higher storage and class allowances. Institutional access needs a separate agreement and unfinished organizational controls. Model net contribution from payments actually settled, less refunds, taxes, provider fees, incremental storage, compute and support. No observed willingness to pay or revenue forecast is available.
+The free evaluation includes public tools and one class. The proposed monthly student price is US$4.99 or ₹199, and the teacher price is US$9.99 or ₹399. These are test assumptions from configuration. No live checkout, exchange-rate equivalence or tax treatment is implied. Proposed subscriptions would fund higher storage and class allowances. Institutional access needs a separate agreement and further validation of team policies. Model net contribution from payments actually settled, less refunds, taxes, provider fees, incremental storage, compute and support. No observed willingness to pay or revenue forecast is available.
 
 Start discovery through original lab lessons, tool pages and lecturer-led evaluation with synthetic data. Track repeat report creation and completed feedback cycles alongside search impressions only after appropriate consent and configuration. Compare against [operating cost scenarios](operations.md). Neither page views nor successful test cases count as customers.
 

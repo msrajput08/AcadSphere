@@ -113,6 +113,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        # Acquire the SQLite writer reservation before reading a rate bucket.
+        # A deferred read-to-write upgrade can deadlock concurrent polls.
+        "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 10},
     }
 }
 

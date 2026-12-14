@@ -1,0 +1,87 @@
+"""Guard the review against dropped requirements, stale links and broken evidence."""
+
+import csv, json, re
+from collections import Counter
+from pathlib import Path
+
+docs = Path("docs")
+summary = (docs / "acceptance.md").read_text()
+counts = Counter()
+expected = [
+    14,
+    16,
+    18,
+    123,
+    119,
+    65,
+    25,
+    21,
+    14,
+    20,
+    24,
+    25,
+    14,
+    54,
+    38,
+    29,
+    19,
+    34,
+    16,
+    37,
+    23,
+    22,
+    22,
+    22,
+    28,
+    61,
+    141,
+]
+for n, count in enumerate(expected, 1):
+    path = docs / "acceptance" / f"{n:02}.md"
+    assert f"(acceptance/{n:02}.md) | {count} |" in summary, path
+    rows = [s for s in path.read_text().splitlines() if re.match(r"\| \d", s)]
+    assert len(rows) == count, path
+    for i, line in enumerate(rows, 1):
+        fields = [s.strip() for s in line.strip("|").split("|")]
+        assert len(fields) == 6 and all(fields), line
+        key, requirement, status, source, evidence, limits = fields
+        assert key == f"{n:02}.{i:03}", line
+        assert status in {
+            "Partial",
+            "Tested",
+            "Implemented",
+            "External",
+            "Documented",
+            "Alternative",
+            "Open",
+        }, line
+        counts[status] += 1
+        for ref in re.findall(
+            r"(?:academy|siteconfig|tests|web|public|docs|static|templates|\.github)/[\w./-]+\.(?:html|css|mjs|js|py|json|md|csv|sh|yml)\b",
+            source + " " + evidence,
+        ):
+            assert Path(ref).is_file(), (key, ref)
+for status, total in counts.items():
+    label = "technology alternatives" if status == "Alternative" else status.lower()
+    assert f"{total} {label}" in summary, (status, total)
+for path in [
+    *docs.glob("*.md"),
+    *(docs / "acceptance").glob("*.md"),
+    Path("README.md"),
+]:
+    for link in re.findall(r"\]\(([^)\s]+)\)", path.read_text()):
+        if not link.startswith(("http", "mailto:", "#")):
+            assert (path.parent / link.split("#")[0]).exists(), (path, link)
+for image in re.findall(r'<img src="([^"]+)"', (docs / "pitch.html").read_text()):
+    assert (docs / image).is_file(), image
+registry = json.loads((docs / "seo-registry.json").read_text())
+with (docs / "page-map.csv").open() as f:
+    urls = list(csv.DictReader(f))
+assert len(urls) == len({x["slug"] for x in urls}) == len(registry["pages"])
+assert all(
+    q["path"] in {x["slug"] for x in urls} for q in registry["additionalQueries"]
+)
+audit = json.loads((docs / "browser-audit.json").read_text())
+assert not audit["errors"]
+assert all(x["overflow"] == 0 and not x.get("axe") for x in audit["checks"])
+print("Traceability and evidence links passed", counts, len(urls), "candidate URLs")
