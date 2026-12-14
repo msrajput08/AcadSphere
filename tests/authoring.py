@@ -131,6 +131,17 @@ with sync_playwright() as w:
     )
     assert not errors, errors
     shot(p, "requirement-review")
+    p.set_input_files("[name=file]", path)
+    from playwright.sync_api import expect
+
+    expect(p.locator("[name=work]")).to_have_value(re.compile("Second page"))
+    p.fill("#rules [name=size]", "24")
+    p.fill("#rules [name=spacing]", "1.5")
+    p.click("#rules button.primary")
+    assert "Default value 12" in p.inner_text("#findings")
+    assert "Default value 1.5" in p.inner_text("#findings")
+    assert "Numeric references" not in p.inner_text("#findings")
+    print("PASS default font metrics and endnotes excluded from citation check")
     print(
         "PASS opt-in brief proposals, false question avoidance and exact evidence navigation"
     )

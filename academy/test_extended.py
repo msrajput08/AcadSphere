@@ -59,6 +59,12 @@ class Extended(TestCase):
         detail = t(0, "detail", **team)
         self.assertEqual(detail["classes"][0]["mean"], 80)
         self.assertEqual(detail["classes"][0]["received"], 1)
+        assignment = detail["classes"][0]["assignments"][0]
+        self.assertEqual(
+            (assignment["mean"], assignment["received"], assignment["outstanding"]),
+            (80, 1, 0),
+        )
+        self.assertNotIn("Eve", json.dumps(assignment))
         resource = detail["resources"][0]["id"]
         t(0, "copy", resource=resource, **team)
         self.assertEqual(owner.file_set.get().body, f.body)
@@ -339,22 +345,69 @@ for op in [socket.socket,lambda:open(sys.argv[1]),lambda:open(sys.argv[1],"wb")]
                 self.assertEqual(quota.call_args.args[1], "ip" + want)
 
     def test_checkout_page_and_reconciliation(self):
-        url="/billing/checkout/?_ptxn=txn_"+"a"*26
-        self.assertEqual(self.client.get(url).status_code,404)
-        with patch.dict(os.environ,PADDLE_CLIENT_TOKEN="test_open",PADDLE_SANDBOX_KEY="not-public",PADDLE_WEBHOOK_SECRET="secret-key",PADDLE_STUDENT_ANNUAL="pri_month"):
-            r=self.client.get(url)
-            self.assertContains(r,"test_open")
-            self.assertNotContains(r,"not-public")
-            self.assertIn("noindex",r.headers["X-Robots-Tag"])
-            self.assertNotIn("paddle.com",self.client.get("/")["Content-Security-Policy"])
-            self.assertEqual(self.client.get("/billing/checkout/?_ptxn=bad").status_code,400)
-            m=self.people[0][0].member
-            m.customer="customer1";m.subscription="sub_1";m.save()
-            s=dict(id=m.subscription,customer_id="customer2",status="active",items=[dict(price=dict(id="pri_month"))],updated_at="2026-12-13T11:24:32Z")
-            with patch("academy.billing.call",return_value=s):
-                with self.assertRaises(ValueError):billing(m.user,{"action":"reconcile"})
-                s["customer_id"]=m.customer
-                for _ in range(2):self.assertTrue(billing(m.user,{"action":"reconcile"})["refreshed"])
+        url = "/billing/checkout/?_ptxn=txn_" + "a" * 26
+        self.assertEqual(self.client.get(url).status_code, 404)
+        with patch.dict(
+            os.environ,
+            PADDLE_CLIENT_TOKEN="test_open",
+            PADDLE_SANDBOX_KEY="not-public",
+            PADDLE_WEBHOOK_SECRET="secret-key",
+            PADDLE_STUDENT_ANNUAL="pri_month",
+        ):
+            r = self.client.get(url)
+            self.assertContains(r, "test_open")
+            self.assertNotContains(r, "not-public")
+            self.assertIn("noindex", r.headers["X-Robots-Tag"])
+            self.assertNotIn(
+                "paddle.com", self.client.get("/")["Content-Security-Policy"]
+            )
+            self.assertEqual(
+                self.client.get("/billing/checkout/?_ptxn=bad").status_code, 400
+            )
+            m = self.people[0][0].member
+            m.customer = "customer1"
+            m.subscription = "sub_1"
+            m.save()
+            s = dict(
+                id=m.subscription,
+                customer_id="customer2",
+                status="active",
+                items=[dict(price=dict(id="pri_month"))],
+                updated_at="2026-12-13T11:24:32Z",
+            )
+            with patch("academy.billing.call", return_value=s):
+                with self.assertRaises(ValueError):
+                    billing(m.user, {"action": "reconcile"})
+                s["customer_id"] = m.customer
+                for _ in range(2):
+                    self.assertTrue(
+                        billing(m.user, {"action": "reconcile"})["refreshed"]
+                    )
                 m.refresh_from_db()
-                self.assertEqual(m.plan,"student")
-                self.assertEqual(m.event_set.count(),1)
+                self.assertEqual(m.plan, "student")
+                self.assertEqual(m.event_set.count(), 1)
+
+    def test_no_unisolated_fallback_outside_local(self):
+        body = dict(action="import", ext="txt", data="SGVsbG8=")
+        for env in ("staging", "production"):
+            with patch.dict(os.environ, APP_ENV=env, CONVERT_SOCKET=""), patch(
+                "academy.convert_service.local"
+            ) as local:
+                response = self.client.post(
+                    "/api/convert", body, content_type="application/json"
+                )
+                self.assertEqual(response.status_code, 503)
+                local.assert_not_called()
+
+    def test_downgrade_cannot_reuse_bigger_seat_limit(self):
+        owner, member, other = [p[0] for p in self.people]
+        org = Institution.objects.create(user=owner, name="School", limit=200)
+        org.seat_set.create(user=owner, role="owner")
+        with patch.dict("academy.teams.PLANS", free={"seats": 1}):
+            r = self.people[0][1].post(
+                "/api/teams",
+                dict(action="invite", id=str(org.pk), role="student"),
+                content_type="application/json",
+            )
+            self.assertEqual(r.status_code, 400)
+            self.assertFalse(Invitation.objects.exists())

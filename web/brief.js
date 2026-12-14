@@ -64,6 +64,34 @@ export function proposals(input) {
         ).toFixed(2),
         line,
       );
+    if (
+      !/\b(or|either|except|not|without|excluding|titles?|captions?|headings?|footnotes?)\b/i.test(
+        s,
+      )
+    ) {
+      const font = s.match(
+        /\b(Times New Roman|Arial|Georgia|Calibri|Cambria|Garamond)\b/i,
+      );
+      if (font) add("font", font[1], line);
+      const size = s.match(/\b(\d{1,2}(?:\.5)?)\s*(?:pt|point[s]?)\b/i);
+      if (
+        size &&
+        +size[1] >= 6 &&
+        !/\b(marks?|scores?|worth|credit|rubric|graded)\b/i.test(s) &&
+        (font || /\bfont\b|\bpt\b|\dpt\b/i.test(s))
+      )
+        add("size", +size[1], line);
+      const spacing = s.match(
+        /\b(single|double|1(?:\.\d{1,2})?|2(?:\.0)?)\s*[- ]?(?:line\s+)?spac(?:ing|ed)\b/i,
+      );
+      if (spacing)
+        add(
+          "spacing",
+          { single: 1, double: 2 }[spacing[1].toLowerCase()] ??
+            Number(spacing[1]),
+          line,
+        );
+    }
     const sections = s.match(
       /(?:required\s+)?(?:sections?|headings?)\s*:\s*(.+)/i,
     );

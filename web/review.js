@@ -57,7 +57,28 @@ const rules = (r = {}) =>
     'min="0" max="100"',
   ) +
   field("pages", "Maximum PDF pages", r.pages || "", "number", 'min="1"') +
-  field("margin", "Left margin (mm)", r.margin || "", "number", 'min="0"') +
+  field(
+    "margin",
+    "Left margin (mm)",
+    r.margin || "",
+    "number",
+    'min="0" step="0.01"',
+  ) +
+  field("font", "Default body font", r.font || "", "text", 'maxlength="60"') +
+  field(
+    "size",
+    "Default size (pt)",
+    r.size || "",
+    "number",
+    'min="1" max="120" step="0.5"',
+  ) +
+  field(
+    "spacing",
+    "Default line spacing",
+    r.spacing || "",
+    "number",
+    'min="0.5" max="5" step="0.01"',
+  ) +
   select(
     "format",
     "Required file",
@@ -200,6 +221,49 @@ function assess(body, r, explicit) {
       "Apply required margin and inspect final export.",
     );
   }
+  for (const [key, name] of [
+    ["font", "body font"],
+    ["size", "size (pt)"],
+    ["spacing", "line spacing"],
+  ]) {
+    if (!r[key]) continue;
+    const actual = body.layout?.[key];
+    const match =
+      actual == null
+        ? null
+        : key === "font"
+          ? normalize(String(actual)) === normalize(String(r[key]))
+          : Math.abs(+actual - Number(r[key])) < 0.01;
+    add(
+      "Default " + name + " · " + r[key],
+      match,
+      actual == null
+        ? "Default not available"
+        : "Default value " +
+            actual +
+            " · paragraph and run overrides need review",
+      "Compare the Normal style or editor layout with the brief.",
+    );
+  }
+  const headings = [...doc.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+  for (let i = 1; i < headings.length; i++) {
+    const node = headings[i],
+      previous = headings[i - 1];
+    if (+node.tagName[1] <= +previous.tagName[1] + 1) continue;
+    add(
+      "Heading order",
+      null,
+      previous.tagName +
+        " to " +
+        node.tagName +
+        " at " +
+        node.textContent.slice(0, 100),
+      "Check whether an intermediate heading is missing.",
+    );
+    const start = text.indexOf(node.textContent);
+    if (start >= 0)
+      checks.at(-1).position = locate(start, node.textContent.length);
+  }
   if (images.length)
     add(
       "Image descriptions",
@@ -207,7 +271,12 @@ function assess(body, r, explicit) {
       images.filter((x) => !x.alt.trim()).length + " images lack alt text",
       "Describe each image and review meaning.",
     );
-  let nums = [...text.matchAll(/\[(\d+)\]/g)].map((m) => +m[1]);
+  const withoutNotes = doc.body.cloneNode(true);
+  withoutNotes
+    .querySelectorAll("[data-academic=endnote]")
+    .forEach((x) => x.remove());
+  const sourceText = body.html ? withoutNotes.textContent : text;
+  let nums = [...sourceText.matchAll(/\[(\d+)\]/g)].map((m) => +m[1]);
   let sources = (body.refs || []).length;
   if (nums.length || sources || /\b(19|20)\d\d\)/.test(text)) {
     add(
@@ -219,8 +288,11 @@ function assess(body, r, explicit) {
     if (nums.length)
       add(
         "Numeric references",
-        sources && Math.max(...nums) > sources ? false : null,
-        "Largest bracketed number " + Math.max(...nums),
+        sources && nums.reduce((max, n) => Math.max(n, max), 0) > sources
+          ? false
+          : null,
+        "Largest bracketed number " +
+          nums.reduce((max, n) => Math.max(n, max), 0),
         "Confirm each number maps to a source. Brackets may also indicate notes.",
       );
   }
@@ -556,7 +628,9 @@ function taskMarkup(c, t) {
     submissions = t.submissions,
     possible = t.rubric.reduce((n, a) => n + a.max, 0);
   return (
-    '<section class="panel stack"><div class="bar"><h3>' +
+    '<section tabindex="-1" id="assignment-' +
+    e(t.id) +
+    '" class="panel stack"><div class="bar"><h3>' +
     e(t.title) +
     '</h3><span class="chip">' +
     (!t.published
@@ -577,7 +651,7 @@ function taskMarkup(c, t) {
       : "") +
     (teacher
       ? t.published
-        ? ""
+        ? '<button data-link="' + e(t.id) + '">Assignment link</button>'
         : '<button data-publish="' + t.id + '">Publish</button>'
       : '<button data-submit="' + t.id + '">Check or submit work</button>') +
     "</div>" +
@@ -790,6 +864,25 @@ async function classroom() {
       );
     });
     for (let t of c.tasks) {
+      bind("link", t.id, () => {
+        const path = location.origin + "/classes/#assignment-" + t.id;
+        modal(
+          "Assignment link",
+          '<p>Only enrolled students and the class owner can open this assignment. Invite new students separately.</p><label>Link for this class<input readonly id="taskUrl" value="' +
+            e(path) +
+            '"></label><button id="copyTask">Copy link</button>',
+        );
+        $("#taskUrl").select();
+        on("#copyTask", async () => {
+          try {
+            await navigator.clipboard.writeText(path);
+            $("#copyTask").textContent = "Copied";
+          } catch {
+            $("#taskUrl").select();
+            toast("Select Copy from your device menu.");
+          }
+        });
+      });
       bind("publish", t.id, () => refresh("publish", { task: t.id }));
       bind("resource", t.id, async () =>
         modal(
@@ -919,9 +1012,22 @@ async function classroom() {
         });
     }
   }
+  if (location.hash.startsWith("#assignment-")) {
+    const target = document.getElementById(location.hash.slice(1));
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+    } else {
+      $("#groups").insertAdjacentHTML(
+        "afterbegin",
+        '<p class="panel" role="status">Assignment unavailable. Check your class enrolment or ask the teacher for a current link.</p>',
+      );
+    }
+  }
 }
 export async function start() {
   if (page.type === "checker") return checker();
   if (page.type === "rubric") return rubric();
+  if (page.type === "classes" && user) on(window, classroom, "hashchange");
   return classroom();
 }

@@ -15,20 +15,21 @@
       "axe": [],
       "themeRoundTripChange": 0.0,
       "lab": {
-        "lcp": 208,
-        "cls": 0.0044134452170004725,
+        "lcp": 420,
+        "cls": 0.005639895440252134,
         "events": [
+          40,
+          40,
+          40,
           24,
           24,
           24,
-          24,
-          24,
-          24,
+          32,
           24,
           16,
-          40,
-          40,
-          40
+          16,
+          16,
+          16
         ]
       }
     },
@@ -447,16 +448,18 @@
       "overflow": 0,
       "themeRoundTripChange": 0.0,
       "lab": {
-        "lcp": 92,
-        "cls": 0.0007098689675331116,
+        "lcp": 80,
+        "cls": 0.00955149158835411,
         "events": [
-          32,
-          32,
-          32,
+          16,
+          16,
+          16,
+          16,
+          16,
+          16,
+          16,
           24,
-          24,
-          24,
-          24,
+          16,
           16,
           16,
           16
@@ -824,17 +827,18 @@
       "axe": [],
       "themeRoundTripChange": 0.0,
       "lab": {
-        "lcp": 100,
+        "lcp": 64,
         "cls": 0.0008360088929511224,
         "events": [
-          64,
-          64,
-          64,
+          40,
+          40,
+          40,
           16,
           16,
           16,
           16,
-          16,
+          32,
+          24,
           24,
           16,
           24,
@@ -856,7 +860,7 @@
       "theme": "dark",
       "overflow": 0,
       "axe": [],
-      "themeRoundTripChange": 0.0
+      "themeRoundTripChange": 0.0011969862680763154
     },
     {
       "path": "/tools/",
@@ -871,7 +875,7 @@
       "theme": "dark",
       "overflow": 0,
       "axe": [],
-      "themeRoundTripChange": 0.0011969862680763154
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/templates/",

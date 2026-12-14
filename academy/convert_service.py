@@ -26,6 +26,8 @@ def local(op, payload):
 def dispatch(op, payload):
     address = os.getenv("CONVERT_SOCKET")
     if not address:
+        if os.environ.get("APP_ENV", "local") != "local":
+            raise OSError("Isolated converter not configured.")
         return local(op, payload)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(15)

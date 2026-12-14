@@ -18,3 +18,10 @@ import {proposals} from "../web/brief.js";
  assert.equal(proposals("No more than 500 words.")[0].value,500);
  console.log("PASS conservative brief extraction and ambiguous wording");
 }
+
+{
+ const format=proposals("Body font: Times New Roman 12 pt. Use double-spacing. Left margin: 1 inch.");
+ assert.deepEqual(Object.fromEntries(format.map(x=>[x.key,x.value])),{font:"Times New Roman",size:12,spacing:2,margin:25.4});
+ assert.deepEqual(proposals("Headings: Arial 16 pt. Worth 12 points. Use 11 pt or 12 pt.").filter(x=>["font","size","spacing"].includes(x.key)),[]);
+ console.log("PASS typography and margin suggestions, ambiguous sizes withheld");
+}

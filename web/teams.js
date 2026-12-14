@@ -13,6 +13,7 @@ import {
   toast,
   files,
   table,
+  csv,
 } from "./ui.js";
 const call = (action, data = {}) => api("teams", { action, ...data });
 const identity = (t = {}) =>
@@ -85,6 +86,21 @@ async function detail(id) {
         "</div></div>",
     )
     .join("");
+  const headings = [
+    "Assignment",
+    "Received",
+    "Outstanding",
+    "Graded",
+    "Mean (%)",
+  ];
+  const rows = (c) =>
+    c.assignments.map((a) => [
+      a.title,
+      a.received,
+      a.outstanding,
+      a.graded,
+      a.mean ?? "Pending",
+    ]);
   app.innerHTML =
     '<div class="panel bar"><div><small>' +
     e(t.mark) +
@@ -114,7 +130,8 @@ async function detail(id) {
     "</section>" +
     '<section class="panel stack"><h2>Class progress</h2>' +
     (t.classes.length
-      ? t.classes
+      ? '<button id="classTotals">Export assignment totals (CSV)</button>' +
+        t.classes
           .map(
             (c) =>
               '<div class="item"><h3>' +
@@ -133,7 +150,34 @@ async function detail(id) {
               Math.max(1, c.expected) +
               '"></progress><p>Mean of latest final marks · ' +
               (c.mean == null ? "Pending" : c.mean + "%") +
-              '</p><button data-detach="' +
+              "</p>" +
+              (c.assignments.length
+                ? '<details class="byTask"><summary>By assignment</summary>' +
+                  table(headings, rows(c)) +
+                  '<div class="compactTotals">' +
+                  rows(c)
+                    .map(
+                      ([name, ...values]) =>
+                        "<h4>" +
+                        e(name) +
+                        "</h4><dl>" +
+                        values
+                          .map(
+                            (value, i) =>
+                              "<dt>" +
+                              e(headings[i + 1]) +
+                              "</dt><dd>" +
+                              e(value) +
+                              "</dd>",
+                          )
+                          .join("") +
+                        "</dl>",
+                    )
+                    .join("") +
+                  "</div>" +
+                  "</details>"
+                : "") +
+              '<button data-detach="' +
               c.id +
               '">Disconnect</button></div>',
           )
@@ -207,6 +251,12 @@ async function detail(id) {
         ) +
         "</section></div>"
       : "");
+  on("#classTotals", () =>
+    csv("assignment-totals", [
+      ["Class", ...headings],
+      ...t.classes.flatMap((c) => rows(c).map((r) => [c.name, ...r])),
+    ]),
+  );
   on("#allTeams", start);
   const refresh = async (action, d) => {
     const result = await call(action, { id, ...d });

@@ -112,6 +112,21 @@ def flows(b):
     teacher.click("#assignment button")
     teacher.wait_for_selector("[data-bulk]")
     print("PASS rubric, roster, assignment publish")
+    teacher.click("[data-link]")
+    task_path = teacher.input_value("#taskUrl").removeprefix(base)
+    assert task_path.startswith("/classes/#assignment-") and "/join/" not in task_path
+    teacher.keyboard.press("Escape")
+    go(student, "/classes/#assignment-" + str(uuid.uuid4()))
+    student.wait_for_selector(
+        "#groups [role=status]:has-text('Assignment unavailable')"
+    )
+    assert "Assignment unavailable" in student.inner_text("#groups")
+    go(student, task_path)
+    student.wait_for_selector("section:focus [data-submit]")
+    assert student.evaluate("document.activeElement.id") == task_path.split("#")[1]
+    student.locator("section:focus a[href='/simulations/projectile-motion/']").click()
+    student.wait_for_selector("#plot svg")
+    print("PASS enrolled assignment link and unknown assignment fallback")
     go(student, "/simulations/projectile-motion/")
     student.fill("#p0", "20")
     student.fill("#p1", "45")

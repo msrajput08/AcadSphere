@@ -14,6 +14,7 @@ def summary(course):
     roster = set(course.students.values_list("id", flat=True))
     complete = graded = 0
     marks = []
+    assignments = []
     for t in tasks:
         latest = {}
         for s in t.submission_set.all():
@@ -22,12 +23,25 @@ def summary(course):
             ):
                 latest[s.user_id] = s
         complete += len(latest)
+        scores = []
         for s in latest.values():
             if s.status == "graded":
                 graded += 1
-                marks.append(100 * sum(s.scores) / sum(x["max"] for x in t.rubric))
+                scores.append(100 * sum(s.scores) / sum(x["max"] for x in t.rubric))
+        marks.extend(scores)
+        assignments.append(
+            dict(
+                title=t.title,
+                due=t.due,
+                received=len(latest),
+                graded=len(scores),
+                outstanding=len(roster) - len(latest),
+                mean=round(sum(scores) / len(scores), 1) if scores else None,
+            )
+        )
     return dict(
         name=course.name,
+        assignments=sorted(assignments, key=lambda t: t["due"]),
         students=len(roster),
         expected=len(tasks) * len(roster),
         received=complete,
@@ -65,7 +79,11 @@ def teams(u, d):
             digest=sha256(field(d, "code").encode()).hexdigest(), expires__gt=now()
         )
         org = Institution.objects.select_for_update().get(pk=invitation.institution_id)
-        require(org.seat_set.count() < org.limit, "Team seat limit reached.")
+        require(
+            org.seat_set.count()
+            < min(org.limit, PLANS[org.user.member.plan].get("seats", 20)),
+            "Team seat limit reached.",
+        )
         require(
             not org.seat_set.filter(user=u).exists(), "You already belong to this team."
         )
@@ -169,6 +187,11 @@ def teams(u, d):
             org.limit = limit
             org.save()
         elif op == "invite" and manager:
+            require(
+                org.seat_set.count()
+                < min(org.limit, PLANS[org.user.member.plan].get("seats", 20)),
+                "Team seat limit reached.",
+            )
             role = d["role"]
             require(
                 role in ["educator", "student"]

@@ -71,6 +71,27 @@ with sync_playwright() as w:
             p.wait_for_selector("#groups h2")
             assert "Test the range" in p.inner_text("#groups")
             check()
+        if role == "teacher":
+            go(p, "/teams/")
+            p.fill("#newTeam [name=name]", "Sample • Science")
+            p.fill("#newTeam [name=mark]", "SCI")
+            p.click("#newTeam button")
+            p.click("#attach button")
+            p.click("summary:has-text('By assignment')")
+            p.wait_for_selector(
+                ".compactTotals h4:has-text('Test the range prediction')"
+            )
+            assert p.locator(".byTask td").first.inner_text() == p.inner_text(
+                ".compactTotals h4"
+            )
+            assert p.locator(".compactTotals dd").first.inner_text() == "1"
+            with p.expect_download() as total:
+                p.click("#classTotals")
+            exported = total.value.path().read_text()
+            assert "Test the range prediction" in exported and "Outstanding" in exported
+            assert address not in exported
+            check()
+            p.screenshot(path=out / "teaching-analytics.png", full_page=True)
         p.close()
         print("PASS signed in sample", role)
     assert not errors, errors

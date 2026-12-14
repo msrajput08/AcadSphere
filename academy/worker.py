@@ -166,8 +166,19 @@ def unpack(ext, data):
                                 media.append("<hr>")
                 out.append(f"</{tag}>")
                 out.extend(media)
+        normal = doc.styles["Normal"] if "Normal" in doc.styles else None
+        line = normal.paragraph_format.line_spacing if normal is not None else None
         return dict(
             html="".join(out),
+            layout=dict(
+                size=(
+                    normal.font.size.pt
+                    if normal is not None and normal.font.size
+                    else None
+                ),
+                font=normal.font.name if normal is not None else None,
+                spacing=round(line, 2) if type(line) is float else None,
+            ),
             margin=(
                 round(doc.sections[0].left_margin.mm, 1)
                 if doc.sections[0].left_margin
