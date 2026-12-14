@@ -54,6 +54,7 @@ jobs:
           trap 'kill "$pid"' EXIT
           curl --retry 12 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/health/
           python tests/browser.py
+          python tests/peer_group.py
           python tests/audit.py
           python tests/catalog.py
           python tests/classroom.py

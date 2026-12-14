@@ -84,4 +84,15 @@ assert all(
 audit = json.loads((docs / "browser-audit.json").read_text())
 assert not audit["errors"]
 assert all(x["overflow"] == 0 and not x.get("axe") for x in audit["checks"])
+latest = json.loads((docs / "browser-classroom.json").read_text())
+assert not latest["errors"]
+assert len(latest["checks"]) == 174
+assert sum("axe" in x for x in latest["checks"]) == 116
+assert sum("themeRoundTripChange" in x for x in latest["checks"]) == 33
+assert all(
+    x["overflow"] == 0 and not x.get("axe") and x.get("themeRoundTripChange", 0) < 0.02
+    for x in latest["checks"]
+)
+samples = json.loads((docs / "mobile-classroom.json").read_text())["samples"]
+assert len(samples) == 3 and all(x["lcp"] > 0 and x["events"] for x in samples)
 print("Traceability and evidence links passed", counts, len(urls), "candidate URLs")

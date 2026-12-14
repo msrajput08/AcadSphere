@@ -1,0 +1,74 @@
+"""Four independent sessions insert at the same offset before any client publishes."""
+
+import sys
+from browser import *
+from subprocess import check_output
+
+accounts = []
+for _ in (0, 1):
+    accounts += check_output(
+        [os.getenv("DJANGO_PYTHON", sys.executable), "manage.py", "sample_class"],
+        text=True,
+    ).splitlines()
+with sync_playwright() as w:
+    browser = w.chromium.launch(
+        executable_path=os.getenv("BROWSER") or None, args=["--no-sandbox"]
+    )
+    people = []
+    for creds in accounts[:4]:
+        _, address, pw = creds.split()
+        p = browser.new_page(viewport=dict(width=1100, height=830))
+        setup(p)
+        go(p, "/account/")
+        p.fill("[name=email]", address)
+        p.fill("[name=password]", pw)
+        p.click("#auth button")
+        p.wait_for_url("**/workspace/")
+        people.append(p)
+    a = people[0]
+    go(a, "/tools/academic-report-maker/?new=1")
+    a.locator(".tiptap").click()
+    a.keyboard.type("Experiment")
+    a.click("#save")
+    a.wait_for_selector("#saved:has-text('v1')")
+    a.click("#Share2")
+    a.select_option("[name=access]", "edit")
+    a.click("#shareForm button")
+    a.wait_for_selector("#linkResult input")
+    link = a.input_value("#linkResult input").removeprefix(base)
+    a.click("#X")
+    for p in people[1:]:
+        go(p, link)
+    for p in people:
+        p.wait_for_selector("#livePeers:has-text('Editing with')")
+        p.evaluate(
+            """()=>{window.savedFetch=window.fetch;window.gate=new Promise(r=>window.openGate=r);window.fetch=async(...args)=>{if(String(args[0]).includes('/api/sync'))await window.gate;return window.savedFetch(...args)}}"""
+        )
+    for i, p in enumerate(people):
+        p.locator(".tiptap").evaluate(
+            "(el,t)=>el.editor.commands.insertContentAt(1,t)", f"[{i}]"
+        )
+    for p in people:
+        p.evaluate("window.openGate()")
+
+    def read(p):
+        return p.locator(".tiptap").evaluate("el=>el.editor.getText().trim()")
+
+    for _ in range(34):
+        state = [read(p) for p in people]
+        if len(set(state)) == 1 and len(state[0]) == 22:
+            break
+        p.wait_for_timeout(500)
+    assert len(state[0]) == 22, state
+    assert len(set(state)) == 1
+    for i in range(4):
+        assert state[0].count(f"[{i}]") == 1
+    assert state[0].endswith("Experiment")
+    p.wait_for_timeout(1000)
+    a.reload()
+    a.wait_for_selector(".tiptap:has-text('Experiment')")
+    assert read(a) == state[0]
+    assert not errors, errors
+    print(
+        "PASS four concurrent inserts at the same position converged, persisted and reloaded"
+    )

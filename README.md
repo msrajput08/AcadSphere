@@ -46,6 +46,7 @@ python manage.py test
 python -m pip install playwright
 python -m playwright install --with-deps chromium
 python tests/browser.py
+python tests/peer_group.py
 python tests/audit.py
 python tests/catalog.py
 python tests/classroom.py

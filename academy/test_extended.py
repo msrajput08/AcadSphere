@@ -274,7 +274,15 @@ for op in [socket.socket,lambda:open(sys.argv[1]),lambda:open(sys.argv[1],"wb")]
         attachment = self.client.get(download)
         self.assertIn("attachment", attachment["Content-Disposition"])
         self.assertIn("noindex", attachment["X-Robots-Tag"])
-        attachment.close()
+        # Consume the test client's streaming iterator so it manages the
+        # request-finished signal inside the enclosing PostgreSQL test transaction.
+        from django.conf import settings
+
+        self.assertEqual(
+            b"".join(attachment.streaming_content),
+            (settings.BASE_DIR / "classroom.html").read_bytes(),
+        )
+        self.assertTrue(attachment.closed)
         pub = Publication.objects.create(path=path, active=False)
         self.assertEqual(self.client.get(download).status_code, 404)
         self.assertNotContains(self.client.get("/simulations/"), download)
