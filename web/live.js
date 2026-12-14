@@ -1,3 +1,4 @@
+import { mergeMetadata } from "./merge.js";
 import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
 import { Step } from "@tiptap/pm/transform";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -111,22 +112,17 @@ export function connect(
           );
         base = captured;
       } else if (data.batches) {
-        const now = meta(),
-          remote = { ...data.meta, title: data.title },
-          merged = { ...now };
-        for (const name of Object.keys(remote)) {
-          if (!different(base[name], now[name])) merged[name] = remote[name];
-          else if (
-            different(base[name], remote[name]) &&
-            different(remote[name], now[name])
-          ) {
-            stop(
-              "Concurrent change to " +
-                name +
-                ". Make a copy and review both versions.",
-            );
-            return;
-          }
+        const remote = { ...data.meta, title: data.title };
+        let merged;
+        try {
+          merged = mergeMetadata(base, meta(), remote);
+        } catch (error) {
+          stop(
+            "Concurrent change to " +
+              error.message +
+              ". Make a copy and review both versions.",
+          );
+          return;
         }
         const steps = [],
           ids = [];

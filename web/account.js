@@ -386,7 +386,11 @@ export async function start() {
             p.storage +
             " MB · " +
             p.classes +
-            ' class limit</p><a href="' +
+            " class limit · " +
+            p.conversions +
+            " file conversions per UTC day" +
+            (p.seats ? " · up to " + p.seats + " seats per organization" : "") +
+            '</p><a href="' +
             (id === "free" ? "/workspace/" : "/contact/") +
             '">' +
             (id === "free" ? "Open workspace" : "Contact us") +
@@ -440,12 +444,36 @@ export async function start() {
     " · " +
     e(user.state) +
     "</h2>" +
+    "<p>File conversion attempts today · " +
+    b.usage.used +
+    " of " +
+    b.usage.limit +
+    " (" +
+    e(b.usage.plan) +
+    "). Resets at midnight UTC.</p>" +
+    (b.cycle
+      ? "<p>" +
+        e(b.cycle) +
+        " subscription" +
+        (b.next_bill
+          ? " · next bill " + e(new Date(b.next_bill).toLocaleDateString())
+          : "") +
+        "</p>"
+      : "") +
+    (b.scheduled
+      ? "<p>Scheduled to " +
+        e(b.scheduled) +
+        (b.effective_at
+          ? " on " + e(new Date(b.effective_at).toLocaleDateString())
+          : "") +
+        "</p>"
+      : "") +
     (b.enabled
       ? "<p>Sandbox only. Changes appear after provider confirmation. Refresh to see the latest status.</p>" +
         (user.state === "past_due"
           ? "<p>Payment is overdue. Use the portal to update your payment method.</p>"
           : "") +
-        (b.offers.length && (!b.subscribed || current)
+        (b.offers.length && !b.scheduled && (!b.subscribed || current)
           ? form(
               "pay",
               select(
@@ -460,7 +488,9 @@ export async function start() {
         (b.portal ? button("portal") : "") +
         (b.subscribed ? button("reconcile") : "") +
         (current
-          ? button("cancel") + button("pause") + button("retain")
+          ? b.scheduled
+            ? button("retain")
+            : button("cancel") + button("pause")
           : user.state === "paused"
             ? button("resume")
             : "") +

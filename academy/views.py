@@ -230,6 +230,17 @@ def api(r, op):
                     if k in out:
                         out[k] = out[k][0]
         elif op == "convert":
+            from .allowances import budget, licensed
+
+            require(d["action"] in ("import", "export"))
+            plan = licensed(r.user.member) if r.user.is_authenticated else "free"
+            if not budget(r.quota_identity, plan, reserve=True):
+                return JsonResponse(
+                    {
+                        "error": "Conversion allowance reached. This resets at midnight UTC. You can still edit and save."
+                    },
+                    status=429,
+                )
             return worker(d["action"], d)
         elif op == "chem":
             return worker("chem", d)

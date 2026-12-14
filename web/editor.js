@@ -285,6 +285,63 @@ const title = () => $("#title").value.trim() || "Untitled";
 let live,
   lostAccess = false,
   merging = false;
+let rescueKey,
+  writingRescue = false;
+function saveRescue() {
+  if (!rescueKey || !dirty || merging || writingRescue) return;
+  writingRescue = true;
+  try {
+    sessionStorage.setItem(
+      rescueKey,
+      JSON.stringify({
+        revision: file.revision,
+        title: title(),
+        body: snapshot(),
+      }),
+    );
+  } catch {
+    toast("Tab recovery unavailable. Export a copy before closing.");
+  } finally {
+    writingRescue = false;
+  }
+}
+function offerRescue() {
+  rescueKey = "recover:" + user.id + ":" + file.id;
+  let draft;
+  try {
+    draft = JSON.parse(
+      sessionStorage.getItem(rescueKey) ||
+        sessionStorage.getItem(rescueKey + ":held"),
+    );
+  } catch {
+    return;
+  }
+  if (!draft?.body) return;
+  // Do not overwrite or republish either version. Save a private copy on request.
+  const held = rescueKey + ":held";
+  sessionStorage.removeItem(rescueKey);
+  sessionStorage.setItem(held, JSON.stringify(draft));
+  const panel = document.createElement("div");
+  panel.className = "panel actions";
+  panel.setAttribute("role", "status");
+  panel.innerHTML =
+    '<span>This tab has unsynced changes from an earlier session.</span><button id="rescue">Save recovered copy</button><button id="forgetDraft">Discard</button>';
+  app.prepend(panel);
+  const clear = () => {
+    sessionStorage.removeItem(held);
+    panel.remove();
+  };
+  on("#forgetDraft", clear);
+  on("#rescue", async () => {
+    await files("create", {
+      title: (draft.title || "Draft").slice(0, 165) + " (recovered)",
+      kind: "document",
+      body: draft.body,
+    });
+    clear();
+    toast("Recovered copy saved in your workspace.");
+  });
+}
 async function beginLive() {
   if (live || !user || slides || !file || file.mode !== "edit") return;
   const { connect } = await import("./live.js");
@@ -292,6 +349,7 @@ async function beginLive() {
     JSON.parse(
       JSON.stringify({ title: title(), layout, refs, rules: reviewRules }),
     );
+  offerRescue();
   live = connect(
     editor,
     file,
@@ -324,6 +382,11 @@ async function beginLive() {
       }
     },
     (ok) => {
+      if (ok) {
+        try {
+          sessionStorage.removeItem(rescueKey);
+        } catch {}
+      } else saveRescue();
       dirty = !ok;
       $("#saved").textContent = ok
         ? "Saved · v" + file.revision
@@ -347,7 +410,10 @@ function changed() {
 }
 async function save(force = false) {
   if (lostAccess) return toast("Save a copy to keep your changes.");
-  if (live) return live.sync();
+  if (live) {
+    saveRescue();
+    return live.sync();
+  }
   if (busy) {
     if (force) toast("A save is running.");
     return;
@@ -1186,6 +1252,7 @@ export async function start() {
       : app.requestFullscreen(),
   );
   await beginLive();
+  window.addEventListener("pagehide", saveRescue);
   if (file && !slides) {
     setInterval(async () => {
       if (

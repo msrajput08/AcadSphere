@@ -66,8 +66,11 @@ def teams(u, d):
             ]
         }
     if op == "create":
+        from .models import Member
+
+        member = Member.objects.select_for_update().get(user=u)
         require(
-            u.institution_set.count() < PLANS[u.member.plan].get("organizations", 1),
+            u.institution_set.count() < PLANS[member.plan].get("organizations", 1),
             "Organization allowance reached.",
         )
         org = Institution.objects.create(

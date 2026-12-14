@@ -44,6 +44,47 @@ with sync_playwright() as w:
         )
     print("PASS two unconfirmed insertions merged and remote carets visible")
     shot(a, "collaborative-writing")
+
+    def wait_storage(pending):
+        for _ in range(50):
+            if (
+                c.evaluate(
+                    "Object.keys(sessionStorage).some(k=>k.startsWith('recover:'))"
+                )
+                == pending
+            ):
+                return
+            c.wait_for_timeout(200)
+        raise AssertionError("recovery storage state")
+
+    c.context.set_offline(True)
+    c.locator(".tiptap").evaluate(
+        "el=>el.editor.commands.insertContentAt(1,'Offline ')"
+    )
+    wait_storage(True)
+    a.locator(".tiptap").evaluate("el=>el.editor.commands.insertContentAt(1,'Online ')")
+    a.wait_for_selector("#saved:has-text('Saved')")
+    c.context.set_offline(False)
+    for page in (a, c):
+        page.wait_for_selector(
+            ".tiptap:has-text('Offline '):has-text('Online ')", timeout=15000
+        )
+    wait_storage(False)
+    # Abrupt reload during a second outage must not overwrite a server revision.
+    c.context.set_offline(True)
+    c.locator(".tiptap").evaluate(
+        "el=>el.editor.commands.insertContentAt(1,'Recovered text ')"
+    )
+    wait_storage(True)
+    c.evaluate(
+        "()=>{const before=window.fetch;window.fetch=(...args)=>String(args[0]).includes('/api/sync')?new Promise(()=>{}):before(...args)}"
+    )
+    c.context.set_offline(False)
+    c.reload()
+    c.click("#rescue")
+    c.wait_for_selector("#rescue", state="detached")
+    assert "Recovered text" not in a.inner_text(".tiptap")
+    print("PASS disconnected edit rebase and private recovery after reload")
     a.click("#Share2")
     a.select_option("[name=access]", "private")
     a.click("#shareForm button")

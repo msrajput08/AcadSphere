@@ -1,30 +1,163 @@
-import {projectile,ohmsLaw,verifyDraft,buildReport,scoreRubric} from '../public/core.mjs';
+import {
+  projectile,
+  ohmsLaw,
+  verifyDraft,
+  buildReport,
+  scoreRubric,
+} from "../public/core.mjs";
 function runChecks() {
- const near=(a,b)=>Math.abs(a-b)<1e-9;
- const assert=(condition,name)=>{if(!condition)throw Error(name);return name};
- const rejects=(fn)=>{try{fn();return false}catch{return true}};
- const p=projectile(10,45,10,3);
- const report=buildReport("Motion",[{heading:"Results",body:"Simulated range: 10 m."}]);
- return [assert(near(p.range,10),"projectile analytical range"),assert(near(p.height,2.5),"projectile analytical apex"),assert(near(p.points[2].y,0),"projectile lands"),assert(rejects(()=>projectile(10,90)),"invalid angle rejected"),assert(ohmsLaw(12,6).current===2,"Ohm current"),assert(ohmsLaw(12,6).power===24,"Ohm power"),assert(rejects(()=>ohmsLaw(12,0)),"zero resistance rejected"),assert(verifyDraft(report,["Results"]).checks[1].status==="pass","generated report heading recognized"),assert(verifyDraft("Results in prose",["Results"]).checks[1].status==="issue","prose not mistaken for heading"),assert(verifyDraft("one two",[],3,5).checks[0].status==="issue","word count range"),assert(verifyDraft("",[]).checks.at(-1).status==="manual","academic judgment remains manual"),assert(scoreRubric([{label:"A",max:10,score:5},{label:"B",max:30,score:30}]).percent===87.5,"rubric weighted by maximum marks"),assert(rejects(()=>scoreRubric([{label:"A",max:10,score:11}])),"invalid score rejected")];
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  const assert = (condition, name) => {
+    if (!condition) throw Error(name);
+    return name;
+  };
+  const rejects = (fn) => {
+    try {
+      fn();
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  const p = projectile(10, 45, 10, 3);
+  const report = buildReport("Motion", [
+    { heading: "Results", body: "Simulated range: 10 m." },
+  ]);
+  return [
+    assert(near(p.range, 10), "projectile analytical range"),
+    assert(near(p.height, 2.5), "projectile analytical apex"),
+    assert(near(p.points[2].y, 0), "projectile lands"),
+    assert(
+      rejects(() => projectile(10, 90)),
+      "invalid angle rejected",
+    ),
+    assert(ohmsLaw(12, 6).current === 2, "Ohm current"),
+    assert(ohmsLaw(12, 6).power === 24, "Ohm power"),
+    assert(
+      rejects(() => ohmsLaw(12, 0)),
+      "zero resistance rejected",
+    ),
+    assert(
+      verifyDraft(report, ["Results"]).checks[1].status === "pass",
+      "generated report heading recognized",
+    ),
+    assert(
+      verifyDraft("Results in prose", ["Results"]).checks[1].status === "issue",
+      "prose not mistaken for heading",
+    ),
+    assert(
+      verifyDraft("one two", [], 3, 5).checks[0].status === "issue",
+      "word count range",
+    ),
+    assert(
+      verifyDraft("", []).checks.at(-1).status === "manual",
+      "academic judgment remains manual",
+    ),
+    assert(
+      scoreRubric([
+        { label: "A", max: 10, score: 5 },
+        { label: "B", max: 30, score: 30 },
+      ]).percent === 87.5,
+      "rubric weighted by maximum marks",
+    ),
+    assert(
+      rejects(() => scoreRubric([{ label: "A", max: 10, score: 11 }])),
+      "invalid score rejected",
+    ),
+  ];
 }
-for(const name of runChecks()) console.log('PASS '+name);
+for (const name of runChecks()) console.log("PASS " + name);
 import assert from "node:assert/strict";
-import {proposals} from "../web/brief.js";
+import { proposals } from "../web/brief.js";
 {
- const data=proposals("Submit as PDF. Between 1,200 and 1,500 words. Include 2 figures and 1 table. Maximum 6 pages. Margins: 2.5 cm. Required sections: Results, Discussion and References. Answer 3 questions.");
- const x=Object.fromEntries(data.map(o=>[o.key,o.value]));
- assert.deepEqual(x,{format:"pdf",min:1200,max:1500,figures:2,tables:1,pages:6,margin:25,headings:"Results\nDiscussion\nReferences",questions:3});
- assert.deepEqual(proposals("Optional 2 tables. Submit as DOCX or PDF. Choose any 2 questions. Example: 10-20 words."),[]);
- assert.equal(proposals("No more than 500 words.")[0].value,500);
- console.log("PASS conservative brief extraction and ambiguous wording");
+  const data = proposals(
+    "Submit as PDF. Between 1,200 and 1,500 words. Include 2 figures and 1 table. Maximum 6 pages. Margins: 2.5 cm. Required sections: Results, Discussion and References. Answer 3 questions.",
+  );
+  const x = Object.fromEntries(data.map((o) => [o.key, o.value]));
+  assert.deepEqual(x, {
+    format: "pdf",
+    min: 1200,
+    max: 1500,
+    figures: 2,
+    tables: 1,
+    pages: 6,
+    margin: 25,
+    headings: "Results\nDiscussion\nReferences",
+    questions: 3,
+  });
+  assert.deepEqual(
+    proposals(
+      "Optional 2 tables. Submit as DOCX or PDF. Choose any 2 questions. Example: 10-20 words.",
+    ),
+    [],
+  );
+  assert.equal(proposals("No more than 500 words.")[0].value, 500);
+  console.log("PASS conservative brief extraction and ambiguous wording");
 }
 
 {
- const format=proposals("Body font: Times New Roman 12 pt. Use double-spacing. Left margin: 1 inch.");
- assert.deepEqual(Object.fromEntries(format.map(x=>[x.key,x.value])),{font:"Times New Roman",size:12,spacing:2,margin:25.4});
- assert.deepEqual(proposals("Headings: Arial 16 pt. Worth 12 points. Use 11 pt or 12 pt.").filter(x=>["font","size","spacing"].includes(x.key)),[]);
- console.log("PASS typography and margin suggestions, ambiguous sizes withheld");
+  const format = proposals(
+    "Body font: Times New Roman 12 pt. Use double-spacing. Left margin: 1 inch.",
+  );
+  assert.deepEqual(Object.fromEntries(format.map((x) => [x.key, x.value])), {
+    font: "Times New Roman",
+    size: 12,
+    spacing: 2,
+    margin: 25.4,
+  });
+  assert.deepEqual(
+    proposals(
+      "Headings: Arial 16 pt. Worth 12 points. Use 11 pt or 12 pt.",
+    ).filter((x) => ["font", "size", "spacing"].includes(x.key)),
+    [],
+  );
+  console.log(
+    "PASS typography and margin suggestions, ambiguous sizes withheld",
+  );
 }
-assert.deepEqual(proposals("Write 1,200 words (±10%).").map(x=>x.value),[1080,1320]);
-assert.deepEqual(proposals("At least 500 words. At most 250 words."),[]);
-assert.deepEqual(proposals("Maximum 100 words. Maximum 300 words."),[]);
+assert.deepEqual(
+  proposals("Write 1,200 words (±10%).").map((x) => x.value),
+  [1080, 1320],
+);
+assert.deepEqual(proposals("At least 500 words. At most 250 words."), []);
+assert.deepEqual(proposals("Maximum 100 words. Maximum 300 words."), []);
+import { mergeMetadata } from "../web/merge.js";
+{
+  const start = {
+    title: "Lab",
+    layout: { size: 11, header: "" },
+    refs: [{ id: "old", title: "Origin" }],
+  };
+  const a = {
+    ...start,
+    layout: { ...start.layout, size: 12 },
+    refs: [...start.refs, { id: "a" }],
+  };
+  const b = {
+    ...start,
+    layout: { ...start.layout, header: "Results" },
+    refs: [...start.refs, { id: "b" }],
+  };
+  const merged = mergeMetadata(start, a, b);
+  assert.deepEqual(merged.layout, { size: 12, header: "Results" });
+  assert.deepEqual(
+    merged.refs.map((x) => x.id),
+    ["old", "b", "a"],
+  );
+  assert.throws(
+    () => mergeMetadata(start, a, { ...b, layout: { size: 15 } }),
+    /layout.size/,
+  );
+  assert.throws(
+    () =>
+      mergeMetadata(
+        start,
+        { ...a, refs: [] },
+        { ...b, refs: [{ id: "old", title: "new" }] },
+      ),
+    /reference/,
+  );
+  console.log(
+    "PASS metadata convergence, reference union, competing deletion and collision stops",
+  );
+}

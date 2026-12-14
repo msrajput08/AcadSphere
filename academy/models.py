@@ -34,6 +34,24 @@ class Member(m.Model):
     plan = m.CharField(default="free", max_length=30)
     state = m.CharField(default="free", max_length=40)
     event_time = m.DateTimeField(null=True)
+    cycle = m.CharField(max_length=12, blank=True, editable=False)
+    next_bill = m.DateTimeField(null=True, editable=False)
+    scheduled = m.CharField(max_length=12, blank=True, editable=False)
+    effective_at = m.DateTimeField(null=True, editable=False)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(
+                fields=["customer"],
+                condition=~m.Q(customer=""),
+                name="one_customer_account",
+            ),
+            m.UniqueConstraint(
+                fields=["subscription"],
+                condition=~m.Q(subscription=""),
+                name="one_subscription_account",
+            ),
+        ]
 
     def __str__(self):
         return self.user.username

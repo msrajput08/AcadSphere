@@ -4,8 +4,10 @@ import sys
 from browser import *
 from subprocess import check_output
 
+count = int(os.environ.get("PEERS", "4"))
+assert count >= 4
 accounts = []
-for _ in (0, 1):
+while len(accounts) < count:
     accounts += check_output(
         [os.getenv("DJANGO_PYTHON", sys.executable), "manage.py", "sample_class"],
         text=True,
@@ -15,7 +17,7 @@ with sync_playwright() as w:
         executable_path=os.getenv("BROWSER") or None, args=["--no-sandbox"]
     )
     people = []
-    for creds in accounts[:4]:
+    for creds in accounts[:count]:
         _, address, pw = creds.split()
         p = browser.new_page(viewport=dict(width=1100, height=830))
         setup(p)
@@ -44,6 +46,7 @@ with sync_playwright() as w:
         p.evaluate(
             """()=>{window.savedFetch=window.fetch;window.gate=new Promise(r=>window.openGate=r);window.fetch=async(...args)=>{if(String(args[0]).includes('/api/sync'))await window.gate;return window.savedFetch(...args)}}"""
         )
+    started = time.monotonic()
     for i, p in enumerate(people):
         p.locator(".tiptap").evaluate(
             "(el,t)=>el.editor.commands.insertContentAt(1,t)", f"[{i}]"
@@ -56,19 +59,26 @@ with sync_playwright() as w:
 
     for _ in range(34):
         state = [read(p) for p in people]
-        if len(set(state)) == 1 and len(state[0]) == 22:
+        if len(set(state)) == 1 and len(state[0]) == 10 + 3 * count:
             break
         p.wait_for_timeout(500)
-    assert len(state[0]) == 22, state
+    assert len(state[0]) == 10 + 3 * count, state
     assert len(set(state)) == 1
-    for i in range(4):
+    for i in range(count):
         assert state[0].count(f"[{i}]") == 1
     assert state[0].endswith("Experiment")
+    print(
+        "Converged",
+        count,
+        "browsers in",
+        round(time.monotonic() - started, 3),
+        "seconds including polling",
+    )
     p.wait_for_timeout(1000)
     a.reload()
     a.wait_for_selector(".tiptap:has-text('Experiment')")
     assert read(a) == state[0]
     assert not errors, errors
     print(
-        "PASS four concurrent inserts at the same position converged, persisted and reloaded"
+        f"PASS {count} concurrent inserts at the same position converged, persisted and reloaded"
     )

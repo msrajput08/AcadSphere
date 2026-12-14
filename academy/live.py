@@ -73,7 +73,7 @@ def sync(u, d):
     require(type(revision) is int and 1 <= revision <= f.revision)
     peers = Cursor.objects.filter(file=f)
     fresh = now() - timedelta(seconds=8)
-    if not peers.filter(user=u, client=client).exists():
+    if not peers.filter(user=u, client=client, touched__gte=fresh).exists():
         require(
             peers.filter(touched__gte=fresh).count() < 32,
             "This document has 32 active editors.",

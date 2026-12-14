@@ -59,6 +59,7 @@ class Policy:
             identity = (
                 "user" + str(uid) if uid and op not in ("login", "auth") else "ip" + ip
             )
+            r.quota_identity = identity
             if not take(op, identity, limits.get(op, 150)):
                 return JsonResponse(
                     {"error": "Please wait a minute before trying again."},
@@ -128,7 +129,9 @@ class Policy:
             x["Content-Security-Policy"] = (
                 "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; connect-src 'self'"
             )
-        if r.path=="/billing/checkout/" and x.status_code==200:
-            x["Referrer-Policy"]="no-referrer"
-            x["Content-Security-Policy"]="default-src 'self'; script-src 'self' https://cdn.paddle.com; frame-src https://*.paddle.com; connect-src 'self' https://*.paddle.com; img-src 'self' data: https://*.paddle.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+        if r.path == "/billing/checkout/" and x.status_code == 200:
+            x["Referrer-Policy"] = "no-referrer"
+            x["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self' https://cdn.paddle.com; frame-src https://*.paddle.com; connect-src 'self' https://*.paddle.com; img-src 'self' data: https://*.paddle.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+            )
         return x

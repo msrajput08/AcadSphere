@@ -46,7 +46,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/check-deps"
           "$RUNNER_TEMP/check-deps/bin/pip" install pip-audit
           "$RUNNER_TEMP/check-deps/bin/pip-audit" -r requirements.txt --no-deps --disable-pip
-      - run: python -m playwright install --with-deps chromium
+      - run: python -m playwright install --with-deps chromium firefox webkit
       - name: Live browser flows and visual accessibility checks
         run: |
           python manage.py migrate
@@ -55,18 +55,23 @@ jobs:
           trap 'kill "$pid"' EXIT
           curl --retry 12 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/health/
           python tests/browser.py
+          python tests/quota_window.py 4
           python tests/peer_group.py
           python tests/audit.py
+          python tests/quota_window.py 8
+          PEERS=8 python tests/peer_group.py
           python tests/catalog.py
           python tests/classroom.py
           python tests/sample.py
           python tests/diagrams.py
           python tests/staff.py
+          python tests/quota_window.py 10
           python tests/live.py
           python tests/authoring.py
           python tests/advanced.py
           python tests/coach.py
           python tests/tour.py
+          python tests/cross_browser.py
       - name: Test optional sign-in against a local denial fixture
         env:
           SOCIAL_GITHUB_ID: dummy
@@ -76,6 +81,7 @@ jobs:
           pid=$!
           trap 'kill "$pid"' EXIT
           curl --retry 12 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/health/
+          python tests/quota_window.py 7
           python tests/social.py
       - uses: actions/upload-artifact@v4
         with:

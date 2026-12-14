@@ -235,7 +235,12 @@ def courses(u, d):
         }
     if op == "create":
         require(p.role == "teacher", "Switch to teacher in your profile.")
-        require(u.course_set.count() < PLANS[p.plan]["classes"], "Class limit reached.")
+        from .allowances import licensed
+
+        p = Member.objects.select_for_update().get(user=u)
+        require(
+            u.course_set.count() < PLANS[licensed(p)]["classes"], "Class limit reached."
+        )
         return dict(
             id=Course.objects.create(
                 user=u, name=field(d, "name", 160), subject=field(d, "subject", 160)

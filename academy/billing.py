@@ -18,13 +18,30 @@ PLANS = json.loads(
 )
 
 
+from .allowances import licensed, budget
+
+for name, default in {
+    "free": 40,
+    "student": 150,
+    "teacher": 400,
+    "institution": 1200,
+}.items():
+    PLANS[name].setdefault("conversions", default)
+
+
 def prices():
-    return {
-        v: (p, f)
+    configured = [
+        (v, (p, f))
         for p in ("student", "teacher", "institution")
         for f in ("monthly", "annual")
         if (v := os.getenv(f"PADDLE_{p}_{f}".upper()))
-    }
+    ]
+    ids = [k for k, v in configured]
+    require(
+        len(ids) == len(set(ids)) and os.getenv("PADDLE_STORAGE_PRICE") not in ids,
+        "Conflicting sandbox prices. Contact the administrator.",
+    )
+    return dict(configured)
 
 
 def enabled():
@@ -59,7 +76,9 @@ def storage(p):
         if addon
         else 0
     )
-    return PLANS[p.plan]["storage"] + count * int(os.getenv("STORAGE_ADDON_MB", "250"))
+    return PLANS[licensed(p)]["storage"] + count * int(
+        os.getenv("STORAGE_ADDON_MB", "250")
+    )
 
 
 @transaction.atomic
@@ -68,6 +87,11 @@ def billing(user, d):
     p = Member.objects.select_for_update().get(user=user)
     if action == "history":
         return dict(
+            usage=budget("user" + str(user.pk), licensed(p)),
+            cycle=p.cycle,
+            next_bill=p.next_bill,
+            scheduled=p.scheduled,
+            effective_at=p.effective_at,
             events=list(
                 p.event_set.order_by("-created").values(
                     "kind", "state", "amount", "created"
@@ -156,6 +180,7 @@ def billing(user, d):
             p.state in ("active", "trialing"),
             "Resume or update payment details before changing plans.",
         )
+        require(not p.scheduled, "Clear the scheduled change before changing plans.")
         if discount:
             payload["discount"] = dict(
                 id=discount, effective_from="next_billing_period"
@@ -185,6 +210,12 @@ def apply_event(obj):
     at = parse_datetime(obj["occurred_at"])
     require(at and is_aware(at))
     state = data["status"]
+    require(isinstance(obj["event_id"], str) and 0 < len(obj["event_id"]) <= 100)
+    if not kind.startswith("adjustment.") and (
+        kind.startswith("transaction.") or state in ("active", "trialing")
+    ):
+        require(len(data["items"]) == 1 and data["items"][0].get("quantity", 1) == 1)
+
     totals = (data.get("details") or {}).get("totals") or {}
     amount = (
         str(totals.get("total", "")) + " " + data.get("currency_code", "")
@@ -230,6 +261,23 @@ def apply_event(obj):
                 require(
                     state in ("active", "trialing", "canceled", "past_due", "paused")
                 )
+                if state in ("active", "trialing"):
+                    _, p.cycle = prices()[data["items"][0]["price"]["id"]]
+                else:
+                    p.cycle = ""
+                scheduled = data.get("scheduled_change") or {}
+                p.scheduled = scheduled.get("action") or ""
+                require(p.scheduled in ("", "pause", "cancel", "resume"))
+
+                def date_field(raw):
+                    if not raw:
+                        return None
+                    val = parse_datetime(raw)
+                    require(val and is_aware(val))
+                    return val
+
+                p.next_bill = date_field(data.get("next_billed_at"))
+                p.effective_at = date_field(scheduled.get("effective_at"))
                 p.plan = (
                     prices()[data["items"][0]["price"]["id"]][0]
                     if state in ("active", "trialing")
@@ -278,6 +326,10 @@ def apply_event(obj):
 @csrf_exempt
 @transaction.atomic
 def webhook(r):
+    from django.db import IntegrityError
+
+    if len(r.body) > 1024 * 1024:
+        return HttpResponse(status=413)
     key = os.getenv("PADDLE_WEBHOOK_SECRET", "")
     if not key or r.method != "POST":
         return HttpResponse(status=403)
@@ -297,6 +349,8 @@ def webhook(r):
         # Ask Paddle to redeliver if the underlying transaction has not arrived yet.
         return HttpResponse(status=503)
     except (
+        IntegrityError,
+        OverflowError,
         Member.MultipleObjectsReturned,
         KeyError,
         ValueError,
