@@ -246,3 +246,104 @@ for (const key of ["binary-star-orbit", "newtons-laws", "spherical-mirror"]) {
 console.log(
   "PASS Newton force pairs and coasting, binary orbital invariants, real and virtual mirrors",
 );
+// Independent quadrature of the elliptic integral, plus energy and phase checks.
+for (const [l, degrees, g] of [
+  [0.3, 1, 25],
+  [2, 8, 9.81],
+  [1, 90, 9.81],
+  [10, 150, 1],
+]) {
+  const { rows } = run("pendulum", l, degrees, g);
+  let integral = 0;
+  for (let i = 0; i < 4000; i++)
+    integral +=
+      1 /
+      Math.sqrt(
+        1 -
+          (Math.sin((degrees * Math.PI) / 360) *
+            Math.sin(((i + 0.5) * Math.PI) / 8000)) **
+            2,
+      );
+  close(rows[120][0], (4 * Math.sqrt(l / g) * integral * Math.PI) / 8000, 1e-9);
+  for (let j = 0; j <= 240; j += 30)
+    close(rows[j][1], degrees * Math.cos((j * Math.PI) / 60), 0.00001);
+  for (const row of rows) close(row[3], rows[0][3], 1e-6);
+}
+for (let z = 1; z <= 36; z++) {
+  const r = run("electron-configuration", z).rows;
+  assert.equal(
+    r.reduce((n, item) => n + item[1], 0),
+    z,
+  );
+  if ([24, 29].includes(z))
+    assert.deepEqual(
+      r.slice(5, 7).map((x) => x[1]),
+      [1, z - 19],
+    );
+}
+for (const [n, q] of [
+  [1, 0],
+  [1, 1],
+  [10, 0.5],
+  [100, 0.37],
+  [100, 0.99],
+]) {
+  const { rows } = run("binomial-distribution", n, q);
+  close(
+    rows.reduce((t, [, p]) => t + p, 0),
+    1,
+  );
+  close(
+    rows.reduce((t, [x, p]) => t + x * p, 0),
+    n * q,
+  );
+  close(
+    rows.reduce((t, [x, p]) => t + (x - n * q) ** 2 * p, 0),
+    n * q * (1 - q),
+  );
+}
+for (const [f, u, k, v] of [
+  [10, 20, 0, 20],
+  [10, 10, 0, null],
+  [10, 10, 1, -5],
+  [10, 5, 0, -10],
+  [50, 49.9, 0, -24950],
+]) {
+  const d = run("thin-lens-ray-diagram", f, u, k);
+  if (v === null) assert.equal(d.lens.v, null);
+  else close(d.lens.v, v, 1e-6);
+  for (const i of [0, 60, 120])
+    assert.doesNotMatch(illustration(d, i, true), /NaN|undefined|Infinity/);
+}
+for (const [m, r, h] of [
+  [1, 6371, 6371],
+  [20, 50000, 100000],
+  [0.1, 1200, 1],
+]) {
+  const d = run("gravitational-field", m, r, h);
+  for (const [x, a, b, v] of d.rows) {
+    close((a * (r + x) * 1000) / -b, 1);
+    close(v ** 2 / -b, 1);
+  }
+  if (m === 1) {
+    close(d.rows[0][1], 9.82025, 1e-5);
+    close(d.rows.at(-1)[1] / d.rows[0][1], 0.25);
+  }
+}
+assert.throws(() => run("gravitational-field", 0, 1, 1));
+assert.throws(() => run("thin-lens-ray-diagram", 1, 0, 1));
+assert.throws(() => run("binomial-distribution", 1, 1.1));
+assert.throws(() => run("electron-configuration", 37));
+assert.throws(() => run("pendulum", 1, 180, 9.8));
+for (const [expr, a, b, area] of [
+  ["sin(x)", 0, Math.PI, 2],
+  ["cos(x)", -Math.PI, Math.PI, 0],
+  ["exp(x)", 0, 1, Math.E - 1],
+  ["log(x)", 1, Math.E, 1],
+]) {
+  const result = sample(expr, a, b);
+  close(result.stats["Signed area ≈"], area, 0.0001);
+}
+console.log(
+  "PASS pendulum quadrature, shell totals, discrete moments, signed lens images, potential and plot integrals",
+);

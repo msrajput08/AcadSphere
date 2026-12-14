@@ -48,6 +48,75 @@ export function illustration(d, i, exporting) {
   let s = "",
     alt = "";
   const [u, v] = d.frames ? d.frames[i].rows[0] : d.rows[i];
+  if (d.visual === "lens") {
+    const { f, u: distance, v: image } = d.lens,
+      outgoing = d.rows[i][0],
+      xScale = 230 / Math.max(d.rows.at(-1)[0], Math.abs(f)),
+      height = 78 / Math.max(1, Math.abs(image || 0) / distance),
+      x = (n) => 280 + xScale * n,
+      y = (n) => 145 - height * n,
+      obj = x(-distance);
+    alt =
+      d.stats.Image +
+      ". " +
+      (image === null
+        ? "Parallel rays at focus."
+        : "Image distance " + fmt(image) + " cm. ") +
+      "Ray position " +
+      fmt(outgoing) +
+      " cm.";
+    s +=
+      label(
+        280,
+        18,
+        (f > 0 ? "Converging" : "Diverging") + " lens · " + d.stats.Image,
+      ) +
+      line(14, 145, 546, 145, grid, 1.5) +
+      line(280, 36, 280, 256, ink, 2) +
+      dot(x(f), 145, 4, accent) +
+      dot(x(-f), 145, 4, accent) +
+      line(obj, 145, obj, y(1), ink, 3) +
+      dot(obj, y(1), 4, ink);
+    // Clip rays at the edge of the view. The vertical scale magnifies small heights.
+    s +=
+      '<clipPath id="rayView"><rect x="10" y="32" width="540" height="222"/></clipPath><g clip-path="url(#rayView)">';
+    for (const [h, c] of [
+      [1, accent],
+      [0, "#b86a19"],
+    ]) {
+      s +=
+        line(obj, y(1), 280, y(h), c, 2) +
+        line(
+          280,
+          y(h),
+          x(outgoing),
+          y(h === 1 ? 1 - outgoing / f : -outgoing / distance),
+          c,
+          2,
+        );
+      if (image !== null && image < 0)
+        s +=
+          '<g stroke-dasharray="5 4">' +
+          line(280, y(h), x(image), y(-image / distance), c, 1.5) +
+          "</g>";
+    }
+    if (image !== null)
+      s +=
+        line(x(image), 145, x(image), y(-image / distance), accent, 3) +
+        dot(x(image), y(-image / distance), 4, accent);
+    s +=
+      "</g>" +
+      label(
+        280,
+        275,
+        "Object " +
+          fmt(distance) +
+          " cm · f = " +
+          fmt(f) +
+          " cm · " +
+          (image === null ? "No finite image" : "v = " + fmt(image) + " cm"),
+      );
+  }
   if (d.visual === "carts") {
     const [, left, right, v1, v2, f1, f2] = d.rows[i];
     const last = d.rows.at(-1),

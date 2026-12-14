@@ -90,16 +90,66 @@ curve(
   (x, m, F, v) => v * x + (F * x * x) / (2 * m),
   (m, F) => ({ Acceleration: fmt(F / m) + " m/s²" }),
 );
-curve(
+add(
   "pendulum",
   "Simple Pendulum Simulator",
-  [p("Length (m)", 2, 0.3, 10), p("Initial angle (°)", 8, 1, 12), g],
-  "θ = θ₀ cos(t√(g/L))",
-  "Compare lengths at small angles. No friction or driving force.",
-  "Angle (°)",
-  () => 12,
-  (x, L, b, g) => b * cos(x * sqrt(g / L)),
-  (L, b, g) => ({ Period: fmt(2 * pi * sqrt(L / g)) + " s" }),
+  [p("Length (m)", 2, 0.3, 10), p("Initial angle (°)", 8, 1, 150, 1), g],
+  "θ″ = −(g/L) sin θ, T = 2π√(L/g) / AGM(1, cos(θ₀/2))",
+  "An ideal rigid rod swings from rest without damping. Compare the full period with the small-angle estimate as the release angle increases. The arithmetic–geometric mean gives the period. Each point integrates the nonlinear equation and reports mechanical energy per unit mass.",
+  (length, degree, gravity) => {
+    if (!(
+      length >= 0.3 &&
+      length <= 10 &&
+      degree >= 1 &&
+      degree <= 150 &&
+      gravity >= 1 &&
+      gravity <= 25
+    ))
+      throw Error("Check length, angle and gravity.");
+    let theta = (degree * pi) / 180,
+      velocity = 0,
+      a = 1,
+      b = cos(theta / 2);
+    for (let i = 0; i < 10; i++) [a, b] = [(a + b) / 2, sqrt(a * b)];
+    const small = 2 * pi * sqrt(length / gravity),
+      period = small / a,
+      dt = period / 1920;
+    const accel = (x) => (-gravity * sin(x)) / length;
+    const rows = [];
+    for (let i = 0; i <= 240; i++) {
+      rows.push([
+        (period * i) / 120,
+        (theta * 180) / pi,
+        velocity,
+        gravity * length * (1 - cos(theta)) + 0.5 * (velocity * length) ** 2,
+      ]);
+      for (let j = 0; j < 16; j++) {
+        const k1 = accel(theta),
+          v2 = velocity + (dt * k1) / 2,
+          k2 = accel(theta + (dt * velocity) / 2),
+          v3 = velocity + (dt * k2) / 2,
+          k3 = accel(theta + (dt * v2) / 2),
+          v4 = velocity + dt * k3,
+          k4 = accel(theta + dt * v3);
+        theta += (dt * (velocity + 2 * v2 + 2 * v3 + v4)) / 6;
+        velocity += (dt * (k1 + 2 * k2 + 2 * k3 + k4)) / 6;
+      }
+    }
+    return {
+      rows,
+      labels: [
+        "Time (s)",
+        "Angle (°)",
+        "Angular velocity (rad/s)",
+        "Specific energy (J/kg)",
+      ],
+      stats: {
+        Period: fmt(period) + " s",
+        "Small-angle estimate": fmt(small) + " s",
+        "Period increase": fmt(100 * (period / small - 1)) + "%",
+      },
+    };
+  },
 );
 curve(
   "spring-mass",
@@ -558,13 +608,18 @@ category = "Chemistry";
 add(
   "electron-configuration",
   "Electron Configuration Explorer",
-  [p("Atomic number", 8, 1, 18, 1)],
-  "1s² → 2s² → 2p⁶ → 3s² → 3p⁶",
-  "Explore neutral atoms from hydrogen through argon. Occupancies apply to ground states only.",
+  [p("Atomic number", 8, 1, 36, 1)],
+  "1s² → 2s² → 2p⁶ → 3s² → 3p⁶ → 4s² → 3d¹⁰ → 4p⁶",
+  "Compare neutral ground states from hydrogen through krypton. Chromium and copper have one electron in 4s and five or ten in 3d. The outer shell count alone cannot predict transition metal bonding.",
   (z) => {
+    if (!Number.isInteger(z) || z < 1 || z > 36)
+      throw Error("Use an atomic number from 1 to 36.");
     let n = z,
-      rows = ["1s", "2s", "2p", "3s", "3p"].map((o, i) => {
-        let m = Math.min(n, [2, 2, 6, 2, 6][i]);
+      rows = ["1s", "2s", "2p", "3s", "3p", "4s", "3d", "4p"].map((o, i) => {
+        let m = Math.min(
+          n,
+          [2, 2, 6, 2, 6, z === 24 || z === 29 ? 1 : 2, 10, 6][i],
+        );
         n -= m;
         return [o, m];
       });
@@ -575,7 +630,14 @@ add(
       stats: {
         Protons: z,
         Electrons: z,
-        "Valence shell": z <= 2 ? z : z <= 10 ? z - 2 : z - 10,
+        "Outer shell":
+          z <= 2
+            ? z
+            : z <= 10
+              ? z - 2
+              : z <= 18
+                ? z - 10
+                : rows[5][1] + rows[7][1],
       },
     };
   },
@@ -690,4 +752,118 @@ add(
   }),
 );
 
+category = "Mathematics";
+add(
+  "binomial-distribution",
+  "Binomial Probability Calculator",
+  [
+    p("Independent trials", 12, 1, 100, 1),
+    p("Success probability", 0.5, 0, 1, 0.01),
+  ],
+  "P(X=k) = C(n,k) pᵏ (1−p)ⁿ⁻ᵏ",
+  "Each trial has the same two outcomes and constant success probability. Read the bar at k for exactly k successes or use the cumulative column for at most k. Sampling without replacement can violate independence.",
+  (n, q) => {
+    if (!Number.isInteger(n) || n < 1 || n > 100 || !(q >= 0 && q <= 1))
+      throw Error("Check trials and probability.");
+    let combinations = 1,
+      total = 0;
+    const rows = Array.from({ length: n + 1 }, (_, k) => {
+      const mass = combinations * q ** k * (1 - q) ** (n - k);
+      total += mass;
+      combinations *= (n - k) / (k + 1);
+      return [k, mass, Math.min(1, total)];
+    });
+    return {
+      rows,
+      bars: true,
+      labels: ["Successes", "Probability", "Cumulative probability"],
+      stats: { Mean: fmt(n * q), Variance: fmt(n * q * (1 - q)) },
+    };
+  },
+);
+category = "Physics";
+add(
+  "thin-lens-ray-diagram",
+  "Converging and Diverging Lens Ray Diagram",
+  [
+    p("Focal length magnitude (cm)", 10, 1, 50),
+    p("Object distance (cm)", 20, 1, 100),
+    { ...p("Lens", 0, 0, 1, 1), choices: ["Converging", "Diverging"] },
+  ],
+  "1/v = 1/f − 1/u, m = −v/u",
+  "An upright object is 1 cm tall. Positive v is a real image to the right. Negative v is a virtual image on the object side. Compare the parallel and central rays using a thin paraxial lens in air. At the front focal plane the emerging rays are parallel.",
+  (f, u, k) => {
+    if (!(f >= 1 && f <= 50 && u >= 1 && u <= 100 && [0, 1].includes(k)))
+      throw Error("Check lens and object distances.");
+    if (k) f = -f;
+    const v = u === f ? null : (f * u) / (u - f),
+      end = v === null ? 2 * u : Math.max(u, Math.abs(v) * 1.1);
+    const rows = Array.from({ length: 121 }, (_, i) => {
+      const x = (i * end) / 120;
+      return [x, 1 - x / f, -x / u];
+    });
+    return {
+      rows,
+      labels: [
+        "Distance past lens (cm)",
+        "Parallel ray height (cm)",
+        "Central ray height (cm)",
+      ],
+      stats: {
+        "Image distance": v === null ? "At infinity" : fmt(v) + " cm",
+        Magnification: v === null ? "Undefined" : fmt(-v / u),
+        Image:
+          v === null
+            ? "Parallel rays"
+            : v > 0
+              ? "Real, inverted"
+              : "Virtual, upright",
+      },
+      visual: "lens",
+      lens: { f, u, v },
+    };
+  },
+);
+category = "Astronomy";
+add(
+  "gravitational-field",
+  "Gravitational Field and Potential Calculator",
+  [
+    p("Mass (Earth masses)", 1, 0.1, 20),
+    p("Radius (km)", 6371, 1000, 80000, 1),
+    p("Altitude (km)", 500, 1, 100000, 1),
+  ],
+  "g = GM/r², Φ = −GM/r, v = √(GM/r)",
+  "Use altitude above a spherical surface. The field column gives inward magnitude. Potential is zero at infinity. Doubling distance from the centre quarters the field. Circular speed ignores rotation, atmosphere and other bodies.",
+  (mass, radius, altitude) => {
+    if (!(
+      mass >= 0.1 &&
+      mass <= 20 &&
+      radius >= 1000 &&
+      radius <= 80000 &&
+      altitude >= 1 &&
+      altitude <= 100000
+    ))
+      throw Error("Check mass, radius and altitude.");
+    const gm = 3.986004418e14 * mass;
+    const rows = Array.from({ length: 121 }, (_, i) => {
+      const h = (altitude * i) / 120,
+        r = (radius + h) * 1000;
+      return [h, gm / r ** 2, -gm / r, sqrt(gm / r)];
+    });
+    return {
+      rows,
+      labels: [
+        "Altitude (km)",
+        "Field (m/s²)",
+        "Potential (J/kg)",
+        "Circular speed (m/s)",
+      ],
+      stats: {
+        "Surface field": fmt(rows[0][1]) + " m/s²",
+        "Field at altitude": fmt(rows.at(-1)[1]) + " m/s²",
+      },
+    };
+  },
+);
 Object.assign(models, extra);
