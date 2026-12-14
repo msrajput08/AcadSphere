@@ -13,6 +13,26 @@ from .accounts import auth, profile, field, require, validate_email
 from .workspace import courses, files
 from .billing import billing, PLANS
 
+_bundles = json.loads((settings.BASE_DIR / "static/dist/preload.json").read_text())
+
+
+def preload(kind):
+    group = next(
+        (
+            k
+            for k, values in {
+                "lab": ("home", "lab", "graph", "chem", "elements"),
+                "editor": ("editor", "slides", "template", "equation"),
+                "refs": ("refs",),
+                "review": ("checker", "rubric", "classes", "join"),
+                "account": ("pricing", "account", "workspace", "contact"),
+            }.items()
+            if kind in values
+        ),
+        None,
+    )
+    return list(dict.fromkeys(_bundles["app"] + _bundles.get(group, [])))
+
 
 def health(r):
     with connection.cursor() as c:
@@ -103,6 +123,7 @@ def page(r):
             origin=settings.ORIGIN,
             faq=p["faq"].split("|"),
             schema=schema,
+            preload=preload(p["type"]),
             gsc=os.getenv("GSC_TOKEN", ""),
         ),
     )

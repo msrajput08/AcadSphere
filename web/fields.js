@@ -104,9 +104,26 @@ export function refer(editor, ask) {
     },
   );
 }
+// Generated indexes are atomic fields. Never include another field's
+// generated text in a title (including when the caret sits in a heading).
+export function indexLabels(editor) {
+  const groups = { contents: [], figures: [], tables: [] };
+  for (const { node, value } of targets(editor)) {
+    if (node.type.name === "heading") {
+      const depth = node.attrs.level;
+      groups.contents.push("  ".repeat(depth - 1) + value);
+    } else if (value.startsWith("Figure ")) groups.figures.push(value);
+    else groups.tables.push(value);
+  }
+  return Object.fromEntries(
+    Object.entries(groups).map(([type, lines]) => [type, lines.join("\n")]),
+  );
+}
 export function refreshFields(editor, labels) {
   const tr = editor.state.tr;
-  let seq = 0;
+  let seq = 0,
+    end = 0;
+  const lists = indexLabels(editor);
   const targetsById = new Map(
     targets(editor)
       .filter((x) => x.anchor)
@@ -118,13 +135,17 @@ export function refreshFields(editor, labels) {
       next =
         academic === "footnote"
           ? String(++seq)
-          : academic === "reference"
-            ? targetsById.get(target) || "Missing target"
-            : labels && academic === "citation"
-              ? labels.get(target) || "Missing citation"
-              : labels && academic === "bibliography"
-                ? labels.get("bib") || "No references"
-                : label;
+          : academic === "endnote"
+            ? "[" + ++end + "]"
+            : Object.hasOwn(lists, academic)
+              ? lists[academic] || "No entries"
+              : academic === "reference"
+                ? targetsById.get(target) || "Missing target"
+                : labels && academic === "citation"
+                  ? labels.get(target) || "Missing citation"
+                  : labels && academic === "bibliography"
+                    ? labels.get("bib") || "No references"
+                    : label;
     if (next !== label)
       tr.setNodeMarkup(pos, null, { ...n.attrs, label: next });
   });
@@ -141,4 +162,10 @@ export function pageNotes() {
   return [...document.querySelectorAll('.tiptap [data-academic="footnote"]')]
     .map((x, i) => "<li>" + e(x.dataset.note) + "</li>")
     .join("");
+}
+
+export function endNotes() {
+  return [
+    ...document.querySelectorAll('.tiptap [data-academic="endnote"]'),
+  ].map((x) => x.dataset.note || "");
 }

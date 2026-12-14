@@ -86,3 +86,14 @@ boot().catch((x) => {
   }
   toast(x.message);
 });
+if (
+  app &&
+  ["editor", "template", "lab", "checker", "rubric"].includes(page.type)
+) {
+  const helper = document.createElement("button");
+  helper.id = "coach";
+  helper.className = "small";
+  helper.textContent = "Study coach";
+  app.after(helper);
+  on(helper, async () => (await import("./coach.js")).coach(page.type));
+}

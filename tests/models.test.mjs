@@ -207,3 +207,42 @@ for (const kind of [
     }
   }
 }
+for (const [t, x, y, v1, v2, f1, f2] of run("newtons-laws").rows) {
+  close(f1 + f2, 0);
+  close(2 * v1 + 4 * v2, 0);
+  close(2 * x + 4 * y, 0);
+  if (t >= 2) {
+    close(v1, -4);
+    close(v2, 2);
+    close(f1, 0);
+  }
+}
+for (const e of [0, 0.45, 0.85]) {
+  const sim = run("binary-star-orbit", 1, 3, 4, e);
+  close(sim.rows.at(-1)[0], 4);
+  close(sim.rows[0][1], 4 * (1 - e));
+  close(sim.rows[90][1], 4 * (1 + e));
+  for (const [, r, x1, y1, x2, y2] of sim.rows) {
+    close(x1 + 3 * x2, 0);
+    close(y1 + 3 * y2, 0);
+    close(Math.hypot(x1 - x2, y1 - y2), r);
+  }
+}
+for (const [kind, dist, expected] of [
+  [0, 20, 20],
+  [1, 10, -5],
+  [0, 5, -10],
+  [0, 10, "Infinity"],
+])
+  assert.equal(
+    run("spherical-mirror", kind, 10, dist).rows.at(-1)[2],
+    expected,
+  );
+for (const key of ["binary-star-orbit", "newtons-laws", "spherical-mirror"]) {
+  const d = run(key);
+  for (const i of d.rows.keys())
+    assert.doesNotMatch(illustration(d, i, true), /NaN|undefined|Infinity/);
+}
+console.log(
+  "PASS Newton force pairs and coasting, binary orbital invariants, real and virtual mirrors",
+);

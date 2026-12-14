@@ -27,6 +27,17 @@ with sync_playwright() as w:
         "el=>{el.editor.commands.insertContentAt(8,' revised');el.editor.commands.focus('end')}"
     )
     p.wait_for_selector(".tiptap [data-academic=reference]:has-text('revised')")
+    add(10)
+    p.wait_for_selector(".tiptap [data-academic=contents]:has-text('revised')")
+    p.locator(".tiptap").evaluate(
+        "el=>el.editor.commands.insertContentAt(1,'Updated ')"
+    )
+    p.wait_for_selector(".tiptap [data-academic=contents]:has-text('Updated Methods')")
+    p.locator(".tiptap").evaluate("el=>el.editor.commands.focus('end')")
+    add(13)
+    p.fill("[name=note]", "Review the <footnote> & method")
+    p.click("#promptForm button")
+    p.wait_for_selector("#endNotes:has-text('method')")
     add(17)
     p.fill("[name=note]", "Instrument tolerance ±0.2 mm")
     p.click("#promptForm button")
@@ -39,9 +50,18 @@ with sync_playwright() as w:
     assert "Instrument tolerance" in p.locator(".printPage").first.inner_text()
     shot(p, "pagination")
     p.keyboard.press("Escape")
+    for fmt in ("md", "txt", "html"):
+        content = export(p, fmt).read_text()
+        assert (
+            "Instrument tolerance" in content
+            and "method" in content
+            and "Endnotes" in content
+        ), fmt
     path = export(p, "docx")
     with zipfile.ZipFile(path) as z:
         assert b"Instrument tolerance" in z.read("word/footnotes.xml")
+        assert b"&lt;footnote&gt; &amp; method" in z.read("word/endnotes.xml")
+        assert b"endnoteReference" in z.read("word/document.xml")
         assert b"footnoteReference" in z.read("word/document.xml")
     p.click("#import")
     p.set_input_files("[name=file]", path)
@@ -49,6 +69,7 @@ with sync_playwright() as w:
     p.click("#promptForm button")
     p.wait_for_selector(".tiptap strong:has-text('Second page')")
     assert "tolerance" in p.inner_text("#bottomNotes")
+    assert "Review the <footnote> & method" in p.inner_text("#endNotes")
     print(
         "PASS linked heading, page break, footnote preview and native DOCX round trip"
     )

@@ -48,6 +48,139 @@ export function illustration(d, i, exporting) {
   let s = "",
     alt = "";
   const [u, v] = d.frames ? d.frames[i].rows[0] : d.rows[i];
+  if (d.visual === "carts") {
+    const [, left, right, v1, v2, f1, f2] = d.rows[i];
+    const last = d.rows.at(-1),
+      scale = 174 / Math.max(1, Math.abs(last[1]), last[2]);
+    const x = 235 + scale * left,
+      y = 325 + scale * right;
+    alt =
+      "Time " +
+      fmt(u) +
+      " s. Forces " +
+      fmt(f1) +
+      " and " +
+      fmt(f2) +
+      " N. Velocities " +
+      fmt(v1) +
+      " and " +
+      fmt(v2) +
+      " m/s.";
+    s =
+      label(
+        280,
+        30,
+        f2
+          ? "Pushing · equal and opposite forces"
+          : "Coasting · zero net force on each cart",
+      ) + line(12, 183, 548, 183, ink, 2);
+    for (const [pos, mass, force, velocity, color] of [
+      [x, d.m, f1, v1, ink],
+      [y, d.n, f2, v2, accent],
+    ]) {
+      s +=
+        '<rect x="' +
+        (pos - 34) +
+        '" y="123" width="68" height="42" rx="6" fill="' +
+        color +
+        '"/>' +
+        label(pos, 149, mass + " kg", "middle", 14, paper) +
+        dot(pos - 18, 174, 9, color) +
+        dot(pos + 18, 174, 9, color) +
+        label(pos, 215, fmt(velocity) + " m/s") +
+        label(pos, 82, fmt(force) + " N");
+      if (force) {
+        const dir = Math.sign(force),
+          end = pos + dir * (14 + 1.6 * Math.abs(force));
+        s +=
+          line(pos, 99, end, 99, color, 3) +
+          line(end, 99, end - dir * 8, 92, color, 3) +
+          line(end, 99, end - dir * 8, 106, color, 3);
+      }
+    }
+    s += label(280, 265, "Elapsed time  " + fmt(u) + " s");
+  }
+  if (d.visual === "binary") {
+    const scale =
+      103 / Math.max(...d.rows.flatMap((r) => r.slice(2).map(Math.abs)));
+    const xx = (x) => 280 + x * scale,
+      yy = (y) => 139 - y * scale;
+    alt =
+      "At " +
+      fmt(u) +
+      " years, separation " +
+      fmt(v) +
+      " AU. The cross marks the centre of mass.";
+    s = line(273, 139, 287, 139, ink, 1.6) + line(280, 132, 280, 146, ink, 1.6);
+    for (const k of [2, 4]) {
+      const color = k === 2 ? ink : accent;
+      s +=
+        '<polyline stroke="' +
+        color +
+        '" fill="none" stroke-width="1.6" points="' +
+        d.rows.map((r) => xx(r[k]) + "," + yy(r[k + 1])).join(" ") +
+        '"/>';
+      const x = xx(d.rows[i][k]),
+        y = yy(d.rows[i][k + 1]);
+      s +=
+        dot(x, y, k === 2 ? 9 : 7, color) +
+        label(x, y - 14, k === 2 ? "A" : "B");
+    }
+    s += label(
+      280,
+      272,
+      "Year " +
+        fmt(u) +
+        "   ·   Separation " +
+        fmt(v) +
+        " AU   ·   + Centre of mass",
+    );
+  }
+  if (d.visual === "spherical") {
+    const [x, f, image, mag] = d.rows[i],
+      finite = Number.isFinite(image);
+    const scale = 224 / Math.max(x, Math.abs(f), finite ? Math.abs(image) : 0);
+    const xm = 280,
+      xo = xm - x * scale,
+      xi = finite ? xm - image * scale : 0,
+      h = 85 / Math.max(1, finite ? Math.abs(mag) : 1);
+    const arrow = (x, y, c) =>
+      line(x, 145, x, y, c, 3) +
+      line(x, y, x - 5, y + Math.sign(145 - y) * 7, c, 2) +
+      line(x, y, x + 5, y + Math.sign(145 - y) * 7, c, 2);
+    alt =
+      "Object " +
+      fmt(x) +
+      " cm. " +
+      (finite
+        ? "Image " + fmt(image) + " cm. Magnification " + fmt(mag)
+        : "No finite image.");
+    s =
+      label(280, 22, f > 0 ? "Concave mirror" : "Convex mirror") +
+      line(17, 145, 543, 145, grid) +
+      line(xm, 42, xm, 248, ink, 3) +
+      dot(xm - f * scale, 145, 4, ink) +
+      label(xm - f * scale, 163, "F") +
+      arrow(xo, 145 - h, ink);
+    if (finite) {
+      s +=
+        line(xo, 145 - h, xm, 145 - h, accent) +
+        line(xo, 145 - h, xm, 145, accent);
+      // In virtual cases distinguish backward extensions from reflected light.
+      if (image < 0) {
+        s +=
+          line(xm, 145 - h, xm - (xi - xm), 145 - 2 * h + mag * h, accent) +
+          line(xm, 145, xm - (xi - xm), 145 + mag * h, accent) +
+          '<g stroke-dasharray="4 3">';
+      }
+      s +=
+        line(xm, 145, xi, 145 - mag * h, accent) +
+        line(xm, 145 - h, xi, 145 - mag * h, accent);
+      if (image < 0) s += "</g>";
+      s += arrow(xi, 145 - mag * h, accent);
+    }
+    s += label(280, 272, alt);
+  }
   if (["binary-tree", "binary-search-tree", "binary-heap"].includes(d.visual)) {
     const steps = d.frames[i],
       traversal = d.visual === "binary-tree",

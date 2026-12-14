@@ -655,6 +655,18 @@ article p {
   background: var(--panel);
   padding: 30px;
 }
+.loading::after {
+  content: "";
+  display: block;
+  margin-top: 22px;
+  height: 116px;
+  background:
+    linear-gradient(var(--line) 0 0) 0 0 / 44% 1em,
+    linear-gradient(var(--line) 0 0) 0 2.2em / 91% 0.75em,
+    linear-gradient(var(--line) 0 0) 0 3.7em / 78% 0.75em,
+    linear-gradient(var(--line) 0 0) 0 5.2em / 60% 0.75em;
+  background-repeat: no-repeat;
+}
 .warn {
   color: var(--orange);
 }
@@ -1359,6 +1371,12 @@ li a:not(.btn) {
   text-decoration: underline;
   cursor: pointer;
 }
+[data-academic="contents"],
+[data-academic="figures"],
+[data-academic="tables"] {
+  display: block;
+  white-space: pre-wrap;
+}
 [data-academic="bibliography"] {
   white-space: pre-line;
   display: block;
@@ -1468,4 +1486,18 @@ body.previewing #print {
   body.previewing {
     margin: 0;
   }
+}
+#coach {
+  margin-top: 1rem;
+}
+#guide {
+  margin: 0;
+  padding: 0.9rem;
+  background: var(--wash);
+  border-inline-start: 3px solid var(--accent);
+}
+#suggestion {
+  margin-top: 1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

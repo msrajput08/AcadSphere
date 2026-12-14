@@ -98,7 +98,7 @@ export function chart(rows, labels, step = 0, bars = false, exporting = false) {
             `<circle cx="${x(i)}" cy="${y(a[1])}" r="4" fill="${green}"/>`,
         )
         .join("");
-    str += `<circle cx="${x(step)}" cy="${y(yy[step])}" r="13" fill="#ed8845" opacity=".22"/><circle cx="${x(step)}" cy="${y(yy[step])}" r="7" fill="#e87532" stroke="white" stroke-width="2"/>`;
+    str += `<g class="chart-cursor"><circle cx="${x(step)}" cy="${y(yy[step])}" r="13" fill="#ed8845" opacity=".22"/><circle cx="${x(step)}" cy="${y(yy[step])}" r="7" fill="#e87532" stroke="white" stroke-width="2"/></g>`;
   }
   return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${e(labels.join(" versus "))}" font-family="Arial,sans-serif">${exporting ? '<rect width="100%" height="100%" fill="white"/>' : ""}${str}</svg>`;
 }
@@ -227,12 +227,26 @@ function exportsUI() {
     });
   });
 }
+// A playback tick changes only the marker on an ordinary line chart.
+// Keep the axes, text, SVG geometry and summary in the DOM between ticks.
+let drawn;
 function draw() {
   let f = current();
-  $("#plot").innerHTML = data.visual
-    ? illustration(data, index, false)
-    : chart(f.rows, data.labels, data.frames ? 0 : index, data.bars);
-  $("#stats").innerHTML = stats(data.stats);
+  const plot = $("#plot");
+  if (data !== drawn || data.frames || data.visual) {
+    plot.innerHTML = data.visual
+      ? illustration(data, index, false)
+      : chart(f.rows, data.labels, data.frames ? 0 : index, data.bars);
+    $("#stats").innerHTML = stats(data.stats);
+    drawn = data;
+  }
+  if (!data.frames && !data.visual && !data.bars) {
+    const point = plot.querySelector("polyline").points.getItem(index);
+    for (const dot of plot.querySelectorAll(".chart-cursor circle")) {
+      dot.cx.baseVal.value = point.x;
+      dot.cy.baseVal.value = point.y;
+    }
+  }
   if (home) return;
   $("#progress").value = index;
   $("#frame").textContent = f.label

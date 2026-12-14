@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StudyQuire · From experiment to evidence</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#15332e;background:#f8f8f3;font:17px/1.58 system-ui,sans-serif}
+main,header,footer{width:min(1180px,91%);margin:auto}
+header,footer{display:flex;gap:1em;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:1.35em 0}
+header{border-bottom:1px solid #c7d3c9}
+strong{font-weight:680}
+.brand{display:flex;align-items:center;gap:10px;font-size:21px;letter-spacing:-.8px}
+.tag{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:#12634f;font-weight:bold}
+.hero{padding:clamp(30px,4vw,56px) 0 24px;display:grid;grid-template-columns:1.4fr 1fr;gap:5%;align-items:end}
+h1,h2,h3{font:normal clamp(32px,4.5vw,65px)/1.04 Georgia,serif;letter-spacing:-.036em;margin:0}
+h1 em{color:#116a55}
+h2{font-size:clamp(30px,3vw,44px)}
+h3{font-size:27px}
+p{margin:.72em 0}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 22px}
+button,a{color:#105544;font:inherit;font-weight:610;cursor:pointer;text-underline-offset:.22em}
+button{background:transparent;padding:.68em 1.2em;border:1px solid #b3c8bc;border-radius:40px;font-size:15px;min-height:44px}
+button:hover{background:#e6eee9}
+button[aria-pressed=true]{background:#105544;border-color:#105544;color:white}
+:focus-visible{outline:3px solid #b24b00;outline-offset:4px}
+article{display:grid;grid-template-columns:1fr 2.2fr;align-items:center;gap:4%;padding:24px 0;border-block:1px solid #c7d3c9}
+article[hidden]{display:none}
+article div{padding:10px}
+article p{font-size:16px}
+article img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid #d6ded7}
+.block{margin:50px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:5%}
+.block p{font-size:16px}
+aside{padding:clamp(24px,4vw,52px);background:#103e35;color:white;border-radius:12px}
+aside p{max-width:800px}
+footer{font-size:14px}
+@media(max-width:800px){.hero,article,.block{grid-template-columns:1fr;gap:16px}.block{margin:28px 0}article div{padding:0}nav{gap:6px}button{padding:.55em .86em}}
+@media print{nav,footer{display:none}article[hidden],article{display:grid;grid-template-columns:1fr 2fr;break-inside:avoid}article img{max-height:54vh;object-fit:contain}aside{background:white;color:black}.block{display:block}h2,h3{break-after:avoid}}
+</style>
+<header><span class="brand"><img src="../static/mark.svg" alt="" width="34" height="34"><strong>StudyQuire</strong></span><span class="tag">Private evaluation · Synthetic coursework</span></header>
+<main>
+<section class="hero"><h1>What went into<br><em>this graph?</em></h1><p>A copied chart can leave the settings, units and assumptions behind. Follow one experiment from the first trial to feedback on a marked revision.</p></section>
+<nav aria-label="Product walkthrough"></nav>
+<section id="tour" aria-live="polite">
+<article data-step="Run a trial"><div><p class="tag">01 / Student</p><h2>Change one variable.</h2><p>Launch an ideal projectile at 20 m/s and 45°. At 9.81 m/s² its range is about 40.775 m. Change the angle to 30° and compare the recorded rows.</p><p>The model assumes level ground and ignores drag. Label the results as simulated.</p></div><a href="screenshots/motion.webp"><img src="screenshots/motion.webp" alt="Projectile motion controls, trajectory and calculated results"></a></article>
+<article data-step="Write"><div><p class="tag">02 / Student</p><h2>Keep the evidence.</h2><p>Choose Add to report to carry the figure, inputs and observations into a draft. Explain why the range changes. State the simplifying assumptions before drawing conclusions.</p></div><a href="screenshots/report.webp"><img src="screenshots/report.webp" alt="Report in the academic editor with an outline and trajectory"></a></article>
+<article data-step="Coauthor"><div><p class="tag">03 / Research team</p><h2>Write together.</h2><p>Share an edit link with a signed-in collaborator. Watch the second cursor while one person edits the method and another revises the discussion. Resolve conflicting file settings before saving.</p></div><a href="screenshots/collaborative-writing.webp"><img src="screenshots/collaborative-writing.webp" alt="Shared document with peer presence during editing"></a></article>
+<article data-step="Check"><div><p class="tag">04 / Student</p><h2>Review the brief.</h2><p>Import the assignment instructions. Apply only the rules the teacher intended. Jump to a flagged passage, fix it and rerun the check. The teacher decides whether the reasoning is sound.</p></div><a href="screenshots/requirement-review.webp"><img src="screenshots/requirement-review.webp" alt="Explicit requirements and detected evidence in the review tool"></a></article>
+<article data-step="Give feedback"><div><p class="tag">05 / Teacher</p><h2>Ask for a revision.</h2><p>Read the saved submission and score each criterion. Ask the student to explain the effect of drag. Return to the submitted revision and compare it with the first attempt.</p></div><a href="screenshots/teacher.webp"><img src="screenshots/teacher.webp" alt="Teacher workspace showing a sample class and assignment"></a></article>
+<article data-step="Coordinate"><div><p class="tag">06 / Institution</p><h2>Share a starting point.</h2><p>Invite a colleague to a team, share an academic resource and attach an eligible course. Check team permissions and review the course totals before proposing a wider evaluation.</p></div><a href="screenshots/institution.webp"><img src="screenshots/institution.webp" alt="Team settings, roster and institutional resources"></a></article>
+</section>
+<section class="block">
+<div><h3>Who benefits?</h3><p>Start with adult lab courses that use separate plotting, writing and assessment tools. Test whether fewer manual transfers preserve more of the evidence.</p></div>
+<div><h3>How could it earn?</h3><p>Keep public tools free. Test higher storage and class limits at ₹199 a month for students and ₹399 for teachers. These are pricing hypotheses. Checkout is sandbox only.</p></div>
+<div><h3>How would it grow?</h3><p>Offer useful calculators, subject guides and report templates. Measure how often a simulation leads to a completed report and whether teachers return for the next assignment.</p></div>
+</section>
+<aside><h2>Try one synthetic lab assignment.</h2><p>Invite an instructor and two adult evaluators to try both workflows with the same brief. Record missing units, time to feedback and corrections after export. Stop if access, data or grading errors appear.</p><p>No live enrolment, real student data or payment is needed.</p></aside>
+</main>
+<footer><a href="evaluation.md">Facilitator guide</a><a href="release.md">Evidence and limits</a><a href="seo-research.md">Competitor research</a><span>StudyQuire is a working name.</span></footer>
+<script>
+const slides=[...document.querySelectorAll("article")];
+const controls=slides.map((item,index)=>{
+  const button=document.createElement("button");
+  button.textContent=item.dataset.step;
+  button.addEventListener("click",()=>show(index));
+  document.querySelector("nav").append(button);
+  return button;
+});
+function show(index){
+ slides.forEach((slide,i)=>{
+   slide.hidden=i!==index;
+   controls[i].setAttribute("aria-pressed",i===index);
+ });
+}
+show(0);
+</script>
+</html>

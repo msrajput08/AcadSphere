@@ -31,6 +31,35 @@ function example(model) {
     "."
   );
 }
+function practice(model) {
+  const control = model.params[0];
+  const trial = model.run(...model.params.map((p) => p.val));
+  let input;
+  if (control.choices) input = "Compare " + control.choices.join(", ") + ".";
+  else if (typeof control.val === "string")
+    input = "Start with “" + control.val + "” and change one entry at a time.";
+  else
+    input =
+      "Use values from " +
+      control.min +
+      " to " +
+      control.max +
+      " in steps of " +
+      control.step +
+      ".";
+  const reading = trial.frames
+    ? "Pause after each operation and compare the intermediate states."
+    : "Record two rows and compare " +
+      trial.labels.slice(0, 2).join(" and ") +
+      ".";
+  return [
+    "How can I explore " + control.name + "?",
+    input +
+      " " +
+      reading +
+      " Keep the simulated label and the settings with your results.",
+  ];
+}
 fs.writeFileSync(
   "static/dist/labs.json",
   JSON.stringify(
@@ -41,10 +70,12 @@ fs.writeFileSync(
       m.note,
       m.formula,
       example(m),
+      practice(m),
     ]),
   ),
 );
-await build({
+const { metafile } = await build({
+  metafile: true,
   entryPoints: ["web/app.js", "web/app.css"],
   bundle: true,
   format: "esm",
@@ -56,3 +87,21 @@ await build({
   define: { "process.env.NODE_ENV": '"production"', global: "globalThis" },
   logLevel: "info",
 });
+
+// Preload only static imports. Avoid loading the editor, math engine or
+// citation styles for a visitor who just wants to try a simulation.
+const preload = {};
+for (const [file, info] of Object.entries(metafile.outputs)) {
+  if (!info.entryPoint?.endsWith(".js")) continue;
+  const modules = new Set();
+  function walk(path) {
+    if (modules.has(path)) return;
+    modules.add(path);
+    for (const child of metafile.outputs[path].imports)
+      if (child.kind === "import-statement" && !child.external)
+        walk(child.path);
+  }
+  walk(file);
+  preload[info.entryPoint.slice(4, -3)] = [...modules].map((x) => "/" + x);
+}
+fs.writeFileSync("static/dist/preload.json", JSON.stringify(preload));

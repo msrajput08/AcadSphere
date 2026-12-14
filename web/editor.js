@@ -6,6 +6,8 @@ import {
   refer,
   jump,
   pageNotes,
+  indexLabels,
+  endNotes,
 } from "./fields.js";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -348,6 +350,14 @@ async function save(force = false) {
 }
 function update() {
   if ($("#bottomNotes")) $("#bottomNotes").innerHTML = pageNotes();
+  if ($("#endNotes")) {
+    const lines = endNotes();
+    $("#endNotes").innerHTML = lines.length
+      ? "<strong>Endnotes</strong><ol>" +
+        lines.map((line) => "<li>" + e(line) + "</li>").join("") +
+        "</ol>"
+      : "";
+  }
   const headings = all(".tiptap h1,.tiptap h2,.tiptap h3");
   $("#outline").innerHTML =
     headings
@@ -405,7 +415,7 @@ function insertMenu() {
           (label, i) => '<button data-act="' + i + '">' + label + "</button>",
         )
         .join("") +
-      '</div><p class="hint">Generated lists reflect the current document. Update them after editing headings or captions.</p>',
+      '</div><p class="hint">Contents and lists update when you edit headings or numbered captions.</p>',
   );
   all("[data-act]").forEach((b, i) =>
     on(b, () => {
@@ -527,37 +537,32 @@ function insertMenu() {
           ]()
           .run();
       if (i >= 10 && i <= 12) {
-        let entries = all(
-          i === 10 ? ".tiptap h2,.tiptap h3" : ".tiptap p",
-        ).filter(
-          (h) =>
-            i === 10 ||
-            h.textContent.startsWith(i === 11 ? "Figure " : "Table "),
-        );
-        if (!entries.length) return toast("Add headings or captions first.");
+        let kind = ["contents", "figures", "tables"][i - 10];
+        const label = indexLabels(editor)[kind];
+        if (!label) return toast("Add headings or numbered captions first.");
         cmd()
-          .insertContent(
-            "<p><strong>" +
-              buttons[i] +
-              "</strong></p><ol>" +
-              entries.map((x) => "<li>" + e(x.textContent) + "</li>").join("") +
-              "</ol>",
-          )
+          .insertContent([
+            {
+              type: "paragraph",
+              content: [
+                { type: "text", marks: [{ type: "bold" }], text: buttons[i] },
+              ],
+            },
+            {
+              type: "paragraph",
+              content: [{ type: "academic", attrs: { academic: kind, label } }],
+            },
+          ])
           .run();
       }
       if (i === 13)
-        ask("Endnote", field("note", "Note", "", "area", "required"), (d) => {
-          let n =
-            all(".tiptap p").filter((x) => /^Note \d+\./.test(x.textContent))
-              .length + 1;
-          cmd()
-            .insertContent("[" + n + "]")
-            .run();
-          cmd()
-            .focus("end")
-            .insertContent("<p>Note " + n + ". " + e(d.note) + "</p>")
-            .run();
-        });
+        ask(
+          "Endnote",
+          field("note", "Note", "", "area", "required maxlength=1500"),
+          (d) => {
+            insertField(editor, "endnote", "[1]", "", d.note);
+          },
+        );
       if (i === 14)
         ask(
           "Special symbol",
@@ -650,7 +655,22 @@ async function exportFile() {
       }
       let blob =
         format === "txt"
-          ? editor.getText()
+          ? [
+              editor.getText(),
+              ...["footnote", "endnote"].map((k) => {
+                const lines = all('.tiptap [data-academic="' + k + '"]').map(
+                  (x) => x.textContent + ". " + x.dataset.note,
+                );
+                return lines.length
+                  ? "\n" +
+                      (k === "footnote" ? "Footnotes" : "Endnotes") +
+                      "\n" +
+                      lines.join("\n")
+                  : "";
+              }),
+            ]
+              .join("\n")
+              .trimEnd()
           : await api(
               "convert",
               { action: "export", format, title: title(), ...body },
@@ -844,7 +864,7 @@ export async function start() {
   const read = shared && (!user || file.access !== "edit");
   app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? (slides ? "" : icon("Share2", "Share")) + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
  <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="correctStyle">Format</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
- <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div></aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><ol id="bottomNotes" class="pageNotes"></ol><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
+ <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div></aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><ol id="bottomNotes" class="pageNotes"></ol><div id="endNotes"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
   editor = new Editor({
     element: $("#paper"),
     editable: !read,

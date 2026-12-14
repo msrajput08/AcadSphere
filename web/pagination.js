@@ -143,6 +143,19 @@ export async function paginate(layout) {
       }
     }
   }
+  const endNotes = [
+    ...document.querySelectorAll(".tiptap [data-academic=endnote]"),
+  ];
+  if (endNotes.length) {
+    const title = document.createElement("h2");
+    title.textContent = "Endnotes";
+    append(title);
+    endNotes.forEach((node, i) => {
+      const line = document.createElement("p");
+      line.textContent = "[" + (i + 1) + "] " + node.dataset.note;
+      append(line);
+    });
+  }
   $("#pageTotal").textContent =
     pages +
     " A4 page" +

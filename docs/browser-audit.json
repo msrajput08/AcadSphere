@@ -13,354 +13,453 @@
       "theme": "dark",
       "overflow": 0,
       "axe": [],
+      "themeRoundTripChange": 0.0,
       "lab": {
-        "lcp": 320,
+        "lcp": 208,
         "cls": 0.0044134452170004725,
         "events": [
-          32,
-          32,
-          32,
           24,
           24,
           24,
-          32,
-          32,
           24,
-          32,
-          32,
+          24,
+          24,
+          24,
+          16,
           40,
+          40,
+          40
+        ]
+      }
+    },
+    {
+      "path": "/simulations/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/tools/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/templates/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/templates/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/projectile-motion/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/projectile-motion/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/tools/academic-report-maker/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/academic-report-maker/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/assignment-requirement-checker/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/assignment-requirement-checker/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/academic-presentation/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/academic-presentation/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/citation-generator/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/citation-generator/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/academic-rubric-calculator/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/academic-rubric-calculator/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/function-plotter/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/function-plotter/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/chemical-equation-balancer/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/chemical-equation-balancer/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/pricing/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/pricing/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/account/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/account/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/contact/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/contact/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/periodic-table/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/tools/periodic-table/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/templates/research-paper/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/templates/research-paper/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/dc-circuit-builder/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/dc-circuit-builder/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/molecular-geometry/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/molecular-geometry/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/complex-plane/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/complex-plane/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/hr-diagram/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/hr-diagram/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/boolean-truth-table/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/boolean-truth-table/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/cell-structure/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/cell-structure/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/ionic-bond/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/ionic-bond/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/light-reflection/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/light-reflection/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/binary-tree/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/binary-tree/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/newtons-laws/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/newtons-laws/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/binary-star-orbit/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/binary-star-orbit/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/spherical-mirror/",
+      "width": 1366,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/spherical-mirror/",
+      "width": 1366,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0,
+      "themeRoundTripChange": 0.0,
+      "lab": {
+        "lcp": 92,
+        "cls": 0.0007098689675331116,
+        "events": [
+          32,
+          32,
           32,
           24,
           24,
-          24
-        ]
-      }
-    },
-    {
-      "path": "/simulations/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/templates/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/templates/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/projectile-motion/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/projectile-motion/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/academic-report-maker/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/academic-report-maker/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/assignment-requirement-checker/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/assignment-requirement-checker/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/academic-presentation/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/academic-presentation/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/citation-generator/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/citation-generator/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/academic-rubric-calculator/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/academic-rubric-calculator/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/function-plotter/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/function-plotter/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/chemical-equation-balancer/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/chemical-equation-balancer/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/pricing/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/pricing/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/account/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/account/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/contact/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/contact/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/periodic-table/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/tools/periodic-table/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/templates/research-paper/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/templates/research-paper/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/dc-circuit-builder/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/dc-circuit-builder/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/molecular-geometry/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/molecular-geometry/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/complex-plane/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/complex-plane/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/hr-diagram/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/hr-diagram/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/boolean-truth-table/",
-      "width": 1366,
-      "theme": "light",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/simulations/boolean-truth-table/",
-      "width": 1366,
-      "theme": "dark",
-      "overflow": 0,
-      "axe": []
-    },
-    {
-      "path": "/",
-      "width": 768,
-      "theme": "light",
-      "overflow": 0
-    },
-    {
-      "path": "/",
-      "width": 768,
-      "theme": "dark",
-      "overflow": 0,
-      "lab": {
-        "lcp": 80,
-        "cls": 0.010160420089960098,
-        "events": [
-          24,
           24,
           24,
           16,
           16,
-          16,
-          24,
-          24,
-          16,
-          16,
-          16,
-          24,
-          16,
-          24,
-          24,
-          24
+          16
         ]
       }
     },
@@ -374,7 +473,8 @@
       "path": "/simulations/",
       "width": 768,
       "theme": "dark",
-      "overflow": 0
+      "overflow": 0,
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/tools/",
@@ -386,7 +486,8 @@
       "path": "/tools/",
       "width": 768,
       "theme": "dark",
-      "overflow": 0
+      "overflow": 0,
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/templates/",
@@ -398,7 +499,8 @@
       "path": "/templates/",
       "width": 768,
       "theme": "dark",
-      "overflow": 0
+      "overflow": 0,
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/simulations/projectile-motion/",
@@ -410,7 +512,8 @@
       "path": "/simulations/projectile-motion/",
       "width": 768,
       "theme": "dark",
-      "overflow": 0
+      "overflow": 0,
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/tools/academic-report-maker/",
@@ -506,7 +609,8 @@
       "path": "/pricing/",
       "width": 768,
       "theme": "dark",
-      "overflow": 0
+      "overflow": 0,
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/account/",
@@ -615,6 +719,95 @@
       "width": 768,
       "theme": "dark",
       "overflow": 0
+    },
+    {
+      "path": "/simulations/cell-structure/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/cell-structure/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0,
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/ionic-bond/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/ionic-bond/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/light-reflection/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/light-reflection/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/binary-tree/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/binary-tree/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0,
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/newtons-laws/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/newtons-laws/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0,
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/binary-star-orbit/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/binary-star-orbit/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0,
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/spherical-mirror/",
+      "width": 768,
+      "theme": "light",
+      "overflow": 0
+    },
+    {
+      "path": "/simulations/spherical-mirror/",
+      "width": 768,
+      "theme": "dark",
+      "overflow": 0,
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/",
@@ -629,27 +822,24 @@
       "theme": "dark",
       "overflow": 0,
       "axe": [],
+      "themeRoundTripChange": 0.0,
       "lab": {
-        "lcp": 88,
-        "cls": 0.00215236046774815,
+        "lcp": 100,
+        "cls": 0.0008360088929511224,
         "events": [
-          24,
-          24,
-          24,
+          64,
+          64,
+          64,
           16,
           16,
           16,
-          32,
-          24,
-          24,
+          16,
           16,
           24,
           16,
-          32,
           24,
-          32,
-          32,
-          32
+          24,
+          24
         ]
       }
     },
@@ -665,7 +855,8 @@
       "width": 390,
       "theme": "dark",
       "overflow": 0,
-      "axe": []
+      "axe": [],
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/tools/",
@@ -679,7 +870,8 @@
       "width": 390,
       "theme": "dark",
       "overflow": 0,
-      "axe": []
+      "axe": [],
+      "themeRoundTripChange": 0.0011969862680763154
     },
     {
       "path": "/templates/",
@@ -693,7 +885,8 @@
       "width": 390,
       "theme": "dark",
       "overflow": 0,
-      "axe": []
+      "axe": [],
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/simulations/projectile-motion/",
@@ -707,7 +900,8 @@
       "width": 390,
       "theme": "dark",
       "overflow": 0,
-      "axe": []
+      "axe": [],
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/tools/academic-report-maker/",
@@ -819,7 +1013,8 @@
       "width": 390,
       "theme": "dark",
       "overflow": 0,
-      "axe": []
+      "axe": [],
+      "themeRoundTripChange": 0.0
     },
     {
       "path": "/account/",
@@ -946,6 +1141,109 @@
       "theme": "dark",
       "overflow": 0,
       "axe": []
+    },
+    {
+      "path": "/simulations/cell-structure/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/cell-structure/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/ionic-bond/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/ionic-bond/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/light-reflection/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/light-reflection/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/binary-tree/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/binary-tree/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/newtons-laws/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/newtons-laws/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/binary-star-orbit/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/binary-star-orbit/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
+    },
+    {
+      "path": "/simulations/spherical-mirror/",
+      "width": 390,
+      "theme": "light",
+      "overflow": 0,
+      "axe": []
+    },
+    {
+      "path": "/simulations/spherical-mirror/",
+      "width": 390,
+      "theme": "dark",
+      "overflow": 0,
+      "axe": [],
+      "themeRoundTripChange": 0.0
     }
   ],
   "errors": []

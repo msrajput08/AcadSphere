@@ -95,7 +95,21 @@ for slug, p in pages.items():
         }
     )
 result = dict(
-    researchDate="2026-12-13",
+    researchDate="2026-12-14",
+    additionalQueries=[
+        dict(
+            path="/tools/citation-generator/",
+            keyword="IEEE citation generator",
+            world_estimate=30000,
+            us_estimate=22000,
+            india_estimate=390,
+            canada_estimate=3600,
+            us_difficulty=34,
+            us_peak="March",
+            us_low="August",
+            source="https://www.kwstrends.com/keywords/us/ieee-citation-generator",
+        )
+    ],
     brand="StudyQuire",
     status="evaluation only, public clearance pending",
     indexing="off by default",

@@ -196,7 +196,7 @@ for row in outlines.splitlines():
         faq,
         sections=parts,
     )
-for slug, title, category, note, formula, worked in json.loads(
+for slug, title, category, note, formula, worked, practice in json.loads(
     (settings.BASE_DIR / "static/dist/labs.json").read_text()
 ):
     page(
@@ -209,6 +209,7 @@ for slug, title, category, note, formula, worked in json.loads(
         "Can I use these results as measured data?|No. Keep the simulated label, inputs and assumptions with your figure.",
         slug=slug,
         worked=worked,
+        practice=practice,
     )
 for path, title, kind in [
     ("teams", "Teams and institutions", "teams"),

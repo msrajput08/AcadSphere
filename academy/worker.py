@@ -97,12 +97,16 @@ def unpack(ext, data):
 
         notes = {}
         for rel in doc.part.rels.values():
-            if rel.reltype.endswith("/footnotes") and not rel.is_external:
+            if (
+                rel.reltype.endswith(("/footnotes", "/endnotes"))
+                and not rel.is_external
+            ):
+                kind = rel.reltype.rsplit("/", 1)[-1][:-1]
                 for note in fromstring(rel.target_part.blob):
-                    notes[note.get(qn("w:id"))] = "".join(
+                    notes[kind, note.get(qn("w:id"))] = "".join(
                         x.text or "" for x in note.iter(qn("w:t"))
                     ).strip()
-        noteNo = 0
+        noteNo = {"footnote": 0, "endnote": 0}
         for part in doc.iter_inner_content():
             if isinstance(part, Table):
                 out.append(tbl([[c.text for c in r.cells] for r in part.rows]))
@@ -129,11 +133,18 @@ def unpack(ext, data):
                         if run.font.size and 8 <= run.font.size.pt <= 48:
                             fragment = f'<span style="font-size:{round(run.font.size.pt)}pt">{fragment}</span>'
                         out.append(fragment)
-                        for x in run._r.iter(qn("w:footnoteReference")):
-                            noteNo += 1
-                            out.append(
-                                f'<span data-academic="footnote" data-note="{e(notes.get(x.get(qn("w:id")),""))}">{noteNo}</span>'
-                            )
+                        for kind in noteNo:
+                            for x in run._r.iter(qn("w:" + kind + "Reference")):
+                                noteNo[kind] += 1
+                                label = (
+                                    str(noteNo[kind])
+                                    if kind == "footnote"
+                                    else f"[{noteNo[kind]}]"
+                                )
+                                value = e(notes.get((kind, x.get(qn("w:id"))), ""))
+                                out.append(
+                                    f'<span data-academic="{kind}" data-note="{value}">{label}</span>'
+                                )
                         for x in run._r.iter(qn("a:blip")):
                             image = doc.part.related_parts.get(x.get(qn("r:embed")))
                             if image and image.content_type in (
@@ -254,6 +265,17 @@ def export(d):
     buf = io.BytesIO()
     layout = d.get("layout", {})
     s = soup(d["html"])
+    if ext in ("md", "html"):
+        for kind, label in (("footnote", "Footnotes"), ("endnote", "Endnotes")):
+            notes = s.find_all("span", attrs={"data-academic": kind})
+            if notes:
+                heading = s.new_tag("h2")
+                heading.string = label
+                s.append(heading)
+                for ref in notes:
+                    line = s.new_tag("p")
+                    line.string = ref.get_text() + ". " + ref.get("data-note", "")
+                    s.append(line)
     if ext == "md":
         from markdownify import markdownify
 
@@ -293,17 +315,18 @@ def export(d):
         field = OxmlElement("w:fldSimple")
         field.set(qn("w:instr"), "PAGE")
         footer._p.append(field)
-        footnotes = []
+        annotations = {"footnote": [], "endnote": []}
 
-        def note(paragraph, text):
+        def note(paragraph, text, kind):
+            footnotes = annotations[kind]
             n = len(footnotes) + 1
-            ref = OxmlElement("w:footnoteReference")
+            ref = OxmlElement("w:" + kind + "Reference")
             ref.set(qn("w:id"), str(n))
             run = paragraph.add_run()
             run.font.superscript = True
             run._r.append(ref)
             footnotes.append(
-                f'<w:footnote w:id="{n}"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> {e(text)}</w:t></w:r></w:p></w:footnote>'
+                f'<w:{kind} w:id="{n}"><w:p><w:r><w:{kind}Ref/></w:r><w:r><w:t xml:space="preserve"> {e(text)}</w:t></w:r></w:p></w:{kind}>'
             )
 
         for x in s.children:
@@ -346,8 +369,10 @@ def export(d):
                         p.add_run().add_break()
                     elif not a.name:
                         host = a.parent
-                        if host.get("data-academic") == "footnote":
-                            note(p, host.get("data-note", ""))
+                        if host.get("data-academic") in annotations:
+                            note(
+                                p, host.get("data-note", ""), host.get("data-academic")
+                            )
                             continue
                         r = p.add_run(str(a))
                         r.font.superscript = bool(a.find_parent("sup"))
@@ -372,24 +397,28 @@ def export(d):
                         p.alignment = i
             elif str(x).strip():
                 doc.add_paragraph(str(x))
-        if footnotes:
+        for kind, footnotes in annotations.items():
+            if not footnotes:
+                continue
             from docx.opc.part import Part
             from docx.opc.packuri import PackURI
             from docx.opc.constants import RELATIONSHIP_TYPE as RT, CONTENT_TYPE as CT
 
             xml = (
-                '<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>'
+                '<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>'.replace(
+                    "footnote", kind
+                )
                 + "".join(footnotes)
-                + "</w:footnotes>"
+                + f"</w:{kind}s>"
             )
             doc.part.relate_to(
                 Part(
-                    PackURI("/word/footnotes.xml"),
-                    CT.WML_FOOTNOTES,
+                    PackURI(f"/word/{kind}s.xml"),
+                    CT.WML_FOOTNOTES if kind == "footnote" else CT.WML_ENDNOTES,
                     xml.encode(),
                     doc.part.package,
                 ),
-                RT.FOOTNOTES,
+                RT.FOOTNOTES if kind == "footnote" else RT.ENDNOTES,
             )
         doc.save(buf)
     elif ext == "pptx":

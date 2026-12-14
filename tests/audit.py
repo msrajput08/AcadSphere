@@ -1,7 +1,8 @@
 """Local lab diagnostics, not field Web Vitals."""
 
 from browser import *
-import statistics
+from PIL import Image, ImageChops
+from io import BytesIO
 
 paths = [
     "/",
@@ -30,6 +31,9 @@ paths = [
     "/simulations/ionic-bond/",
     "/simulations/light-reflection/",
     "/simulations/binary-tree/",
+    "/simulations/newtons-laws/",
+    "/simulations/binary-star-orbit/",
+    "/simulations/spherical-mirror/",
 ]
 with sync_playwright() as w:
     b = w.chromium.launch(
@@ -47,6 +51,7 @@ with sync_playwright() as w:
     for width, height in [(1366, 900), (768, 1024), (390, 844)]:
         p.set_viewport_size({"width": width, "height": height})
         for j, path in enumerate(paths):
+            p.mouse.move(1, 1)
             go(p, path)
             p.wait_for_timeout(150)
             if path == "/tools/chemical-equation-balancer/":
@@ -76,6 +81,18 @@ with sync_playwright() as w:
                 if overflow or result.get("axe"):
                     print(result)
             p.click("#theme")
+            if j in (0, 1, 2, 3, 4, 12, 22, 25, 26, 27, 28):
+                p.mouse.move(1, 1)
+                p.wait_for_timeout(350)
+                original = Image.open(out / f"v-{width}-{j}-light.png").convert("RGB")
+                restored = Image.open(BytesIO(p.screenshot())).convert("RGB")
+                assert original.size == restored.size
+                diff = ImageChops.difference(original, restored)
+                r, g, bands = diff.split()
+                pixels = ImageChops.lighter(ImageChops.lighter(r, g), bands)
+                changed = sum(pixels.histogram()[33:]) / (width * height)
+                result["themeRoundTripChange"] = changed
+                assert changed < 0.02, (width, path, changed)
             if j == 0:
                 p.keyboard.press("Control+k")
                 p.wait_for_selector("dialog input")
@@ -85,8 +102,11 @@ with sync_playwright() as w:
                 before = p.inner_text("#stats")
                 p.keyboard.press("ArrowRight")
                 assert before != p.inner_text("#stats")
+                marker = p.locator(".chart-cursor circle").last
+                original_x = marker.get_attribute("cx")
                 p.click("#play")
                 p.wait_for_timeout(320)
+                assert marker.get_attribute("cx") != original_x
                 p.click("#play")
                 result["lab"] = p.evaluate("lab")
                 print(width, result["lab"])

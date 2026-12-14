@@ -22,6 +22,9 @@ with sync_playwright() as w:
         "linked-list",
         "queue",
         "stack",
+        "newtons-laws",
+        "binary-star-orbit",
+        "spherical-mirror",
         "complex-plane",
     ]:
         go(p, "/simulations/" + name + "/")

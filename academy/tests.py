@@ -166,6 +166,12 @@ class Academy(TestCase):
             self.assertTrue(any(url.endswith(path) for url in urls))
             res = self.client.get(path)
             self.assertEqual(res.status_code, 200)
+            if p["type"] == "lab":
+                self.assertEqual(len(p["practice"]), 2)
+                self.assertNotRegex(
+                    p["practice"][1], r"undefined|NaN|\[object Object\]"
+                )
+                self.assertIn("simulated label", p["practice"][1])
             self.assertEqual(res.content.count(b"<h1>"), 1, path)
             self.assertIn(b'rel="canonical"', res.content)
             self.assertIn(b"og:description", res.content)

@@ -581,3 +581,155 @@ add(
     };
   },
 );
+
+// One inertial frame and one force pair. The masses start at rest.
+// A finite push followed by coasting separates impulse from velocity.
+add(
+  "newtons-laws",
+  "Physics",
+  "Newton’s Laws • Two-Cart Force Simulator",
+  "Apply equal and opposite forces between two carts, then let them coast. Compare accelerations during the push and constant velocities after release. No drag or other horizontal forces.",
+  "F₁ = −F₂, a = F/m, v = Ftₚ/m after a push lasting tₚ",
+  [
+    setting("Left cart (kg)", 2, 0.5, 10, 0.5),
+    setting("Right cart (kg)", 4, 0.5, 10, 0.5),
+    setting("Push magnitude (N)", 4, 0, 20, 0.5),
+    setting("Push duration (s)", 2, 0.5, 5, 0.5),
+  ],
+  (m, n, F, duration) => {
+    const rows = sweep((q) => {
+      const time = 2 * q * duration,
+        pushed = Math.min(time, duration),
+        force = time < duration ? F : 0;
+      const impulse = F * pushed,
+        travel = impulse * (time - pushed / 2);
+      return [
+        time,
+        -travel / m,
+        travel / n,
+        -impulse / m,
+        impulse / n,
+        -force,
+        force,
+      ];
+    });
+    return {
+      rows,
+      visual: "carts",
+      m,
+      n,
+      labels: [
+        "Time (s)",
+        "Left Δx (m)",
+        "Right Δx (m)",
+        "Left v (m/s)",
+        "Right v (m/s)",
+        "Left F (N)",
+        "Right F (N)",
+      ],
+      stats: {
+        "Left a during push": fmt(-F / m) + " m/s²",
+        "Right a during push": fmt(F / n) + " m/s²",
+        "Total momentum": "0 kg·m/s",
+      },
+    };
+  },
+);
+
+add(
+  "binary-star-orbit",
+  "Astronomy",
+  "Binary Star Orbit Simulator",
+  "Follow two ideal point masses around their shared centre of mass in equal time steps. Increase eccentricity to see the stars move fastest near closest approach. The view is face-on with no external perturbations.",
+  "P² = a³/(m₁ + m₂) in solar units. Solve E − e sin(E) = 2πt/P for the eccentric anomaly E.",
+  [
+    setting("First star (solar masses)", 1, 0.1, 8, 0.1),
+    setting("Second star (solar masses)", 0.5, 0.1, 8, 0.1),
+    setting("Relative semi-major axis (AU)", 3, 0.5, 20, 0.5),
+    setting("Eccentricity", 0.45, 0, 0.85, 0.05),
+  ],
+  (m, n, a, e) => {
+    const period = Math.sqrt(a ** 3 / (m + n));
+    const rows = sweep((q) => {
+      const M = q * 2 * Math.PI;
+      let lo = 0,
+        hi = 2 * Math.PI;
+      for (let j = 0; j < 50; j++) {
+        const E = (lo + hi) / 2;
+        if (E - e * Math.sin(E) < M) lo = E;
+        else hi = E;
+      }
+      const E = (lo + hi) / 2,
+        x = (a * (Math.cos(E) - e)) / (m + n),
+        y = (a * Math.sqrt(1 - e * e) * Math.sin(E)) / (m + n);
+      return [
+        q * period,
+        a * (1 - e * Math.cos(E)),
+        -n * x,
+        -n * y,
+        m * x,
+        m * y,
+      ];
+    }, 181);
+    return {
+      rows,
+      visual: "binary",
+      labels: [
+        "Time (yr)",
+        "Separation (AU)",
+        "x₁ (AU)",
+        "y₁ (AU)",
+        "x₂ (AU)",
+        "y₂ (AU)",
+      ],
+      stats: {
+        Period: fmt(period) + " yr",
+        Periapsis: fmt(a * (1 - e)) + " AU",
+        Apoapsis: fmt(a * (1 + e)) + " AU",
+      },
+    };
+  },
+);
+
+add(
+  "spherical-mirror",
+  "Physics",
+  "Concave and Convex Mirror Simulator",
+  "Compare real and virtual images in a paraxial spherical mirror. Sweep the object distance towards the chosen value. A negative image distance lies behind the mirror. The focal plane has no finite image.",
+  "dᵢ = f dₒ/(dₒ − f), magnification = −dᵢ/dₒ. Convex mirrors have negative focal length.",
+  [
+    { name: "Mirror", val: 0, choices: ["Concave", "Convex"] },
+    setting("Focal length magnitude (cm)", 10, 2, 40),
+    setting("Object distance (cm)", 30, 1, 100),
+  ],
+  (kind, F, dist) => {
+    const f = kind ? -F : F;
+    const rows = sweep((q) => {
+      const x = dist * (2 - q);
+      if (Math.abs(x - f) < 1e-9) return [x, f, "Infinity", "No finite image"];
+      const image = (f * x) / (x - f);
+      return [x, f, image, -image / x];
+    });
+    const [, , image, scale] = rows.at(-1);
+    return {
+      rows,
+      visual: "spherical",
+      labels: [
+        "Object distance (cm)",
+        "Focus (cm)",
+        "Image distance (cm)",
+        "Magnification",
+      ],
+      stats: {
+        "Final image":
+          typeof image === "string"
+            ? "At infinity"
+            : image < 0
+              ? "Virtual, upright"
+              : "Real, inverted",
+        "Final magnification":
+          typeof scale === "number" ? fmt(scale) : "Undefined",
+      },
+    };
+  },
+);
