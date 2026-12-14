@@ -19,4 +19,4 @@ COPY --from=build /app/classroom.html ./classroom.html
 RUN python manage.py collectstatic --noinput && rm -f .local-key && mkdir -p /app/outbox /srv/convert && chown study:study /app /app/outbox /srv/convert
 USER study
 EXPOSE 8000
-CMD ["gunicorn", "--no-control-socket", "siteconfig.wsgi:application", "-b", "0.0.0.0:8000", "-w", "2", "--threads", "3", "--timeout", "40", "--access-logfile", "-"]
+CMD ["gunicorn", "--no-control-socket", "siteconfig.wsgi:application", "-b", "0.0.0.0:8000", "-w", "2", "--threads", "3", "--timeout", "40"]

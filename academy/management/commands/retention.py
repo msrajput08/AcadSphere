@@ -4,6 +4,7 @@ from django.contrib.sessions.models import Session
 from django.conf import settings
 from academy.models import (
     Cursor,
+    Device,
     Rate,
     SignInAttempt,
     EditBatch,
@@ -46,3 +47,9 @@ class Command(BaseCommand):
             self.stdout.write(f"{model.__name__} {records.count()}")
             if apply:
                 records.delete()
+        stale = Device.objects.exclude(
+            key__in=Session.objects.filter(expire_date__gt=dt).values("session_key")
+        ).filter(created__lt=dt - timedelta(days=1))
+        self.stdout.write(f"Orphaned device records {stale.count()}")
+        if apply:
+            stale.delete()

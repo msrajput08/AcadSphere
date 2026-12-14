@@ -19,6 +19,32 @@ for table in auth_user academy_member academy_course academy_course_students aca
 done
 count="$(docker exec "$CI_POSTGRES" psql -XqAt -v ON_ERROR_STOP=1 -U study -d restored -c "SELECT count(*) FROM academy_submission WHERE attempt=2 AND status='graded'")"
 test "$count" -gt 0
+# Second restore with a fresh one-use identity. A damaged archive must not decrypt.
+private="$(mktemp -d)"
+trap 'rm -rf -- "$private"' EXIT
+export BACKUP_DIR="$private/out" DB_CONTAINER="$CI_POSTGRES"
+mkdir -m 0700 "$BACKUP_DIR"
+age-keygen -o "$private/key" 2>/dev/null
+export AGE_RECIPIENT
+AGE_RECIPIENT="$(age-keygen -y "$private/key")"
+if AGE_RECIPIENT=invalid bash ops/backup.sh; then exit 1; fi
+archive="$(bash ops/backup.sh)"
+(cd "$archive" && sha256sum -c SHA256SUMS)
+test "$(stat -c %a "$archive/database.age")" = 600
+head -c 150 "$archive/database.age" >"$private/damaged.age"
+if age -d -i "$private/key" "$private/damaged.age" >/dev/null 2>&1; then exit 1; fi
+docker exec "$CI_POSTGRES" createdb -U study recovered
+age -d -i "$private/key" "$archive/database.age" |
+  docker exec -i "$CI_POSTGRES" pg_restore -U study --no-owner --exit-on-error --single-transaction -d recovered
+for table in $(docker exec "$CI_POSTGRES" psql -XqAt -U study -d study -c "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'academy_%'"); do
+    sql="SELECT item FROM (SELECT row_to_json(t)::text AS item FROM $table AS t) s ORDER BY item COLLATE \"C\""
+    expected="$(docker exec "$CI_POSTGRES" psql -XqAt -v ON_ERROR_STOP=1 -U study -d study -c "$sql" | sha256sum)"
+    actual="$(docker exec "$CI_POSTGRES" psql -XqAt -v ON_ERROR_STOP=1 -U study -d recovered -c "$sql" | sha256sum)"
+    test "$expected" = "$actual"
+done
+echo "Encrypted recovery verified against application tables"
+rm -rf -- "$private"
+trap - EXIT
 
 # Launch the built image on loopback only. Forwarded HTTPS models the trusted proxy.
 export SECRET_KEY
