@@ -61,6 +61,8 @@ python tests/traceability.py
 python tests/concurrency.py
 ```
 
+For desktop rendering checks, run `python tests/office.py` after the browser and authoring tests in the same fresh local QA directory with LibreOffice, pdftotext and pdftoppm installed. Use only the generated synthetic fixtures. The script verifies text and page counts in two documents and a presentation. Keep desktop rendering outside the web service. See [export evidence](docs/release.md#desktop-rendering).
+
 CI uses PostgreSQL 17, attaches the public browser audit, builds the container, restores synthetic records and checks the image using the restored database. Local browser captures and exported fixtures are in the ignored qa-output directory. The [workflow](.github/workflows/ci.yml) builds and tests without deploying. The [run list](https://github.com/msrajput08/AcadSphere/actions/workflows/ci.yml) shows results by revision.
 
 ## Project guide

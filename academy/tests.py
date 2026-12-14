@@ -239,6 +239,46 @@ class Academy(TestCase):
         for formula in ("2H2O", "Na+", "H0", "Fe(OH", "()2"):
             self.assertRaises(ValueError, parse, formula)
 
+    def test_multiple_slide_objects(self):
+        from PIL import Image
+
+        image = io.BytesIO()
+        Image.new("RGB", (64, 32), "white").save(image, format="PNG")
+        src = "data:image/png;base64," + base64.b64encode(image.getvalue()).decode()
+        blocks = (
+            f'<h2>Evidence</h2><p>Measured length</p><img alt="First plot" src="{src}"><img alt="Second plot" src="{src}"><table><tr><th>Reading</th></tr>'
+            + "".join(f"<tr><td>Entry {j}</td></tr>" for j in range(10))
+            + "</table><table><tr><td>Last grid</td></tr></table>"
+        )
+        payload = self.post(
+            "export",
+            "convert",
+            title="Test",
+            format="pptx",
+            html=blocks,
+            slides=[dict(html=blocks, notes="Examine the units")],
+        )
+        result = self.post(
+            "import", "convert", ext="pptx", data=base64.b64encode(payload).decode()
+        )
+        self.assertEqual(len(result["slides"]), 5)
+        self.assertEqual(result["html"].count("<table>"), 3)
+        self.assertEqual(result["html"].count("<img "), 2)
+        self.assertIn("Second plot", result["html"])
+        self.assertIn("Last grid", result["html"])
+        self.assertEqual(result["slides"][0]["notes"], "Examine the units")
+        for j in range(10):
+            self.assertIn(f"Entry {j}", result["html"])
+        self.post(
+            "export",
+            "convert",
+            title="Limit",
+            format="pptx",
+            status=400,
+            html="",
+            slides=[dict(html="<h2>Too many</h2>")] * 121,
+        )
+
     def test_conversion(self):
         for ext in ["docx", "pptx"]:
             html = "<h2>Experiment</h2><p>15.2 m/s</p><table><tr><td>time</td></tr></table>"

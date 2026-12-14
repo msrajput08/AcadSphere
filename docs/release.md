@@ -28,7 +28,7 @@ The [27-section requirement matrix](acceptance.md) contains 1,044 entries includ
 
 ## What ran
 
-* Node tests executed 82 defaults, 526 finite control cases and two expected rejections. The analytical checks cover selected model families, input parsing and algorithm outcomes. Django executed 19 tests locally, including denied transitions and webhook replay. Migration checks reported no drift.
+* Node tests executed 82 defaults, 526 finite control cases and two expected rejections. The analytical checks cover selected model families, input parsing and algorithm outcomes. Django executed 20 tests locally, including denied transitions and webhook replay. Migration checks reported no drift.
 * An overlapping SQLite sync and quota write exposed a lock-upgrade error. Local SQLite transactions now acquire the writer reservation before reading. The [concurrency regression](../tests/concurrency.py) starts eight writers together. Exactly 29 of 64 requests entered the configured bucket and one warning was stored. This checks admission integrity, not throughput.
 * The Chromium sitemap traversal loaded 139 candidate routes. Each model was stepped, reset and recorded. Each template's rendered headings matched its guide. Sixteen diagram workflows exported SVG and PNG, exercised step changes, and checked mobile overflow. The public audit sampled 29 routes at 1366 × 900, 768 × 1024 and 390 × 844, each in light and dark mode. No page-width overflow in 174 captures. Zero reported axe violations in the 116 scanned desktop and mobile states. The signed-in sample checks add 36 scans across three roles, including a teacher's linked class. These are automated checks of the rendered states only.
 * The theme regression test compares 33 restored light screenshots against their initial state in the same browser. Fewer than 0.12% of pixels changed in the worst pair using a 32-level per-channel tolerance and a 2% failure threshold. The sample does not compare separate browser releases. Manual screenshot inspection caught wrapped grade headings on phones. Small panels now switch to label/value rows. See [mobile team view](screenshots/teaching-analytics.webp).
@@ -60,6 +60,18 @@ The chart now moves two SVG markers and the build preloads the relevant modules.
 | Spherical mirrors | Check positive and negative image distances and a focal singularity under the [paraxial approximation](https://openstax.org/books/university-physics-volume-3/pages/2-2-spherical-mirrors). |
 | Other examples | Check branch current sums, isotope-independent mass calculations on simple formulas, equilibrium mass balance, orbital scaling, definite integral approximations, truth tables and sorting outputs. No validation against laboratory or observational measurements. |
 | Document export | Tests parse the OOXML package, identify image and text, footnote and endnote parts, reimport notes and formatted content, check Markdown, TXT and HTML notes, and inspect PPTX notes and titles. Print preview checks manual page breaks. No desktop Word, PowerPoint or print-fidelity certification. |
+
+## Desktop rendering
+
+[Office checks](../tests/office.py) ran locally with LibreOfficeDev 26.8.0.0.alpha0 and Poppler on three fresh synthetic exports. The browser suite produced the lab and slide deck. The authoring suite produced the annotated report. All three files rendered with the expected text and two pages each. The images below are captures from those exported files.
+
+| Export | First page | Second page | What to inspect |
+|---|---|---|---|
+| A4 lab report | [Figure and table](screenshots/office-lab-1.webp) | [Discussion](screenshots/office-lab-2.webp) | Check the simulated label, 40.775 m value, horizontal range and graph scale. |
+| A4 notes | [Heading and footnote](screenshots/office-annotations-1.webp) | [Endnote](screenshots/office-annotations-2.webp) | Internal heading links use generated Word bookmarks. Reimport retained the target and editing it refreshed the reference. |
+| Presentation | [Range](screenshots/office-slides-1.webp) | [Assumptions](screenshots/office-slides-2.webp) | Text, slide order and independent editable titles. Speaker notes are checked in the PPTX package. |
+
+A separate automated round trip checks a slide containing two images and two tables. The exporter continues visual objects onto additional slides and repeats the header on a split table. This can change slide count. Notes stay on the first slide of a group. Generated decks are limited to 120 slides. Free-positioned designs, embedded fonts, native equation objects, complex merged cells and exhaustive desktop compatibility remain outside this validation. Microsoft Word and PowerPoint were not exercised. The separate rendering script is a local check. CI covers the conversion and browser fixtures.
 
 ## Release responsibilities
 

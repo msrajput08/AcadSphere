@@ -58,17 +58,25 @@ with sync_playwright() as w:
             and "Endnotes" in content
         ), fmt
     path = export(p, "docx")
+    (out / "annotations.docx").write_bytes(path.read_bytes())
     with zipfile.ZipFile(path) as z:
         assert b"Instrument tolerance" in z.read("word/footnotes.xml")
         assert b"&lt;footnote&gt; &amp; method" in z.read("word/endnotes.xml")
         assert b"endnoteReference" in z.read("word/document.xml")
         assert b"footnoteReference" in z.read("word/document.xml")
+        assert b'w:anchor="SQ_1"' in z.read("word/document.xml")
+        assert b'w:name="SQ_1"' in z.read("word/document.xml")
     p.click("#import")
     p.set_input_files("[name=file]", path)
     p.select_option("[name=mode]", "Replace")
     p.click("#promptForm button")
     p.wait_for_selector(".tiptap strong:has-text('Second page')")
     assert "tolerance" in p.inner_text("#bottomNotes")
+    p.wait_for_selector(".tiptap [data-academic=reference][data-target=SQ_1]")
+    p.locator(".tiptap").evaluate(
+        "el=>el.editor.commands.insertContentAt(1,'Follow-up ')"
+    )
+    p.wait_for_selector(".tiptap [data-academic=reference]:has-text('Follow-up')")
     assert "Review the <footnote> & method" in p.inner_text("#endNotes")
     print(
         "PASS linked heading, page break, footnote preview and native DOCX round trip"

@@ -116,9 +116,21 @@ def unpack(ext, data):
                 align = {0: "left", 1: "center", 2: "right", 3: "justify"}.get(
                     part.alignment, "left"
                 )
-                out.append(f'<{tag} style="text-align:{align}">')
+                marker = ""
+                for bookmark in part._p.iter(qn("w:bookmarkStart")):
+                    name = bookmark.get(qn("w:name"), "")
+                    if re.fullmatch(r"SQ_[0-9]{1,8}", name):
+                        marker = f' data-anchor="{name}"'
+                        break
+                out.append(f'<{tag}{marker} style="text-align:{align}">')
                 media = []
                 for item in part.iter_inner_content():
+                    anchor = getattr(item, "fragment", "")
+                    if re.fullmatch(r"SQ_[0-9]{1,8}", anchor) and not item.address:
+                        out.append(
+                            f'<span data-academic="reference" data-target="{anchor}">{e(item.text)}</span>'
+                        )
+                        continue
                     for run in getattr(item, "runs", [item]):
                         fragment = e(run.text).replace("\n", "<br>")
                         for flag, key in [
@@ -193,10 +205,11 @@ def unpack(ext, data):
         def shape(sh):
             if sh.has_table:
                 return tbl([[c.text for c in row.cells] for row in sh.table.rows])
-            if sh.has_text_frame:
+            if sh.has_text_frame and sh.text:
                 return para(sh.text, "h2" if sh == s.shapes.title else "p")
             if sh.shape_type == 13 and sh.image.ext in ("png", "jpg", "jpeg"):
-                return f'<img alt="" src="data:{sh.image.content_type};base64,{base64.b64encode(sh.image.blob).decode()}">'
+                desc = sh._element.nvPicPr.cNvPr.get("descr", "")
+                return f'<img alt="{e(desc)}" src="data:{sh.image.content_type};base64,{base64.b64encode(sh.image.blob).decode()}">'
             return ""
 
         for s in Presentation(stream).slides:
@@ -340,6 +353,29 @@ def export(d):
                 f'<w:{kind} w:id="{n}"><w:p><w:r><w:{kind}Ref/></w:r><w:r><w:t xml:space="preserve"> {e(text)}</w:t></w:r></w:p></w:{kind}>'
             )
 
+        # Generate safe, unique Word identifiers. Never place document-supplied
+        # text in a field instruction or an external hyperlink target.
+        bookmarks = {}
+        for element in s.find_all(
+            ["p", "h1", "h2", "h3", "h4", "h5", "h6"], recursive=False
+        ):
+            anchor = element.get("data-anchor")
+            if anchor and anchor not in bookmarks:
+                bookmarks[anchor] = (len(bookmarks) + 1, element)
+
+        def mark(paragraph, element):
+            item = bookmarks.get(element.get("data-anchor"))
+            if not item or item[1] is not element:
+                return
+            number = str(item[0])
+            start = OxmlElement("w:bookmarkStart")
+            start.set(qn("w:id"), number)
+            start.set(qn("w:name"), "SQ_" + number)
+            end = OxmlElement("w:bookmarkEnd")
+            end.set(qn("w:id"), number)
+            paragraph._p.insert(1 if paragraph._p.pPr is not None else 0, start)
+            paragraph._p.append(end)
+
         for x in s.children:
             if x.name == "table":
                 rows = x.find_all("tr")
@@ -372,7 +408,7 @@ def export(d):
                         style="List Bullet" if x.name == "ul" else "List Number",
                     )
             elif x.name and re.fullmatch("h[1-6]", x.name):
-                doc.add_heading(x.get_text(), int(x.name[1]))
+                mark(doc.add_heading(x.get_text(), int(x.name[1])), x)
             elif x.name:
                 p = doc.add_paragraph()
                 for a in x.descendants:
@@ -384,6 +420,18 @@ def export(d):
                             note(
                                 p, host.get("data-note", ""), host.get("data-academic")
                             )
+                            continue
+                        target = bookmarks.get(host.get("data-target"))
+                        if host.get("data-academic") == "reference" and target:
+                            from docx.shared import RGBColor
+
+                            link = OxmlElement("w:hyperlink")
+                            link.set(qn("w:anchor"), "SQ_" + str(target[0]))
+                            run = p.add_run(str(a))
+                            run.underline = True
+                            run.font.color.rgb = RGBColor(16, 90, 73)
+                            link.append(run._r)
+                            p._p.append(link)
                             continue
                         r = p.add_run(str(a))
                         r.font.superscript = bool(a.find_parent("sup"))
@@ -406,6 +454,7 @@ def export(d):
                 for i, align in enumerate(("left", "center", "right", "justify")):
                     if align in x.get("style", ""):
                         p.alignment = i
+                mark(p, x)
             elif str(x).strip():
                 doc.add_paragraph(str(x))
         for kind, footnotes in annotations.items():
@@ -437,10 +486,35 @@ def export(d):
         from pptx.util import Inches, Pt
         from pptx.dml.color import RGBColor
 
+        from pptx.enum.shapes import MSO_SHAPE
+        from pptx.enum.text import MSO_AUTO_SIZE, MSO_ANCHOR, PP_ALIGN
+        from textwrap import wrap
+
         prs = Presentation()
         prs.slide_width = Inches(13.333)
+        if not 1 <= len(d["slides"]) <= 120:
+            raise ValueError
+
+        def text_box(
+            shape, content, top, height, size, color, width=11.85, heading=False
+        ):
+            shape.left = Inches(0.70)
+            shape.width = Inches(width)
+            shape.top = Inches(top)
+            shape.height = Inches(height)
+            frame = shape.text_frame
+            frame.vertical_anchor = MSO_ANCHOR.TOP
+            frame.word_wrap = True
+            frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+            frame.text = content
+            for paragraph in frame.paragraphs:
+                paragraph.alignment = PP_ALIGN.LEFT
+                paragraph.font.size = Pt(size)
+                paragraph.font.name = "Georgia" if heading else "Arial"
+                paragraph.font.color.rgb = color
+                paragraph.space_after = Pt(5)
+
         for slide in d["slides"]:
-            page = prs.slides.add_slide(prs.slide_layouts[6])
             body = soup(slide["html"])
             title = body.find(["h1", "h2", "h3"])
             if (
@@ -450,56 +524,127 @@ def export(d):
             ):
                 title = body.p
             head = title.extract().get_text() if title else d["title"]
-            grid = body.table.extract() if body.table else None
-            for txt, y, sz in [
-                (head, 0.55, 34),
-                (body.get_text("\n", strip=True), 1.65, 21),
-            ]:
-                tf = page.shapes.add_textbox(
-                    Inches(0.7),
-                    Inches(y),
-                    Inches(6 if (body.img or grid) and y > 1 else 11.8),
-                    Inches(5),
-                ).text_frame
-                tf.word_wrap = True
-                tf.text = txt
-                for p in tf.paragraphs:
-                    p.font.size = Pt(sz)
-                    p.font.color.rgb = RGBColor(24, 64, 55)
-            if grid:
+            # Keep multiple visual objects on editable continuation slides.
+            visuals = []
+            for obj in list(body.find_all(["img", "table"])):
+                if obj.name == "img":
+                    visuals.append(("image", obj.extract()))
+                    continue
                 rows = [
-                    [c.get_text(" ", strip=True) for c in r.find_all(["th", "td"])]
-                    for r in grid.find_all("tr")
+                    [
+                        c.get_text(" ", strip=True)
+                        for c in row.find_all(["th", "td"], recursive=False)
+                    ]
+                    for row in obj.find_all("tr")
                 ]
-                cols = max(map(len, rows))
-                if not 1 <= cols <= 30 or len(rows) > 100:
+                if not rows or not 1 <= max(map(len, rows)) <= 30 or len(rows) > 100:
                     raise ValueError
-                table = page.shapes.add_table(
-                    len(rows),
-                    cols,
-                    Inches(7),
-                    Inches(1.65),
-                    Inches(5.4),
-                    Inches(2.25 if body.img else 4.5),
-                ).table
-                for i, row in enumerate(rows):
-                    for j, v in enumerate(row):
-                        cell = table.cell(i, j)
-                        cell.text = v
-                        cell.text_frame.paragraphs[0].font.size = Pt(14)
-            if body.img:
-                image = page.shapes.add_picture(
-                    picture(body.img),
-                    Inches(7),
-                    Inches(4.1 if grid else 1.65),
-                    width=Inches(5.4),
+                step = 7
+                header = bool(obj.find("tr").find("th"))
+                while rows:
+                    visuals.append(("grid", rows[:step]))
+                    if len(rows) <= step:
+                        break
+                    rows = (rows[:1] if header else []) + rows[step:]
+                obj.extract()
+            chunks = []
+            lines = []
+            width = 39 if visuals else 70
+            for block in body.get_text("\n", strip=True).splitlines():
+                for ln in wrap(
+                    block, width, break_long_words=False, break_on_hyphens=False
+                ):
+                    lines.append(ln)
+                    if len(lines) >= 10:
+                        chunks.append("\n".join(lines))
+                        lines = []
+            if lines:
+                chunks.append("\n".join(lines))
+            total = max(len(chunks), len(visuals), 1)
+            if len(prs.slides) + total > 120:
+                raise ValueError
+            for ix in range(total):
+                page = prs.slides.add_slide(prs.slide_layouts[5])
+                text = chunks[ix] if ix < len(chunks) else ""
+                kind, obj = visuals[ix] if ix < len(visuals) else (None, None)
+                rule = page.shapes.add_shape(
+                    MSO_SHAPE.RECTANGLE,
+                    Inches(0.8),
+                    Inches(0.52),
+                    Inches(0.78),
+                    Inches(0.065),
                 )
-                target = Inches(2.8 if grid else 5)
-                if image.height > target:
-                    image.width = int(image.width * target / image.height)
-                    image.height = target
-            page.notes_slide.notes_text_frame.text = slide.get("notes", "")
+                rule.fill.solid()
+                rule.fill.fore_color.rgb = RGBColor(18, 115, 90)
+                rule.line.fill.background()
+                text_box(
+                    page.shapes.title,
+                    head + (" · " + str(ix + 1) + "/" + str(total) if ix else ""),
+                    0.74,
+                    1.38,
+                    34 if len(head) < 45 else 26,
+                    RGBColor(14, 76, 62),
+                    heading=True,
+                )
+                if text:
+                    box = page.shapes.add_textbox(0, 0, 0, 0)
+                    text_box(
+                        box,
+                        text,
+                        2.2,
+                        4.67,
+                        21,
+                        RGBColor(38, 59, 54),
+                        5.5 if kind else 11.85,
+                    )
+                left = Inches(6.55 if text else 0.8)
+                space = Inches(5.95 if text else 11.72)
+                if kind == "grid":
+                    cols = max(map(len, obj))
+                    table = page.shapes.add_table(
+                        len(obj),
+                        cols,
+                        left,
+                        Inches(2.17),
+                        space,
+                        Inches(min(4.4, 0.59 * len(obj))),
+                    ).table
+                    for i, row in enumerate(obj):
+                        for j, value in enumerate(row):
+                            cell = table.cell(i, j)
+                            cell.text = value
+                            cell.fill.solid()
+                            cell.fill.fore_color.rgb = (
+                                RGBColor(14, 84, 68)
+                                if i == 0
+                                else (
+                                    RGBColor(238, 246, 243)
+                                    if i % 2
+                                    else RGBColor(249, 251, 248)
+                                )
+                            )
+                            for paragraph in cell.text_frame.paragraphs:
+                                paragraph.font.size = Pt(14 if cols < 6 else 11)
+                                paragraph.font.bold = i == 0
+                                paragraph.font.color.rgb = (
+                                    RGBColor(255, 255, 255)
+                                    if i == 0
+                                    else RGBColor(18, 51, 44)
+                                )
+                if kind == "image":
+                    image = page.shapes.add_picture(
+                        picture(obj), left, Inches(2.15), width=space
+                    )
+                    target = Inches(4.65)
+                    if image.height > target:
+                        image.width = int(image.width * target / image.height)
+                        image.height = target
+                        image.left = left + (space - image.width) // 2
+                    image._element.nvPicPr.cNvPr.set("descr", obj.get("alt", "")[:1000])
+                if ix == 0:
+                    page.notes_slide.notes_text_frame.text = slide.get("notes", "")
         prs.save(buf)
+
     else:
         raise ValueError
     return buf.getvalue()
