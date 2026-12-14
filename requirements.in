@@ -16,3 +16,4 @@ periodictable
 sympy
 black
 django-otp
+pypdfium2

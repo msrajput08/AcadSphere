@@ -165,7 +165,7 @@ def worker(op, d):
         raise ValueError(
             "Check the neutral formula or equation."
             if op == "chem"
-            else "Unable to convert this file. Check the format, size, selectable text and embedded objects."
+            else "Unable to convert this file. Use a passive file under 4.5 MB, with at most eight scanned pages per PDF. Remove encryption, macros and embedded files."
         )
     if op == "export":
         response = HttpResponse(result, content_type="application/octet-stream")

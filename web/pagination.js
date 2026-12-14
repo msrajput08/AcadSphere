@@ -54,7 +54,10 @@ export async function paginate(layout) {
   };
   const overflow = () => sheet.scrollHeight > sheet.clientHeight + 1;
   function append(block) {
-    if (block.tagName === "HR") {
+    if (
+      block.tagName === "HR" ||
+      block.querySelector('[data-academic="section"]')
+    ) {
       newPage();
       return;
     }
@@ -120,7 +123,11 @@ export async function paginate(layout) {
       .querySelectorAll(".peerCaret,.ProseMirror-widget")
       .forEach((x) => x.remove());
     let table = block.matches("table") ? block : block.querySelector("table");
-    if (!table || table.rows.length < 2) {
+    if (
+      !table ||
+      table.rows.length < 2 ||
+      table.querySelector('[rowspan]:not([rowspan="1"])')
+    ) {
       append(block);
       continue;
     }

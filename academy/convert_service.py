@@ -12,7 +12,11 @@ def local(op, payload):
     proc = subprocess.run(
         [sys.executable, str(Path(__file__).resolve().with_name("worker.py")), op],
         input=payload,
-        env={"OPENBLAS_NUM_THREADS": "1", "PYTHONDONTWRITEBYTECODE": "1"},
+        env={
+            "OPENBLAS_NUM_THREADS": "1",
+            "OMP_THREAD_LIMIT": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        },
         cwd="/tmp",
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,

@@ -164,16 +164,51 @@ function apply() {
   $("#foot").textContent = layout.footer;
 }
 function format() {
+  const profiles = new Map([
+    [
+      "Double-spaced manuscript",
+      { font: "Times New Roman", spacing: 2, size: 12, margin: 25.4 },
+    ],
+    [
+      "Compact technical report",
+      { font: "Arial", spacing: 1.15, size: 11, margin: 20 },
+    ],
+    [
+      "Thesis draft",
+      { font: "Times New Roman", spacing: 1.5, size: 12, margin: 30 },
+    ],
+  ]);
+  const pref = "profiles:" + (user?.id || "guest");
+  const saved = JSON.parse(localStorage.getItem(pref) || "[]");
+  for (const [k, v] of saved) profiles.set(k, v);
   modal(
     "Page layout",
     form(
       "layout",
-      select(
-        "font",
-        titles.font,
-        ["Source", "Times New Roman", "Georgia", "Arial", "Inter"],
-        layout.font,
-      ) +
+      (slides
+        ? select(
+            "master",
+            "PowerPoint layout",
+            ["Lecture", "Seminar", "Section"],
+            layout.master,
+          )
+        : select("profileName", "Formatting profile", [
+            "Current settings",
+            ...profiles.keys(),
+          ]) +
+          field(
+            "saveName",
+            "Save these settings as a profile on this device (optional)",
+            "",
+            "text",
+            'maxlength="60"',
+          )) +
+        select(
+          "font",
+          titles.font,
+          ["Source", "Times New Roman", "Georgia", "Arial", "Inter"],
+          layout.font,
+        ) +
         ["size", "spacing", "margin"]
           .map((k, i) =>
             field(
@@ -184,7 +219,7 @@ function format() {
               [
                 'min="8" max="28" required',
                 'min="1" max="3" step=".05" required',
-                'min="10" max="40" required',
+                'min="10" max="40" step=".1" required',
               ][i],
             ),
           )
@@ -204,9 +239,30 @@ function format() {
       padding: f.margin.value + "px",
     });
   }
+  on(
+    "[name=profileName]",
+    (ev) => {
+      const choice = profiles.get(ev.target.value) || layout;
+      for (const k of ["size", "font", "margin", "spacing"])
+        $("#layout").elements[k].value = choice[k];
+      preview();
+    },
+    "change",
+  );
   $("#layout").oninput = preview;
   preview();
-  submit("#layout", ({ remember, ...d }) => {
+  submit("#layout", ({ remember, saveName, profileName, ...d }) => {
+    if (saveName?.trim()) {
+      const custom = new Map(saved);
+      const { size, font, margin, spacing } = d;
+      custom.set("Custom · " + saveName.trim(), {
+        size,
+        font,
+        margin,
+        spacing,
+      });
+      localStorage.setItem(pref, JSON.stringify([...custom].slice(-40)));
+    }
     layout = { ...layout, ...d };
     if (remember) localStorage.layout = JSON.stringify(d);
     apply();
@@ -384,6 +440,49 @@ function ask(label, body, fn, button = "Insert") {
     dialog.close();
   });
 }
+function reviewChanges() {
+  const changes = [];
+  editor.state.doc.descendants((node, pos) => {
+    if (node.attrs.academic === "revision") changes.push({ pos, node });
+  });
+  if (!changes.length) return toast("There are no pending changes.");
+  modal(
+    "Review changes",
+    changes
+      .map(
+        ({ node }, i) =>
+          '<div class="item"><p><del>' +
+          e(node.attrs.target) +
+          "</del> <ins>" +
+          e(node.attrs.note) +
+          '</ins></p><div class="actions"><button data-accept="' +
+          i +
+          '">Accept</button><button data-reject="' +
+          i +
+          '">Reject</button></div></div>',
+      )
+      .join(""),
+  );
+  all("[data-accept],[data-reject]").forEach((b) =>
+    on(b, () => {
+      const { node, pos } =
+        changes[Number(b.dataset.accept ?? b.dataset.reject)];
+      if (!editor.state.doc.nodeAt(pos)?.eq(node))
+        return toast("Document changed. Reopen Review changes.");
+      const value = b.hasAttribute("data-accept")
+        ? node.attrs.note
+        : node.attrs.target;
+      const tr = editor.state.tr;
+      editor.view.dispatch(
+        value
+          ? tr.insertText(value, pos, pos + node.nodeSize)
+          : tr.delete(pos, pos + node.nodeSize),
+      );
+      dialog.close();
+      if (changes.length > 1) reviewChanges();
+    }),
+  );
+}
 function insertMenu() {
   let buttons = [
     "Equation",
@@ -406,6 +505,11 @@ function insertMenu() {
     "Footnote",
     "Cross-reference",
     "Format selection",
+    "Merge selected cells",
+    "Split cell",
+    "Next section",
+    "Suggest replacement",
+    "Review changes",
   ];
   modal(
     "Insert and edit",
@@ -421,6 +525,70 @@ function insertMenu() {
     on(b, () => {
       dialog.close();
       const cmd = () => editor.chain().focus();
+      if (i === 20 || i === 21) {
+        if (!(i === 20 ? cmd().mergeCells().run() : cmd().splitCell().run()))
+          toast(
+            i === 20
+              ? "Select adjacent table cells first."
+              : "Choose a merged cell first.",
+          );
+      }
+      if (i === 22)
+        cmd()
+          .insertContent({
+            type: "paragraph",
+            content: [
+              {
+                type: "academic",
+                attrs: { academic: "section", label: "Section break" },
+              },
+            ],
+          })
+          .run();
+      if (i === 23) {
+        const { from, to, $from, $to } = editor.state.selection;
+        if (
+          from === to ||
+          to - from > 1500 ||
+          !$from.sameParent($to) ||
+          !$from.parent.isTextblock
+        )
+          return toast("Select up to 1,500 characters within one paragraph.");
+        const original = editor.state.doc.textBetween(from, to);
+        if (original.length !== to - from)
+          return toast("Select plain text without fields.");
+        ask(
+          "Suggest a replacement",
+          "<p>" +
+            e(original) +
+            "</p>" +
+            field(
+              "suggestion",
+              "Replacement text (leave empty for deletion)",
+              original,
+              "area",
+              'maxlength="1500"',
+            ),
+          (d) => {
+            if (d.suggestion === original)
+              throw Error(
+                "Change the wording or clear it to suggest a deletion.",
+              );
+            if (editor.state.doc.textBetween(from, to) !== original)
+              throw Error("This passage changed. Select it again.");
+            editor.commands.setTextSelection({ from, to });
+            insertField(
+              editor,
+              "revision",
+              original + " → " + (d.suggestion || "[delete]"),
+              original,
+              d.suggestion,
+            );
+          },
+          "Suggest",
+        );
+      }
+      if (i === 24) reviewChanges();
       if (i === 17)
         ask(
           "Footnote",
@@ -598,7 +766,7 @@ function insertMenu() {
 async function loadImport() {
   ask(
     "Import a working copy",
-    "<p>Extract text and simple tables. Layout, equations, media and comments can be lost. Scanned PDFs need OCR first. Keep your original.</p>" +
+    "<p>Extract text and simple tables. Layout, equations, media and comments can be lost. English OCR runs for up to eight scanned pages. Check symbols and numbers. Keep your original.</p>" +
       field(
         "file",
         "File up to 4.5 MB",
@@ -609,6 +777,39 @@ async function loadImport() {
       select("mode", "Placement", ["Append", "Replace"]),
     async (d, f) => {
       const a = await convert(f.elements.file.files[0]);
+      let report = $("#importNotice");
+      if (!report) {
+        report = document.createElement("p");
+        report.id = "importNotice";
+        report.className = "hint noprint";
+        report.setAttribute("role", "status");
+        $(".desk").before(report);
+      }
+      report.textContent = [
+        a.ocr?.length
+          ? "English OCR on pages " +
+            a.ocr
+              .map(
+                (x) =>
+                  x.page +
+                  " (" +
+                  (x.recognized ? x.confidence + "/100" : "no text") +
+                  ")",
+              )
+              .join(", ") +
+            ". Check all detected text and numbers."
+          : "",
+        ...(a.warnings || []),
+      ]
+        .filter(Boolean)
+        .join(" ");
+      report.hidden = !report.textContent;
+      if (!slides && d.mode === "Replace" && a.layout) {
+        for (const key of ["font", "size", "spacing", "header", "footer"])
+          if (a.layout[key] != null) layout[key] = a.layout[key];
+        if (a.margin >= 10 && a.margin <= 40) layout.margin = a.margin;
+        apply();
+      }
       if (slides && a.slides) {
         snapshot();
         deck = d.mode === "Replace" ? a.slides : deck.concat(a.slides);
@@ -625,7 +826,7 @@ async function exportFile() {
   let body = snapshot();
   modal(
     "Export a copy",
-    '<p>Use print preview to save a PDF. Word and PowerPoint simplify rich layout and show math as LaTeX. PowerPoint splits long slides, images and tables across slides. Notes stay on the first part. The exported deck can have up to 120 slides.</p><div class="actions">' +
+    '<p>Use print preview to save a PDF. Word supports basic fractions, roots and scripts. Complex TeX and slide equations export as source text. Review layout before submitting. PowerPoint splits long slides, images and tables across slides. Notes stay on the first part. The exported deck can have up to 120 slides.</p><div class="actions">' +
       (slides ? ["pptx", "pdf"] : ["docx", "pdf", "md", "txt", "html"])
         .map(
           (v) =>

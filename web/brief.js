@@ -18,7 +18,29 @@ export function proposals(input) {
       )
     )
       continue;
+    if (
+      /\b(choose|optional|either|illustration|for instance|suggested|excluding|not to exceed .+ or|instead of)\b/i.test(
+        line,
+      )
+    )
+      continue;
     let s = line.replace(/(?<=\d),(?=\d{3}\b)/g, "");
+    const tolerance = s.match(
+      /\b(\d{2,6})\s*(?:words?\s*)?\(?\s*(?:±|\+\s*\/\s*-)\s*(\d{1,2})\s*%\s*\)?/i,
+    );
+    if (tolerance && /\bwords?\b/i.test(s) && +tolerance[2] <= 50) {
+      add(
+        "min",
+        Math.ceil((+tolerance[1] * (100 - Number(tolerance[2]))) / 100),
+        line,
+      );
+      add(
+        "max",
+        Math.floor((+tolerance[1] * (100 + Number(tolerance[2]))) / 100),
+        line,
+      );
+      continue;
+    }
     const range = s.match(
       /\b(\d{1,6})\s*(?:-|–|—|to|and)\s*(\d{1,6})\s*words?\b/i,
     );
@@ -117,5 +139,15 @@ export function proposals(input) {
       add(m[2].toLowerCase().replace(/s?$/, "s"), +m[1], line);
     }
   }
-  return values.slice(0, 40);
+  const keys = new Map();
+  for (const item of values) keys.set(item.key, (keys.get(item.key) || 0) + 1);
+  const low = values.find((x) => x.key === "min"),
+    high = values.find((x) => x.key === "max");
+  return values
+    .filter(
+      (item) =>
+        keys.get(item.key) === 1 &&
+        !(["min", "max"].includes(item.key) && low?.value > high?.value),
+    )
+    .slice(0, 40);
 }

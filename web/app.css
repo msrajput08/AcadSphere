@@ -1538,3 +1538,7 @@ body.previewing #print {
     text-align: end;
   }
 }
+
+[data-academic="revision"] { border-bottom: 2px dashed var(--accent); background:var(--panel); font-weight:600 }
+[data-academic="section"] { display:block; border-block:1px dashed var(--soft); font-size:.9rem;text-align:center;color:var(--soft) }
+#importNotice {border-inline-start:3px solid var(--accent);padding:10px 14px;overflow-wrap:anywhere}

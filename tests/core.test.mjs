@@ -25,3 +25,6 @@ import {proposals} from "../web/brief.js";
  assert.deepEqual(proposals("Headings: Arial 16 pt. Worth 12 points. Use 11 pt or 12 pt.").filter(x=>["font","size","spacing"].includes(x.key)),[]);
  console.log("PASS typography and margin suggestions, ambiguous sizes withheld");
 }
+assert.deepEqual(proposals("Write 1,200 words (±10%).").map(x=>x.value),[1080,1320]);
+assert.deepEqual(proposals("At least 500 words. At most 250 words."),[]);
+assert.deepEqual(proposals("Maximum 100 words. Maximum 300 words."),[]);

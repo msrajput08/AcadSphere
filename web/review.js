@@ -86,8 +86,29 @@ const rules = (r = {}) =>
     r.format,
   ) +
   "</div>";
+function scanNotice(body) {
+  return (
+    "English OCR · " +
+    body.ocr
+      .map(
+        ({ page, confidence, recognized }) =>
+          "page " +
+          page +
+          " (" +
+          (recognized
+            ? "engine score " + confidence + "/100"
+            : "no text recovered") +
+          ")",
+      )
+      .join(", ") +
+    ". Verify all text, equations and page structure against the original."
+  );
+}
 function textOf(html) {
   const doc = new DOMParser().parseFromString(clean(html), "text/html");
+  for (const br of doc.querySelectorAll("br")) br.replaceWith("\n");
+  for (const cell of doc.querySelectorAll("th,td")) cell.append(" ");
+  for (const row of doc.querySelectorAll("tr")) row.append("\n");
   return [...doc.body.children]
     .map(
       (a) =>
@@ -187,14 +208,21 @@ function assess(body, r, explicit) {
     ).exec(text);
     add(
       "Question " + i,
-      hit ? true : false,
+      hit
+        ? /^#*\s*(?:Q(?:uestion)?\s*)?\d+[.):]?\s*$/i.test(hit[0]) ||
+          !/\bQ(?:uestion)?\s*\d+/i.test(hit[0])
+          ? null
+          : true
+        : false,
       hit
         ? "Response label on line " +
             locate(hit.index, 0).line +
             ": " +
             hit[0].slice(0, 100)
         : "No response label found for Q" + i,
-      "Check the numbering and include a response.",
+      hit
+        ? "Confirm this is an answer rather than a heading or numbered list."
+        : "Check the numbering and include a response.",
     );
     if (hit) checks.at(-1).position = locate(hit.index, hit[0].length);
   }
@@ -228,6 +256,18 @@ function assess(body, r, explicit) {
   ]) {
     if (!r[key]) continue;
     const actual = body.layout?.[key];
+    const overrides = (body.overrides || []).filter(
+      ([k, n]) =>
+        k === key && normalize(String(n)) !== normalize(String(r[key])),
+    );
+    if (overrides.length)
+      add(
+        "Local formatting · " + name,
+        null,
+        "Different values in body text · " +
+          overrides.map((x) => x[1]).join(", "),
+        "Inspect emphasis and intentional style changes.",
+      );
     const match =
       actual == null
         ? null
@@ -245,6 +285,24 @@ function assess(body, r, explicit) {
       "Compare the Normal style or editor layout with the brief.",
     );
   }
+  if (r.margin && body.margins)
+    body.margins
+      .slice(1)
+      .forEach((m, i) =>
+        add(
+          "Section " + (i + 2) + " left margin",
+          m.left == null ? null : Math.abs(m.left - r.margin) < 0.2,
+          m.left == null ? "Inherited" : m.left + " mm",
+          "Compare this section with the brief.",
+        ),
+      );
+  if (doc.querySelector("[data-academic=revision]"))
+    add(
+      "Pending revisions",
+      null,
+      "Tracked changes affect the word count.",
+      "Resolve changes before checking the final draft.",
+    );
   const headings = [...doc.querySelectorAll("h1,h2,h3,h4,h5,h6")];
   for (let i = 1; i < headings.length; i++) {
     const node = headings[i],
@@ -351,6 +409,24 @@ function assess(body, r, explicit) {
     );
   if (repeated)
     checks.at(-1).position = locate(repeated.index, repeated[0].length);
+  // A page image is uncertain evidence even when the engine reports high confidence.
+  if (body.ocr?.length) {
+    for (const rule of checks) {
+      if (
+        !["File format", "Maximum " + r.pages + " pages"].includes(
+          rule.requirement,
+        )
+      ) {
+        rule.status = "manual";
+        rule.evidence += " · Check the original scan.";
+      }
+    }
+    checks.unshift({
+      status: "manual",
+      requirement: "OCR review required",
+      evidence: scanNotice(body),
+    });
+  }
   return { checks, words };
 }
 function result(body, r, explicit) {
@@ -442,9 +518,13 @@ function checker() {
   on(
     "[name=brief]",
     async (ev) => {
-      $("#brief").textContent = textOf(
-        (await convert(ev.target.files[0])).html,
-      );
+      $("#brief").textContent = "Reading instructions…";
+      $("#candidates").replaceChildren();
+      const imported = await convert(ev.target.files[0]).catch((err) => {
+        $("#brief").textContent = err.message;
+        throw err;
+      });
+      $("#brief").textContent = textOf(imported.html);
       let list = proposals($("#brief").textContent);
       $("#candidates").innerHTML =
         list
@@ -461,6 +541,9 @@ function checker() {
               "</button></div>",
           )
           .join("") || "<small>No clear rules found. Enter them below.</small>";
+      if (imported.ocr?.length)
+        $("#brief").textContent =
+          scanNotice(imported) + "\n" + $("#brief").textContent;
       $("#candidates").onclick = (event) => {
         const btn = event.target.closest("[data-proposal]");
         if (!btn) return;
@@ -478,8 +561,18 @@ function checker() {
     "[name=file]",
     async (ev) => {
       let f = ev.target.files[0];
+      if (!f) return;
+      $("#findings").textContent = "Reading your document…";
+      const original = $("[name=work]").value;
+      const imported = await convert(f).catch((err) => {
+        $("#findings").textContent =
+          "Import failed. Your previous text is unchanged. " + err.message;
+        throw err;
+      });
+      if (f !== ev.target.files[0] || original !== $("[name=work]").value)
+        return;
       body = {
-        ...(await convert(f)),
+        ...imported,
         ext: f.name.split(".").pop().toLowerCase(),
       };
       $("[name=work]").value = textOf(body.html);

@@ -2,6 +2,14 @@
 
 import sys, resource, io, json, re, base64, csv, zipfile, math
 from html import escape as e
+from documents import (
+    inspect_office,
+    read_pdf,
+    office_table,
+    table_grid,
+    native_math,
+    read_math,
+)
 
 resource.setrlimit(resource.RLIMIT_AS, (1024**3, 1024**3))
 resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
@@ -27,6 +35,8 @@ def clean(html):
                 "data-target",
             },
             "img": {"src", "alt"},
+            "th": {"rowspan", "colspan"},
+            "td": {"rowspan", "colspan"},
             "a": {"href"},
         },
         attribute_filter=lambda tag, k, v: (
@@ -74,14 +84,8 @@ def unpack(ext, data):
     stream = io.BytesIO(data)
     if ext in ("docx", "xlsx", "pptx"):
         with zipfile.ZipFile(stream) as z:
-            if (
-                len(z.infolist()) > 800
-                or sum(x.file_size for x in z.infolist()) > 24 * 1024**2
-            ):
-                raise ValueError
+            inspect_office(z)
             for name in z.namelist():
-                if name.endswith((".xml", ".rels")):
-                    fromstring(z.read(name))
                 if name.lower().endswith((".bin", ".exe")) and not re.fullmatch(
                     r"(?:ppt|word|xl)/printerSettings/printerSettings\d+\.bin", name
                 ):
@@ -93,6 +97,10 @@ def unpack(ext, data):
 
         doc = Document(stream)
         out = []
+        warnings = [
+            "Review converted layout, list numbering, images and notes. The original file stays unchanged."
+        ]
+        overrides = set()
         from docx.oxml.ns import qn
 
         notes = {}
@@ -109,7 +117,7 @@ def unpack(ext, data):
         noteNo = {"footnote": 0, "endnote": 0}
         for part in doc.iter_inner_content():
             if isinstance(part, Table):
-                out.append(tbl([[c.text for c in r.cells] for r in part.rows]))
+                out.append(office_table(part))
             else:
                 level = re.fullmatch("Heading ([1-6])", part.style.name)
                 tag = "h" + level[1] if level else "p"
@@ -124,13 +132,60 @@ def unpack(ext, data):
                         break
                 out.append(f'<{tag}{marker} style="text-align:{align}">')
                 media = []
-                for item in part.iter_inner_content():
+                from docx.text.run import Run
+                from docx.text.hyperlink import Hyperlink
+
+                for child in part._p:
+                    if child.tag in (qn("m:oMath"), qn("m:oMathPara")):
+                        formula = read_math(child)
+                        out.append(
+                            f'<span data-type="inline-math" data-latex="{e(formula)}"></span>'
+                        )
+                        if (
+                            "Check imported equations against the original."
+                            not in warnings
+                        ):
+                            warnings.append(
+                                "Check imported equations against the original."
+                            )
+                        continue
+                    if child.tag in (qn("w:ins"), qn("w:del")):
+                        text = "".join(
+                            t.text or ""
+                            for t in child.iter()
+                            if t.tag in (qn("w:t"), qn("w:delText"))
+                        )
+                        if text:
+                            old, new = (
+                                (text, "") if child.tag == qn("w:del") else ("", text)
+                            )
+                            out.append(
+                                f'<span data-academic="revision" data-target="{e(old)}" data-note="{e(new)}">{e(old)} → {e(new)}</span>'
+                            )
+                        continue
+                    if child.tag == qn("w:r"):
+                        item = Run(child, part)
+                    elif child.tag == qn("w:hyperlink"):
+                        item = Hyperlink(child, part)
+                    elif child.tag == qn("w:fldSimple"):
+                        out.append(
+                            e("".join(t.text or "" for t in child.iter(qn("w:t"))))
+                        )
+                        continue
+                    else:
+                        continue
                     anchor = getattr(item, "fragment", "")
                     if re.fullmatch(r"SQ_[0-9]{1,8}", anchor) and not item.address:
                         out.append(
                             f'<span data-academic="reference" data-target="{anchor}">{e(item.text)}</span>'
                         )
                         continue
+                    external = getattr(item, "address", "") or ""
+                    safe_link = external.lower().startswith(
+                        ("https://", "http://", "mailto:")
+                    )
+                    if safe_link:
+                        out.append(f'<a href="{e(external)}">')
                     for run in getattr(item, "runs", [item]):
                         fragment = e(run.text).replace("\n", "<br>")
                         for flag, key in [
@@ -144,6 +199,21 @@ def unpack(ext, data):
                                 fragment = f"<{key}>{fragment}</{key}>"
                         if run.font.size and 8 <= run.font.size.pt <= 48:
                             fragment = f'<span style="font-size:{round(run.font.size.pt)}pt">{fragment}</span>'
+                        if run.font.name in (
+                            "Arial",
+                            "Georgia",
+                            "Inter",
+                            "Times New Roman",
+                            "Calibri",
+                            "Cambria",
+                            "Garamond",
+                        ):
+                            fragment = f'<span style="font-family:{run.font.name}">{fragment}</span>'
+                        if not level and run.text.strip():
+                            if run.font.name:
+                                overrides.add(("font", run.font.name[:60]))
+                            if run.font.size:
+                                overrides.add(("size", run.font.size.pt))
                         out.append(fragment)
                         for kind in noteNo:
                             for x in run._r.iter(qn("w:" + kind + "Reference")):
@@ -176,13 +246,42 @@ def unpack(ext, data):
                         for x in run._r.iter(qn("w:br")):
                             if x.get(qn("w:type")) == "page":
                                 media.append("<hr>")
+                    if safe_link:
+                        out.append("</a>")
                 out.append(f"</{tag}>")
+                if part._p.find("w:pPr/w:sectPr", part._p.nsmap) is not None:
+                    media.append(
+                        '<p><span data-academic="section">Section break</span></p>'
+                    )
                 out.extend(media)
         normal = doc.styles["Normal"] if "Normal" in doc.styles else None
         line = normal.paragraph_format.line_spacing if normal is not None else None
         return dict(
             html="".join(out),
+            warnings=warnings,
+            overrides=sorted(overrides)[:100],
+            margins=[
+                {
+                    side: (
+                        round(getattr(sec, side + "_margin").mm, 2)
+                        if getattr(sec, side + "_margin") is not None
+                        else None
+                    )
+                    for side in ("left", "right", "top", "bottom")
+                }
+                for sec in doc.sections
+            ],
             layout=dict(
+                header=(
+                    doc.sections[0].header.paragraphs[0].text[:500]
+                    if doc.sections[0].header.paragraphs
+                    else ""
+                ),
+                footer=(
+                    doc.sections[0].footer.paragraphs[0].text.strip()[:500]
+                    if doc.sections[0].footer.paragraphs
+                    else ""
+                ),
                 size=(
                     normal.font.size.pt
                     if normal is not None and normal.font.size
@@ -203,8 +302,10 @@ def unpack(ext, data):
         slides = []
 
         def shape(sh):
+            if sh.shape_type == 6:
+                return "".join(shape(child) for child in sh.shapes)
             if sh.has_table:
-                return tbl([[c.text for c in row.cells] for row in sh.table.rows])
+                return office_table(sh.table, True)
             if sh.has_text_frame and sh.text:
                 return para(sh.text, "h2" if sh == s.shapes.title else "p")
             if sh.shape_type == 13 and sh.image.ext in ("png", "jpg", "jpeg"):
@@ -225,17 +326,15 @@ def unpack(ext, data):
             )
         if not slides:
             raise ValueError
-        return dict(slides=slides, html="<hr>".join(x["html"] for x in slides))
+        return dict(
+            slides=slides,
+            warnings=[
+                "Check fonts, charts, media and slide positioning. Master designs and animations are simplified."
+            ],
+            html="<hr>".join(x["html"] for x in slides),
+        )
     if ext == "pdf":
-        from pypdf import PdfReader
-
-        pdf = PdfReader(stream)
-        if len(pdf.pages) > 100:
-            raise ValueError
-        pages = [x.extract_text() for x in pdf.pages]
-        if not "".join(pages).strip():
-            raise ValueError
-        return dict(html="<hr>".join(para(x) for x in pages), pages=len(pages))
+        return read_pdf(data)
     if ext in ("csv", "xlsx"):
         if ext == "csv":
             rows = csv.reader(io.StringIO(data.decode("utf-8-sig")))
@@ -288,7 +387,11 @@ def export(d):
     ext = d["format"]
     buf = io.BytesIO()
     layout = d.get("layout", {})
-    s = soup(d["html"])
+    s = (
+        BeautifulSoup(clean(d["html"]), "html.parser")
+        if ext == "docx"
+        else soup(d["html"])
+    )
     if ext in ("md", "html"):
         for kind, label in (("footnote", "Footnotes"), ("endnote", "Endnotes")):
             notes = s.find_all("span", attrs={"data-academic": kind})
@@ -376,16 +479,41 @@ def export(d):
             paragraph._p.insert(1 if paragraph._p.pPr is not None else 0, start)
             paragraph._p.append(end)
 
+        rev_id = 0
+
+        def equation(paragraph, code):
+            try:
+                paragraph._p.append(native_math(code))
+            except ValueError:
+                paragraph.add_run("$" + code + "$")
+
+        def revision(paragraph, value, remove):
+            nonlocal rev_id
+            if not value:
+                return
+            rev_id += 1
+            change = OxmlElement("w:del" if remove else "w:ins")
+            change.set(qn("w:author"), "Reviewer")
+            change.set(qn("w:id"), str(rev_id))
+            run = paragraph.add_run(value)
+            if remove:
+                for text in run._r.iter(qn("w:t")):
+                    text.tag = qn("w:delText")
+            change.append(run._r)
+            paragraph._p.append(change)
+
         for x in s.children:
             if x.name == "table":
-                rows = x.find_all("tr")
-                t = doc.add_table(
-                    rows=0, cols=max(len(r.find_all(["th", "td"])) for r in rows)
-                )
+                rows, merges = table_grid(x)
+                t = doc.add_table(rows=len(rows), cols=len(rows[0]))
                 t.style = "Table Grid"
-                for row in rows:
-                    for c, v in zip(t.add_row().cells, row.find_all(["td", "th"])):
-                        c.text = v.get_text(" ")
+                cells = t._cells
+                for i, row in enumerate(rows):
+                    for j, value in enumerate(row):
+                        if value:
+                            cells[i * len(row) + j].text = value
+                for r, c, rr, cc in merges:
+                    cells[r * len(rows[0]) + c].merge(cells[rr * len(rows[0]) + cc])
                 if t.rows:
                     t.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
                     for cell in t.rows[0].cells:
@@ -401,6 +529,8 @@ def export(d):
                     image.height = Mm(260 - margin * 2)
             elif x.name == "hr":
                 doc.add_page_break()
+            elif x.name and x.has_attr("data-latex"):
+                equation(doc.add_paragraph(), x["data-latex"])
             elif x.name in ("ul", "ol"):
                 for li in x.find_all("li"):
                     doc.add_paragraph(
@@ -412,10 +542,19 @@ def export(d):
             elif x.name:
                 p = doc.add_paragraph()
                 for a in x.descendants:
-                    if a.name == "br":
+                    if a.name and a.has_attr("data-latex"):
+                        equation(p, a["data-latex"])
+                    elif a.name == "br":
                         p.add_run().add_break()
                     elif not a.name:
                         host = a.parent
+                        if host.get("data-academic") == "revision":
+                            revision(p, host.get("data-target", ""), True)
+                            revision(p, host.get("data-note", ""), False)
+                            continue
+                        if host.get("data-academic") == "section":
+                            doc.add_section()
+                            continue
                         if host.get("data-academic") in annotations:
                             note(
                                 p, host.get("data-note", ""), host.get("data-academic")
@@ -430,7 +569,24 @@ def export(d):
                             run = p.add_run(str(a))
                             run.underline = True
                             run.font.color.rgb = RGBColor(16, 90, 73)
+
+                            # A cached REF remains readable with field updates disabled.
+                            def control(kind):
+                                el = OxmlElement("w:fldChar")
+                                el.set(qn("w:fldCharType"), kind)
+                                holder = OxmlElement("w:r")
+                                holder.append(el)
+                                link.append(holder)
+
+                            control("begin")
+                            instr = OxmlElement("w:instrText")
+                            instr.text = " REF SQ_" + str(target[0]) + " "
+                            holder = OxmlElement("w:r")
+                            holder.append(instr)
+                            link.append(holder)
+                            control("separate")
                             link.append(run._r)
+                            control("end")
                             p._p.append(link)
                             continue
                         r = p.add_run(str(a))
@@ -451,6 +607,24 @@ def export(d):
                         r.bold = bool(a.find_parent(["strong", "b"]))
                         r.italic = bool(a.find_parent(["i", "em"]))
                         r.underline = bool(a.find_parent("u"))
+                        anchor = a.find_parent("a")
+                        if anchor and anchor.get("href", "").startswith(
+                            ("https://", "http://")
+                        ):
+                            from docx.opc.constants import RELATIONSHIP_TYPE
+
+                            link = OxmlElement("w:hyperlink")
+                            link.set(
+                                qn("r:id"),
+                                doc.part.relate_to(
+                                    anchor["href"],
+                                    RELATIONSHIP_TYPE.HYPERLINK,
+                                    is_external=True,
+                                ),
+                            )
+                            r.underline = True
+                            link.append(r._r)
+                            p._p.append(link)
                 for i, align in enumerate(("left", "center", "right", "justify")):
                     if align in x.get("style", ""):
                         p.alignment = i
@@ -530,13 +704,13 @@ def export(d):
                 if obj.name == "img":
                     visuals.append(("image", obj.extract()))
                     continue
-                rows = [
-                    [
-                        c.get_text(" ", strip=True)
-                        for c in row.find_all(["th", "td"], recursive=False)
-                    ]
-                    for row in obj.find_all("tr")
-                ]
+                rows, merges = table_grid(obj)
+                if merges:
+                    if len(rows) > 10 or len(rows[0]) > 20:
+                        raise ValueError
+                    visuals.append(("merged", (rows, merges)))
+                    obj.extract()
+                    continue
                 if not rows or not 1 <= max(map(len, rows)) <= 30 or len(rows) > 100:
                     raise ValueError
                 step = 7
@@ -564,7 +738,14 @@ def export(d):
             if len(prs.slides) + total > 120:
                 raise ValueError
             for ix in range(total):
-                page = prs.slides.add_slide(prs.slide_layouts[5])
+                master = {"Lecture": 5, "Seminar": 1, "Section": 2}.get(
+                    layout.get("master"), 5
+                )
+                page = prs.slides.add_slide(prs.slide_layouts[master])
+                for placeholder in list(page.placeholders):
+                    if placeholder != page.shapes.title:
+                        node = placeholder._element
+                        node.getparent().remove(node)
                 text = chunks[ix] if ix < len(chunks) else ""
                 kind, obj = visuals[ix] if ix < len(visuals) else (None, None)
                 rule = page.shapes.add_shape(
@@ -599,6 +780,10 @@ def export(d):
                     )
                 left = Inches(6.55 if text else 0.8)
                 space = Inches(5.95 if text else 11.72)
+                merges = []
+                if kind == "merged":
+                    obj, merges = obj
+                    kind = "grid"
                 if kind == "grid":
                     cols = max(map(len, obj))
                     table = page.shapes.add_table(
@@ -631,6 +816,8 @@ def export(d):
                                     if i == 0
                                     else RGBColor(18, 51, 44)
                                 )
+                    for r, c, rr, cc in merges:
+                        table.cell(r, c).merge(table.cell(rr, cc))
                 if kind == "image":
                     image = page.shapes.add_picture(
                         picture(obj), left, Inches(2.15), width=space
@@ -660,7 +847,8 @@ if __name__ == "__main__":
     args = json.load(sys.stdin)
     if sys.argv[1] == "import":
         out = json.dumps(
-            unpack(args["ext"], base64.b64decode(args["data"])), allow_nan=False
+            unpack(args["ext"], base64.b64decode(args["data"], validate=True)),
+            allow_nan=False,
         ).encode()
     elif sys.argv[1] == "chem":
         from chemistry import compute
