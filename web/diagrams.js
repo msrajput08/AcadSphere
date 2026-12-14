@@ -47,7 +47,122 @@ export function illustration(d, i, exporting) {
     '" stroke-width="2"/>';
   let s = "",
     alt = "";
-  const [u, v] = d.rows[i];
+  const [u, v] = d.frames ? d.frames[i].rows[0] : d.rows[i];
+  if (["binary-tree", "binary-search-tree", "binary-heap"].includes(d.visual)) {
+    const steps = d.frames[i],
+      traversal = d.visual === "binary-tree",
+      nodes = traversal ? d.input.map((x, j) => [j, x]) : steps.rows;
+    const keys = nodes.map(([key]) =>
+      d.visual === "binary-search-tree"
+        ? key
+        : "R" +
+          (key + 1).toString(2).slice(1).replace(/0/g, "L").replace(/1/g, "R"),
+    );
+    let order = [];
+    function inorder(k) {
+      if (!keys.includes(k)) return;
+      inorder(k + "L");
+      order.push(k);
+      inorder(k + "R");
+    }
+    inorder("R");
+    const depth = Math.max(...keys.map((x) => x.length)),
+      r = Math.min(19, 480 / keys.length, 115 / Math.min(depth, 8));
+    const coords = keys.map((k) => [
+      280 +
+        (order.indexOf(k) - (order.length - 1) / 2) *
+          Math.min(79, 506 / order.length),
+      35 + Math.min(63, 203 / Math.max(1, depth - 1)) * (k.length - 1),
+    ]);
+    for (let j = 1; j < nodes.length; j++) {
+      const parent = keys.indexOf(keys[j].slice(0, -1));
+      s += line(...coords[parent], ...coords[j], grid, 2.4);
+    }
+    const active = traversal ? steps.active : nodes.length - 1;
+    nodes.forEach(([, value], j) => {
+      let [x, y] = coords[j],
+        here = j === active;
+      if (here) s += dot(x, y, r + 4, paper, accent);
+      const visited =
+        traversal && d.frames.slice(0, i).some((f) => f.active === j);
+      s +=
+        dot(
+          x,
+          y,
+          r,
+          here ? accent : visited ? grid : paper,
+          here ? accent : ink,
+        ) +
+        label(
+          x,
+          y + r * 0.29,
+          value,
+          "middle",
+          Math.min(14, ((r * 1.44) / Math.max(1, String(value).length)) * 1.45),
+          here ? paper : ink,
+        );
+    });
+    const detail = traversal
+      ? "Preorder visit " + (i + 1) + " · array index " + active
+      : d.visual === "binary-heap"
+        ? "Maximum at root · " + nodes[0][1]
+        : "Insert " +
+          nodes[active][1] +
+          " · depth " +
+          (keys[active].length - 1);
+    alt = "Step " + (i + 1) + ". " + detail + ". " + steps.label;
+    s += label(280, 277, detail, "middle", 14);
+  }
+  if (["linked-list", "queue", "stack"].includes(d.visual)) {
+    const f = d.frames[i],
+      nodes = f.rows,
+      n = nodes.length;
+    alt =
+      "Step " +
+      (i + 1) +
+      ". " +
+      f.label +
+      ". " +
+      nodes.map((x) => x[1]).join(", ");
+    let rowCount = Math.ceil(n / 6),
+      y0 = 136 - 30 * (rowCount - 1);
+    for (let j = 0; j < n; j++) {
+      let row = Math.floor(j / 6),
+        col = j % 6,
+        x = 65 + 86 * (row % 2 ? 5 - col : col),
+        y = y0 + row * 60;
+      const active = d.visual === "queue" ? j === 0 : j === n - 1;
+      s +=
+        '<rect x="' +
+        (x - 30) +
+        '" y="' +
+        (y - 18) +
+        '" width="60" height="36" rx="6" fill="' +
+        (active ? accent : paper) +
+        '" stroke="' +
+        ink +
+        '"/>' +
+        label(x, y + 5, nodes[j][1], "middle", 14, active ? paper : ink);
+      if (j < n - 1)
+        s += label(
+          x + (col === 5 ? 0 : row % 2 ? -43 : 43),
+          y + (col === 5 ? 35 : 6),
+          col === 5 ? "↓" : row % 2 ? "←" : "→",
+          "middle",
+          18,
+        );
+    }
+    s += label(
+      280,
+      278,
+      d.visual === "queue"
+        ? "Front · " + nodes[0][1]
+        : d.visual === "stack"
+          ? "Top · " + nodes.at(-1)[1]
+          : "Tail · " + nodes.at(-1)[1] + " → null",
+    );
+  }
+
   if (d.visual === "mirror") {
     const r = (u * Math.PI) / 180,
       w = 152 * Math.sin(r),

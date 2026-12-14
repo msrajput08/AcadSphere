@@ -6,10 +6,33 @@ admin.site.site_header = "StudyQuire operations"
 
 @admin.register(Member)
 class Accounts(admin.ModelAdmin):
-    list_display = ("user", "role", "plan", "state")
+    def has_add_permission(self, *args):
+        return False
+
+    def has_delete_permission(self, *args):
+        return False
+
+    @admin.display(description="Stored characters")
+    def stored(self, obj):
+        return obj.volume or 0
+
+    def get_queryset(self, request):
+        from django.db.models import Sum, TextField
+        from django.db.models.functions import Cast, Length
+
+        return (
+            super()
+            .get_queryset(request)
+            .select_related("user")
+            .annotate(volume=Sum(Length(Cast("user__file__body", TextField()))))
+        )
+
+    list_per_page = 20
+    list_display = ("user", "role", "plan", "state", "stored")
     list_filter = ("plan", "state", "role")
     readonly_fields = (
         "user",
+        "awaiting_activation",
         "plan",
         "state",
         "event_time",
@@ -79,3 +102,30 @@ class Organizations(admin.ModelAdmin):
 
     def has_add_permission(self, *args):
         return False
+
+
+from .models import Publication
+from django import forms
+from .registry import pages
+
+
+class PublicationForm(forms.ModelForm):
+    path = forms.ChoiceField(
+        choices=[
+            (p, item["title"])
+            for p, item in pages.items()
+            if item["type"] in ("template", "lab")
+        ]
+    )
+
+    class Meta:
+        model = Publication
+        fields = "__all__"
+
+
+@admin.register(Publication)
+class Catalog(admin.ModelAdmin):
+    form = PublicationForm
+    list_display = ("path", "active", "guidance")
+    list_filter = ("active",)
+    search_fields = ("path", "guidance")

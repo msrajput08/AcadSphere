@@ -185,3 +185,25 @@ assert.throws(() => run("recursive-sum", "1,,2"));
 console.log(
   "PASS new diagram, structure, arithmetic and conservation fixtures",
 );
+import { illustration } from "../web/diagrams.js";
+for (const kind of [
+  "binary-tree",
+  "binary-search-tree",
+  "binary-heap",
+  "linked-list",
+  "queue",
+  "stack",
+]) {
+  for (const values of [
+    "1",
+    "-5,3,2,2",
+    Array.from({ length: 24 }, (_, i) => i).join(","),
+  ]) {
+    const sim = run(kind, values);
+    for (let i = 0; i < sim.frames.length; i++) {
+      let svg = illustration(sim, i, true);
+      assert.ok(!/NaN|undefined|Infinity/.test(svg));
+      assert.match(svg, /aria-label="Step/);
+    }
+  }
+}

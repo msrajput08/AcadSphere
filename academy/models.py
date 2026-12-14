@@ -20,6 +20,7 @@ class Record(m.Model):
 
 
 class Member(m.Model):
+    awaiting_activation = m.BooleanField(default=False)
     user = m.OneToOneField(User, on_delete=m.CASCADE)
     role = m.CharField(default="student", max_length=20)
     customer = m.CharField(max_length=100, blank=True)
@@ -207,3 +208,23 @@ class Invitation(Record):
     digest = m.CharField(max_length=64, unique=True)
     role = m.CharField(max_length=20)
     expires = m.DateTimeField()
+
+
+class Publication(m.Model):
+    path = m.CharField(max_length=240, unique=True)
+    active = m.BooleanField(default=True)
+    guidance = m.CharField(
+        max_length=450,
+        blank=True,
+        help_text="Supplementary reviewed guidance on this public page.",
+    )
+
+    def clean(self):
+        from .registry import pages
+        from django.core.exceptions import ValidationError
+
+        if pages.get(self.path, {}).get("type") not in ("template", "lab"):
+            raise ValidationError("Select an existing simulation or template.")
+
+    def __str__(self):
+        return self.path

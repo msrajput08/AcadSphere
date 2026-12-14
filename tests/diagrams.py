@@ -16,6 +16,12 @@ with sync_playwright() as w:
         "light-reflection",
         "cell-structure",
         "ionic-bond",
+        "binary-tree",
+        "binary-search-tree",
+        "binary-heap",
+        "linked-list",
+        "queue",
+        "stack",
         "complex-plane",
     ]:
         go(p, "/simulations/" + name + "/")

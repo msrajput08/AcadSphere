@@ -100,7 +100,7 @@ for (const [kind, title] of Object.entries(titles)) {
             : "Relax an edge when distance[u] + cost is smaller than distance[v].")
       : kind === "fibonacci"
         ? "F(n) = F(n − 1) + F(n − 2)"
-        : "Bar position follows the data structure. Steps are snapshots of state. They do not measure runtime.",
+        : "The observation table follows each step. Steps are snapshots of state. They do not measure runtime.",
     run: (str, target) => {
       let frames = [];
       function emit(label, arr, keys = []) {
@@ -178,6 +178,7 @@ for (const [kind, title] of Object.entries(titles)) {
             if (i >= n) return;
             seen.push(a[i]);
             emit("Visit index " + i + " · " + a[i], seen);
+            frames.at(-1).active = i;
             walk(i * 2 + 1);
             walk(i * 2 + 2);
           }
@@ -333,6 +334,17 @@ for (const [kind, title] of Object.entries(titles)) {
       return {
         frames,
         bars: true,
+        visual: [
+          "binary-tree",
+          "binary-search-tree",
+          "binary-heap",
+          "linked-list",
+          "queue",
+          "stack",
+        ].includes(kind)
+          ? kind
+          : null,
+        input: kind === "binary-tree" ? str.split(",").map(Number) : null,
         rows: frames[0].rows,
         labels: graph ? ["Node", "Distance"] : ["Position", "Value"],
         stats: { Snapshots: frames.length },

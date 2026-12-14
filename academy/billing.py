@@ -30,6 +30,7 @@ def prices():
 def enabled():
     return bool(
         os.getenv("PADDLE_SANDBOX_KEY")
+        and os.getenv("PADDLE_CLIENT_TOKEN", "").startswith("test_")
         and os.getenv("PADDLE_WEBHOOK_SECRET")
         and (prices() or os.getenv("PADDLE_STORAGE_PRICE"))
     )
@@ -88,6 +89,9 @@ def billing(user, d):
             ),
         )
     require(enabled(), "Sandbox billing is not configured.")
+    if action == "reconcile":
+        reconcile(p)
+        return {"refreshed": True}
     sub = "subscriptions/" + p.subscription
     if action == "portal":
         require(p.customer)
@@ -305,3 +309,39 @@ def webhook(r):
     ):
         return HttpResponse(status=400)
     return HttpResponse(status=204)
+
+
+def checkout(request):
+    """Only the provider's public sandbox token may reach this isolated page."""
+    from django.shortcuts import render
+    from django.http import Http404
+    import re
+
+    token = os.getenv("PADDLE_CLIENT_TOKEN", "")
+    if not enabled() or not re.fullmatch(r"test_[A-Za-z0-9_]+", token):
+        raise Http404
+    if request.method != "GET" or not re.fullmatch(
+        r"txn_[a-z0-9]{26}", request.GET.get("_ptxn", "")
+    ):
+        return HttpResponse(
+            "Open a sandbox checkout link from your subscription page.", status=400
+        )
+    return render(request, "checkout.html", {"client_token": token})
+
+
+def reconcile(member):
+    """Re-read an already associated subscription after delivery interruption."""
+    require(enabled() and member.customer and member.subscription)
+    sub = call("subscriptions/" + member.subscription, None, "GET")
+    require(sub["id"] == member.subscription and sub["customer_id"] == member.customer)
+    payload = dict(
+        sub, custom_data=dict(binding=signing.dumps(member.pk, salt="billing"))
+    )
+    apply_event(
+        dict(
+            event_id="sync." + sub["id"] + "." + sub["updated_at"],
+            event_type="subscription.reconciled",
+            occurred_at=sub["updated_at"],
+            data=payload,
+        )
+    )

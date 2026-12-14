@@ -8,7 +8,7 @@ from django.core.exceptions import PermissionDenied, ObjectDoesNotExist, Validat
 from django.db import connection, IntegrityError
 from django.db.models import F
 from .registry import pages, public
-from .models import Ticket, Visit
+from .models import Ticket, Visit, Publication
 from .accounts import auth, profile, field, require, validate_email
 from .workspace import courses, files
 from .billing import billing, PLANS
@@ -34,12 +34,15 @@ def robots(r):
 
 
 def sitemap(r):
+    hidden = set(
+        Publication.objects.filter(active=False).values_list("path", flat=True)
+    )
     return HttpResponse(
         '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
         + "".join(
             "<url><loc>" + settings.ORIGIN + path + "</loc></url>"
             for path in pages
-            if public(path)
+            if public(path) and path not in hidden
         )
         + "</urlset>",
         content_type="application/xml",
@@ -50,12 +53,18 @@ def sitemap(r):
 def page(r):
     if r.path not in pages:
         raise Http404
+    settings_by_path = {x.path: x for x in Publication.objects.all()}
+    hidden = {p for p, v in settings_by_path.items() if not v.active}
+    if r.path in hidden:
+        raise Http404
     p = pages[r.path]
+    if r.path in settings_by_path and settings_by_path[r.path].guidance:
+        p = {**p, "example": p["example"] + " " + settings_by_path[r.path].guidance}
     kind = p["type"]
     catalog = [
         {k: item[k] for k in ("path", "title", "group", "type")}
         for item in pages.values()
-        if public(item["path"])
+        if public(item["path"]) and item["path"] not in hidden
     ]
     listing = [
         item
@@ -70,6 +79,7 @@ def page(r):
         or kind == "labs"
         and item["type"] == "lab"
     ]
+    listing = [x for x in listing if x["path"] not in hidden]
     links = [a for a in catalog if a["group"] and a["path"] != r.path]
     links.sort(key=lambda a: a["group"] != p["group"])
     data = dict(user=profile(r.user), page=p, catalog=catalog, plans=PLANS)

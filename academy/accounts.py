@@ -41,6 +41,7 @@ def profile(u):
     )
 
 
+@transaction.atomic
 def auth(r, d):
     op = d.get("action")
     u = r.user
@@ -49,14 +50,17 @@ def auth(r, d):
         logout(r)
         return {}
     if op == "verify" or op == "reset":
-        u = User.objects.get(id=int(d["uid"]))
+        u = User.objects.select_for_update().get(id=int(d["uid"]))
+        require(not u.is_staff and not u.is_superuser)
         require(tokens.check_token(u, d["token"]), "Link expired or already used.")
         if op == "reset":
             require(u.is_active)
             validate_password(pw, u)
             u.set_password(pw)
         else:
-            require(not u.is_active)
+            require(not u.is_active and u.member.awaiting_activation)
+            u.member.awaiting_activation = False
+            u.member.save(update_fields=["awaiting_activation"])
             validate_password(pw, u)
             u.set_password(pw)
             u.is_active = True
@@ -68,7 +72,8 @@ def auth(r, d):
         if op == "login":
             u = authenticate(r, username=email, password=pw)
             require(
-                u is not None, "Check your credentials and confirm your email first."
+                u is not None and not u.is_staff and not u.is_superuser,
+                "Check your credentials and confirm your email first.",
             )
             login(r, u)
             if not r.session.session_key:
@@ -93,8 +98,17 @@ def auth(r, d):
                 validate_password(pw, u)
                 u.set_password(pw)
                 u.save()
-                Member.objects.create(user=u, role=d["role"])
-        if u and u.is_active == (op == "forgot"):
+                Member.objects.create(user=u, role=d["role"], awaiting_activation=True)
+        if (
+            u
+            and not u.is_staff
+            and not u.is_superuser
+            and u.is_active == (op == "forgot")
+            and (
+                u.is_active
+                or Member.objects.filter(user=u, awaiting_activation=True).exists()
+            )
+        ):
             path = "reset" if u.is_active else "verify"
             link = f"{settings.ORIGIN}/{path}/#{u.pk}/{tokens.make_token(u)}"
             send_mail(
@@ -157,6 +171,10 @@ def auth(r, d):
                 not u.course_set.filter(students__isnull=False).exists(),
                 "Remove class memberships before deleting a teaching account.",
             )
+            require(
+                not Seat.objects.filter(institution__user=u).exclude(user=u).exists(),
+                "Resolve team memberships before deleting an owner account.",
+            )
             Session.objects.filter(pk__in=u.device_set.values("key")).delete()
             Ticket.objects.filter(email=u.email).delete()
             u.delete()
@@ -165,6 +183,12 @@ def auth(r, d):
     elif op == "export":
         return dict(
             profile=profile(u),
+            seats=list(u.seat_set.values("institution__name", "role", "created")),
+            orders=list(
+                u.member.order_set.values(
+                    "reference", "changed", "amount", "state", "refunded"
+                )
+            ),
             files=list(u.file_set.values()),
             versions=list(Revision.objects.filter(file__user=u).values()),
             comments=list(u.comment_set.values()),

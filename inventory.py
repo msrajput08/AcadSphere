@@ -152,6 +152,6 @@ with open("docs/dependencies.csv", "w") as f:
                     x.get("license", "Review upstream license"),
                 ]
             )
-    for f in Path("web/styles").glob("*.csl"):
+    for f in sorted(Path("web/styles").glob("*.csl")):
         w.writerow(["CSL", f.name, "upstream snapshot", "CC BY-SA 3.0"])
 print(len(entries), "mapped public URLs")

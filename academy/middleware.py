@@ -47,6 +47,14 @@ class Policy:
             if op not in (*limits, "classes", "billing", "teams", "visit", "files"):
                 op = "other"
             ip = r.META.get("REMOTE_ADDR", "")
+            import ipaddress, os
+
+            trusted = os.getenv("TRUSTED_PROXY_IPS", "").split(",")
+            if ip and ip in trusted and "HTTP_X_REAL_IP" in r.META:
+                try:
+                    ip = str(ipaddress.ip_address(r.META["HTTP_X_REAL_IP"]))
+                except ValueError:
+                    return JsonResponse({"error": "Invalid proxy header."}, status=400)
             uid = r.session.get("_auth_user_id") if hasattr(r, "session") else None
             identity = (
                 "user" + str(uid) if uid and op not in ("login", "auth") else "ip" + ip
@@ -60,8 +68,10 @@ class Policy:
             if int(r.META.get("CONTENT_LENGTH") or 0) > 7 * 1024**2:
                 return JsonResponse({"error": "File too large."}, status=413)
         x = self.next(r)
-        if x.status_code >= 500 or (
-            r.path.startswith("/api/") and x.status_code in (401, 403)
+        if (
+            (r.path == "/api/auth" and x.status_code == 400)
+            or x.status_code >= 500
+            or (r.path.startswith("/api/") and x.status_code in (401, 403))
         ):
             import logging
 
@@ -118,4 +128,7 @@ class Policy:
             x["Content-Security-Policy"] = (
                 "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; connect-src 'self'"
             )
+        if r.path=="/billing/checkout/" and x.status_code==200:
+            x["Referrer-Policy"]="no-referrer"
+            x["Content-Security-Policy"]="default-src 'self'; script-src 'self' https://cdn.paddle.com; frame-src https://*.paddle.com; connect-src 'self' https://*.paddle.com; img-src 'self' data: https://*.paddle.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
         return x

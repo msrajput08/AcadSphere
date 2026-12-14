@@ -32,6 +32,17 @@ jobs:
       - run: npm test && node --check public/app.mjs && node --check server.mjs
       - run: pip install -r requirements.txt playwright && pip check
       - run: python manage.py collectstatic --noinput && python manage.py makemigrations --check && python manage.py test
+      - name: Verify notices, inventory, route metadata and tracked secret patterns
+        run: |
+          python inventory.py
+          git diff --exit-code -- docs/dependencies.csv docs/seo-registry.json docs/page-map.csv
+          python tests/supply_chain.py
+          node --check static/checkout.js
+      - name: Audit pinned Python runtime dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/check-deps"
+          "$RUNNER_TEMP/check-deps/bin/pip" install pip-audit
+          "$RUNNER_TEMP/check-deps/bin/pip-audit" -r requirements.txt --no-deps --disable-pip
       - run: python -m playwright install --with-deps chromium
       - name: Live browser flows and visual accessibility checks
         run: |

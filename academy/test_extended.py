@@ -154,6 +154,7 @@ for op in [socket.socket,lambda:open(sys.argv[1]),lambda:open(sys.argv[1],"wb")]
         options = dict(
             PADDLE_WEBHOOK_SECRET=key,
             PADDLE_SANDBOX_KEY="test-only",
+            PADDLE_CLIENT_TOKEN="test_client",
             PADDLE_STUDENT_ANNUAL="pri_a",
             PADDLE_INSTITUTION_MONTHLY="pri_i",
             PADDLE_STORAGE_PRICE="pri_disk",
@@ -255,3 +256,105 @@ for op in [socket.socket,lambda:open(sys.argv[1]),lambda:open(sys.argv[1],"wb")]
             u.member.refresh_from_db()
             self.assertEqual(u.member.plan, "free")
             self.assertEqual(len(pay("history")["orders"]), 1)
+
+    def test_catalog_controls(self):
+        from django.core.exceptions import ValidationError
+
+        with self.assertRaises(ValidationError):
+            Publication(path="/account/").full_clean()
+        path = "/simulations/ionic-bond/"
+        pub = Publication.objects.create(path=path, active=False)
+        self.assertEqual(self.client.get(path).status_code, 404)
+        for route in ("/sitemap.xml", "/simulations/", "/"):
+            self.assertNotContains(self.client.get(route), path)
+        pub.active = True
+        pub.guidance = "Compare divalent ions."
+        pub.save()
+        self.assertContains(self.client.get(path), pub.guidance)
+        self.assertContains(self.client.get("/sitemap.xml"), path)
+        self.assertFalse(self.people[1][0].has_perm("academy.change_publication"))
+
+    def test_restricted_account_cannot_self_activate(self):
+        from django.contrib.auth.tokens import default_token_generator
+        from django.core import mail
+
+        a, c = self.people[0]
+        a.username = a.email = "disabled@example.test"
+        a.is_active = False
+        a.save()
+        guest = Client()
+
+        def post(**d):
+            return guest.post("/api/auth", data=d, content_type="application/json")
+
+        pw = secrets.token_hex(24)
+        self.assertEqual(
+            post(
+                action="register",
+                name="Test",
+                email=a.email,
+                adult=True,
+                role="teacher",
+                password=pw,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(
+            post(
+                action="verify",
+                uid=a.pk,
+                token=default_token_generator.make_token(a),
+                password=pw,
+            ).status_code,
+            400,
+        )
+        a.refresh_from_db()
+        self.assertFalse(a.is_active)
+        a.is_active = True
+        a.is_staff = True
+        a.set_password(pw)
+        a.save()
+        self.assertEqual(
+            post(action="login", email=a.email, password=pw).status_code, 400
+        )
+        self.assertEqual(post(action="forgot", email=a.email).status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_proxy_identity(self):
+        with patch.dict(os.environ, TRUSTED_PROXY_IPS="192.0.2.1"), patch(
+            "academy.middleware.take", return_value=True
+        ) as quota:
+            for addr, want in (
+                ("192.0.2.1", "198.51.100.1"),
+                ("192.0.2.2", "192.0.2.2"),
+            ):
+                Client().post(
+                    "/api/visit",
+                    {"path": "/"},
+                    content_type="application/json",
+                    REMOTE_ADDR=addr,
+                    HTTP_X_REAL_IP="198.51.100.1",
+                )
+                self.assertEqual(quota.call_args.args[1], "ip" + want)
+
+    def test_checkout_page_and_reconciliation(self):
+        url="/billing/checkout/?_ptxn=txn_"+"a"*26
+        self.assertEqual(self.client.get(url).status_code,404)
+        with patch.dict(os.environ,PADDLE_CLIENT_TOKEN="test_open",PADDLE_SANDBOX_KEY="not-public",PADDLE_WEBHOOK_SECRET="secret-key",PADDLE_STUDENT_ANNUAL="pri_month"):
+            r=self.client.get(url)
+            self.assertContains(r,"test_open")
+            self.assertNotContains(r,"not-public")
+            self.assertIn("noindex",r.headers["X-Robots-Tag"])
+            self.assertNotIn("paddle.com",self.client.get("/")["Content-Security-Policy"])
+            self.assertEqual(self.client.get("/billing/checkout/?_ptxn=bad").status_code,400)
+            m=self.people[0][0].member
+            m.customer="customer1";m.subscription="sub_1";m.save()
+            s=dict(id=m.subscription,customer_id="customer2",status="active",items=[dict(price=dict(id="pri_month"))],updated_at="2026-12-13T11:24:32Z")
+            with patch("academy.billing.call",return_value=s):
+                with self.assertRaises(ValueError):billing(m.user,{"action":"reconcile"})
+                s["customer_id"]=m.customer
+                for _ in range(2):self.assertTrue(billing(m.user,{"action":"reconcile"})["refreshed"])
+                m.refresh_from_db()
+                self.assertEqual(m.plan,"student")
+                self.assertEqual(m.event_set.count(),1)

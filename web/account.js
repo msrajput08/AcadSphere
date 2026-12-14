@@ -362,6 +362,7 @@ export async function start() {
   if (t === "workspace") return workspace();
   let b = await api("billing", { action: "history" });
   const buttons = {
+    reconcile: "Refresh subscription",
     portal: "Open billing portal",
     cancel: "Cancel at renewal",
     pause: "Pause at renewal",
@@ -397,6 +398,7 @@ export async function start() {
           : "") +
         '<div class="actions">' +
         (b.portal ? button("portal") : "") +
+        (b.subscribed ? button("reconcile") : "") +
         (current
           ? button("cancel") + button("pause") + button("retain")
           : user.state === "paused"
@@ -439,7 +441,8 @@ export async function start() {
   const bill = async (d) => {
     let res = await api("billing", d);
     dialog.close();
-    if (res.url) location.assign(res.url);
+    if (res.refreshed) location.reload();
+    else if (res.url) location.assign(res.url);
     else toast("Awaiting confirmation from Paddle.");
   };
   submit("#pay", (d) => {
@@ -451,7 +454,8 @@ export async function start() {
     .forEach((x) =>
       on(x, () => {
         const action = x.dataset.action;
-        if (action === "portal") return bill({ action });
+        if (action === "portal" || action === "reconcile")
+          return bill({ action });
         modal(
           buttons[action],
           form(
