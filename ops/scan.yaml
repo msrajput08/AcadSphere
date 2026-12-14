@@ -1,0 +1,7 @@
+# Compose override. Mount only the directory containing the restricted scanner socket.
+services:
+  app:
+    environment:
+      CLAMD_SOCKET: /run/scan/clamd.sock
+    volumes:
+      - ${CLAMD_DIR:?Set CLAMD_DIR to the dedicated socket directory}:/run/scan:ro

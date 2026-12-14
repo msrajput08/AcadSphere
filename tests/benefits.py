@@ -74,6 +74,37 @@ with sync_playwright() as w:
     p.locator("dialog").wait_for(state="hidden")
     open_styles()
     assert "Account · Seminar" not in p.inner_text("dialog")
+    go(p, "/workspace/")
+    p.wait_for_selector('.labgrid a[href="/tools/academic-report-maker/"]')
+    p.click("#items [data-edit]")
+    p.fill("#organize [name=tags]", "seminar dynamics")
+    p.check("[name=favorite]")
+    p.click("#organize button")
+    p.wait_for_selector("#items button:has-text('★')")
+    p.reload()
+    p.select_option("#filterFiles", label="Favorites")
+    assert p.locator("#items a").count() == 1
+    path = p.locator("#items a").get_attribute("href")
+    p.keyboard.press("Control+k")
+    p.fill("dialog input", "dynamics seminar")
+    p.wait_for_selector("#results a")
+    assert p.locator("#results a").get_attribute("href") == path
+    p.keyboard.press("Escape")
+    p.evaluate(
+        """localStorage.setItem("recent"+JSON.parse(document.querySelector("#context").textContent).user.id, "bad history")"""
+    )
+    p.reload()
+    p.wait_for_selector("#items button:has-text('★')")
+    assert p.locator('.labgrid a[href="/tools/"]').count() == 1
+    p.click("#items [data-edit]")
+    p.uncheck("[name=favorite]")
+    p.click("#organize button")
+    p.wait_for_selector("#items button:text-is('Organize')")
+    p.select_option("#filterFiles", label="Favorites")
+    assert p.locator("#items a").count() == 0
+    print(
+        "PASS scoped recent tools, malformed history recovery, favorite persistence and tag search"
+    )
     assert not errors, errors
     print("PASS cross-session account styles and post-downgrade deletion")
     browser.close()

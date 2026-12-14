@@ -1,12 +1,13 @@
 """Guard the review against dropped requirements, stale links and broken evidence."""
 
-import csv, json, re
+import csv, json, re, hashlib
 from collections import Counter
 from pathlib import Path
 
 docs = Path("docs")
 summary = (docs / "acceptance.md").read_text()
 counts = Counter()
+criteria = []
 expected = [
     14,
     16,
@@ -55,12 +56,18 @@ for n, count in enumerate(expected, 1):
             "Alternative",
             "Open",
         }, line
+        criteria.append(key + " " + requirement)
         counts[status] += 1
         for ref in re.findall(
             r"(?:academy|siteconfig|tests|web|public|docs|static|templates|\.github)/[\w./-]+\.(?:html|css|mjs|js|py|json|md|csv|sh|yml)\b",
             source + " " + evidence,
         ):
             assert Path(ref).is_file(), (key, ref)
+# Lock ordered IDs and original wording to the 5c065a8 review independently of status.
+assert (
+    hashlib.sha256("\n".join(criteria).encode()).hexdigest()
+    == "b1537a56e3421005a3ffbd394de422d46b98a30d4ba3f52eeb5378fb7bf55f15"
+)
 for status, total in counts.items():
     label = "technology alternatives" if status == "Alternative" else status.lower()
     assert f"{total} {label}" in summary, (status, total)

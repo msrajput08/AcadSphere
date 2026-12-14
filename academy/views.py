@@ -227,9 +227,14 @@ def worker(op, d):
     if op == "export":
         require(ext in ("docx", "pptx", "html", "md"))
     from .convert_service import dispatch
+    from .scan import Rejected
 
     try:
         result = dispatch(op, json.dumps(d, ensure_ascii=False).encode())
+    except Rejected:
+        raise ValueError(
+            "Document screening rejected this upload. Check the original file and its size."
+        ) from None
     except ValueError:
         raise ValueError(
             "Check the neutral formula or equation."

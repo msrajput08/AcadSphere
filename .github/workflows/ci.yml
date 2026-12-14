@@ -30,7 +30,7 @@ jobs:
           cache: pip
       - run: npm ci && npm run build
       - run: npm test && node --check public/app.mjs && node --check server.mjs
-      - run: sudo apt-get update -qq && sudo apt-get install -y age tesseract-ocr-eng fonts-dejavu-core
+      - run: sudo apt-get update -qq && sudo apt-get install -y age clamav-daemon tesseract-ocr-eng fonts-dejavu-core
       - run: pip install -r requirements.txt playwright && pip check
       - run: python manage.py collectstatic --noinput && python manage.py makemigrations --check && python manage.py test
       - name: Verify notices, inventory, route metadata and tracked secret patterns
@@ -38,6 +38,7 @@ jobs:
           python inventory.py
           git diff --exit-code -- docs/dependencies.csv docs/seo-registry.json docs/page-map.csv
           python tests/supply_chain.py
+          python tests/scanner.py
           python tests/traceability.py
           python tests/concurrency.py
           node --check static/checkout.js

@@ -133,7 +133,7 @@ def files(u, d):
                     created=c.created,
                 )
                 for c in f.comment_set.select_related("user").order_by("created")
-            ]
+            ],
         )
     if (
         op == "comment"
@@ -208,6 +208,27 @@ def rubric(items):
             "Use positive rubric weights.",
         )
         field(item, "levels", 1000)
+        if "bands" in item:
+            bands = item["bands"]
+            require(isinstance(bands, list) and 2 <= len(bands) <= 12)
+            expected = 0
+            for band in bands:
+                require(
+                    type(band.get("min")) is int
+                    and type(band.get("max")) is int
+                    and band["min"] == expected
+                    and band["max"] >= expected
+                )
+                expected = band["max"] + 1
+                field(band, "label", 120)
+            require(
+                expected == item["max"] + 1,
+                "Level ranges must cover every whole mark once.",
+            )
+            item["levels"] = " · ".join(
+                f"{b['min']}–{b['max']} {b['label']}" for b in bands
+            )
+            field(item, "levels", 1000)
     return items
 
 
@@ -426,7 +447,9 @@ def courses(u, d):
         require(
             len(scores) == len(s.task.rubric)
             and all(
-                type(x) in (int, float) and 0 <= x <= a["max"]
+                type(x) in (int, float)
+                and 0 <= x <= a["max"]
+                and (not a.get("bands") or float(x).is_integer())
                 for x, a in zip(scores, s.task.rubric)
             ),
             "Marks must be in range.",

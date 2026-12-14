@@ -1,6 +1,6 @@
 # StudyQuire evaluation guide
 
-**Internal review, 14 December 2026.** No public sign-ups, sales, pilot partnerships or outreach are implied. These drafts describe the tested build. Hold publication pending the checks in the [release review](release.md). Use synthetic accounts from [local setup](../README.md). No public trial credentials are distributed.
+**Internal review, 15 December 2026.** No public sign-ups, sales, pilot partnerships or outreach are implied. These drafts describe the tested build. Hold publication pending the checks in the [release review](release.md). Use synthetic accounts from [local setup](../README.md). No public trial credentials are distributed.
 
 ## Product and audience
 
@@ -78,3 +78,12 @@ Thank you for considering the review.
 ### Presentation talking points
 
 Open with the missing angle in a copied graph. Demonstrate the original model, the report and the returned revision using the screenshots above. Discuss where specialist tools are stronger. Close with the proposed evaluation criteria and invite a controlled usability review. A public sales presentation and launch campaign are withheld until product and commercial checks are complete.
+
+## Additional demonstration tasks
+
+* Start with a converging lens, place the object beyond twice the focal distance and move it inside the focal distance. Have the participant explain the sign of the image distance before revealing the result. Compare the [phone view](screenshots/optics-mobile.webp) with a classroom display. Record any ambiguity in the labels.
+* Open a synthetic English raster PDF in the assignment checker. Compare the [transcript](screenshots/scan-review.webp) to the page. Edit a recognized number and confirm that earlier findings must be rerun. Stop if the source is unclear.
+* In the [writing workspace](screenshots/source-panel.webp), find an existing source, cite it, switch bibliography style and remove the source. Ask the writer to find the unresolved citation. Record task steps, wrong turns and whether the writer notices the warning unprompted.
+* Ask an instructor to set score bands with one missing value, correct the gap, request a revision from two synthetic learners and inspect the latest submission. Check that the instructor still decides the grade. Compare the anonymized rollup with the [role settings](screenshots/institution-roles.webp).
+
+Collect individual task completion and observed failures separately from automated timings. Do not treat these prompts as completed participant studies.

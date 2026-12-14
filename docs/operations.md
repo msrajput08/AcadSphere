@@ -81,3 +81,23 @@ The low end at 100 users co-hosts PostgreSQL. The two largest scenarios require 
 The final workflow step uses the isolated PostgreSQL 17 service created for that job. It streams a custom-format pg_dump into pg_restore in a separate database. It compares SHA-256 digests of ordered JSON rows across fourteen identity, collaboration and coursework tables, verifies that a second attempt with a grade survives, and starts the built image using the restored database. It checks application health, six routes and a noindex response header on a loopback listener. See [test script](../tests/recovery.sh) and the Actions run associated with the commit for actual status.
 
 The service and backup are disposable and contain synthetic data. This does not exercise cloud snapshots, retention, independent storage, key recovery, real ingress or recovery objectives. Keep the managed restore drill separate. Do not run the test script against personal databases.
+
+
+## Encrypted recovery and alerting
+
+Use Docker Compose on a controlled Linux host with Git, flock, GNU core utilities and the [age CLI](https://github.com/FiloSottile/age). A separate custodian generates an age identity on a trusted offline machine and supplies only the public recipient to the host. Keep the private identity in separately protected recovery storage. Neither the repository nor the host backup process needs that identity.
+
+1. Configure BACKUP_DIR as a private operator-owned directory outside the checkout with mode 0700. Prefer a dedicated protected external mount with quotas and a tested disconnect alarm. Set AGE_RECIPIENT to the public recipient. Run **bash ops/backup.sh** from the checkout. The job streams a PostgreSQL custom archive through authenticated encryption, serializes concurrent runs and publishes the completed directory atomically. A failed pipeline removes temporary files. Restrict backup operators because Docker access is privileged.
+2. Before enabling the [cron schedule](../ops/maintenance.cron), adjust its working directory, confirm mail destination and run **python manage.py retention** in the application container without the apply flag. The approved schedule also deletes expired sessions, ephemeral history, unlinked devices older than one day and resolved tickets according to policy. Backup pruning and replication are intentionally separate. Enforce the approved retention limit at the backup destination. Avoid enabling an indefinite unattended backup on a finite mount.
+3. For a recovery drill, isolate a new empty PostgreSQL database, disable outbound jobs, verify the checksum, verify the authenticated backup with the offline identity, and restore into the disposable target. Replace the example paths. Never point a drill at production.
+
+```bash
+set -euo pipefail
+cd /recovery/selected-snapshot
+sha256sum -c SHA256SUMS
+age -d -i /offline/identity database.age | pg_restore --no-owner --exit-on-error --single-transaction --dbname=study_rehearsal
+```
+
+4. Reconcile deletion requests since the snapshot and clear restored sessions, stale share tokens and temporary invitations before any cutover. Verify row checksums and coursework, test access controls and document export, reconcile billing, measure recovery time and seek release approval. The [CI rehearsal](../tests/recovery.sh) compares all application tables against a synthetic database and rejects an invalid recipient and damaged ciphertext. CI keys are ephemeral. Production encryption custody, geographic separation, restore times and retention require an actual destination.
+5. The [monitor](../academy/management/commands/monitor.py) inspects a rolling 15-minute warning window. Three 5xx failures, five throttling warnings or twelve denials trigger the configured aggregate message with **--send**. No identifiers, document contents or request URLs are included. A shared database key limits delivery to once per UTC quarter-hour. Failed sends release the key for retry. Without the flag the command only prints counts. Use an external, independently operated health check for database, process, disk or SMTP outages. Verify the host never logs query strings or credentials.
+6. The [private notification tests](../academy/test_operations.py) use the in-memory email backend. No external security message was sent. For peak class workloads run **python manage.py test academy.test_workload** in the disposable test environment and compare query count and elapsed times to the release log.

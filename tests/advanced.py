@@ -12,6 +12,8 @@ with sync_playwright() as w:
     setup(p)
     go(p, "/tools/academic-report-maker/?new=1")
     p.click("#layoutBtn")
+    p.keyboard.press("Control+k")
+    assert p.locator("#layout").is_visible(), "Do not replace an active dialog"
     p.fill("[name=saveName]", "Department thesis")
     p.fill("[name=margin]", "31")
     p.click("#layout button")
@@ -88,4 +90,34 @@ with sync_playwright() as w:
     assert "Recheck" in p.inner_text("#findings")
     assert not errors, errors
     print("PASS scanned submission, uncertainty and invalidated evidence")
+    p.set_viewport_size({"width": 390, "height": 844})
+    p.keyboard.press("Control+k")
+    search = p.locator("dialog input")
+    assert search.evaluate("(el)=>document.activeElement===el")
+    p.click("#results button:has-text('Show more results')")
+    assert p.locator("#results > a").count() > 16
+    search.fill("zzzz-nothing-matches")
+    assert p.inner_text("#findCount") == "No matches"
+    before = p.evaluate("document.documentElement.dataset.theme")
+    search.fill("switch theme")
+    p.keyboard.press("Enter")
+    assert p.evaluate("document.documentElement.dataset.theme") != before
+    p.keyboard.press("Control+k")
+    search.fill("physics lens diagram")
+    assert p.inner_text("#findCount") == "1 result"
+    p.keyboard.press("ArrowDown")
+    assert (
+        p.locator("#results a:focus").get_attribute("href")
+        == "/simulations/thin-lens-ray-diagram/"
+    )
+    assert p.locator("dialog").evaluate("el=>el.scrollWidth<=el.clientWidth")
+    shot(p, "palette")
+    p.keyboard.press("ArrowUp")
+    assert search.evaluate("(el)=>document.activeElement===el")
+    p.keyboard.press("Enter")
+    p.wait_for_url("**/simulations/thin-lens-ray-diagram/")
+    assert not errors, errors
+    print(
+        "PASS phone keyboard commands, focus, active form preservation and subject search"
+    )
     b.close()

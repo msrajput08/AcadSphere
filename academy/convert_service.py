@@ -28,6 +28,10 @@ def local(op, payload):
 
 
 def dispatch(op, payload):
+    if op == "import":
+        from .scan import check_upload
+
+        check_upload(payload)
     address = os.getenv("CONVERT_SOCKET")
     if not address:
         if os.environ.get("APP_ENV", "local") != "local":

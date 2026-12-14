@@ -1,6 +1,18 @@
 # Naming, acquisition and competitive research
 
-Initial review 13 December 2026. Catalog and brand review updated 14 December 2026. The [page map](page-map.csv) covers every candidate public URL. [Registry](seo-registry.json) and [dependency inventory](dependencies.csv) regenerate with `python inventory.py` after the client build. Route definitions live in `academy/registry.py`, `web/models.js`, `web/algorithms.js` and `docs/pages.txt`. Internal screens are excluded from the search catalog.
+Initial review 13 December 2026. Catalog and brand review updated 15 December 2026. The [page map](page-map.csv) covers every candidate public URL. [Registry](seo-registry.json) and [dependency inventory](dependencies.csv) regenerate with `python inventory.py` after the client build. Route definitions live in `academy/registry.py`, `web/models.js`, `web/algorithms.js` and `docs/pages.txt`. Internal screens are excluded from the search catalog.
+
+## Catalog additions on 15 December
+
+The 139 original routes remain. The three additions cover different learning tasks. Competition below describes observed content overlap only. No reliable monthly volume, numeric difficulty or seasonal series was available for these exact phrases. Use the [mapping](page-map.csv) for canonical paths.
+
+| Query family | Existing search result and likely task | What the page should help a learner do |
+|---|---|---|
+| Thin lens ray diagram | [Numerilo](https://numerilo.com/thin-lens-simulator/) covers visual optics | Move an object through the focal plane and explain the change from real to virtual images. Check the signed distances. |
+| Binomial distribution calculator | [Stat Trek](https://stattrek.org/online-calculator/binomial) covers event probabilities | Compare exact and cumulative probability and inspect the mass function. |
+| Gravitational field strength calculator | [Calcora](https://calcoraio.com/en/gravitational-field-calculator) targets a numerical result | Double the radius at fixed mass, record the observations and explain inverse-square scaling. |
+
+A repeat exact-name search was inconclusive. [Quire](https://quire.io/) already operates in productivity software. The 404 registry response and lack of an obvious exact search match do not confer rights. Test spoken recall, spelling and confusing similarity before naming any paid plan permanently.
 
 ## Brand decision
 
@@ -69,7 +81,7 @@ This is a desk review of publicly documented interfaces, examples, plan descript
 
 ## Local crawl and editorial checks
 
-The current catalog contains 139 candidate URLs, including 82 model pages, 19 guided templates and 12 standalone tools. The audit found 15 algorithm pages that shared two descriptions. Each now describes its own task and input behavior. The local HTML crawl found 139 distinct descriptions, all candidates reachable by internal links, no missing static references and no broken internal page links among the paths checked. The CI test parses the JSON-LD and checks local noindex policy as well. These checks establish local consistency only.
+The current catalog contains 142 candidate URLs, including 85 model pages, 19 guided templates and 12 standalone tools. The audit found 15 algorithm pages that shared two descriptions. Each now describes its own task and input behavior. The local HTML crawl found 142 distinct descriptions, all candidates reachable by internal links, no missing static references and no broken internal page links among the paths checked. The CI test parses the JSON-LD and checks local noindex policy as well. These checks establish local consistency only.
 
 Each model page includes a default calculation or algorithm outcome computed by the same model as the interactive tool. Each model also has an input-specific practice question based on its actual control range, choices or text fixture. Each template has a distinct drafting guide and question. The additional model names map to the classroom tasks in the original brief. They remain editorial hypotheses with no measured volumes. Evaluate query overlap between the simple two-resistor calculator and the new multi-branch circuit tool before indexing. Keep institutional and commercial claims out of the public catalog until the underlying workflows have been validated.
 

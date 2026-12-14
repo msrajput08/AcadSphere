@@ -26,6 +26,7 @@ import {
   icon,
   table,
   catalog,
+  recentTools,
 } from "./ui.js";
 const roles = [
   ["student", "Student"],
@@ -204,7 +205,7 @@ async function profile() {
 }
 async function workspace() {
   let { items, used, quota } = await files("list"),
-    recent = JSON.parse(localStorage["recent" + user.id] || "[]");
+    recent = recentTools();
   let { items: classes } = await api("classes", { action: "list" });
   let due = classes
     .flatMap((c) =>

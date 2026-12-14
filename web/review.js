@@ -1,3 +1,4 @@
+import { bands, achievement } from "./bands.js";
 import { proposals } from "./brief.js";
 import { progress } from "./progress.js";
 import {
@@ -644,6 +645,9 @@ function criterion(c) {
       "text",
       "required",
     ) +
+    '<label><input name="validateLevels" type="checkbox" ' +
+    (c.bands ? "checked" : "") +
+    '> Use whole-mark ranges</label><small>For example, 0–3 Developing · 4–7 Sound · 8–10 Strong. The score selects a level.</small><output class="level"></output>' +
     '<div class="row">' +
     field(
       "weight",
@@ -669,7 +673,14 @@ function criterion(c) {
 function criteria() {
   return all("#criteria fieldset").map((row) => {
     const v = (name) => row.querySelector("[name=" + name + "]").value;
+    const opts = row.querySelector("[name=validateLevels]").checked
+      ? { bands: bands(v("levels"), +v("weight")) }
+      : {};
+    if (opts.bands && !Number.isInteger(+v("points")))
+      throw Error("Use a whole number for this score.");
+    row.querySelector(".level").textContent = achievement(opts, +v("points"));
     return {
+      ...opts,
       label: v("criterion"),
       levels: v("levels"),
       max: +v("weight"),
@@ -679,6 +690,7 @@ function criteria() {
 }
 function total() {
   try {
+    all(".level").forEach((el) => (el.textContent = ""));
     let a = scoreRubric(criteria());
     $("#total").textContent =
       a.total.toFixed(2) +
@@ -973,10 +985,11 @@ async function classroom() {
             simulation,
             resource,
             course: c.id,
-            rubric: criteria.map(({ label, max, levels }) => ({
+            rubric: criteria.map(({ label, max, levels, bands }) => ({
               label,
               max,
               levels,
+              bands,
             })),
             due: new Date(due).toISOString(),
             published: !!published,
@@ -1183,14 +1196,26 @@ async function classroom() {
                 ? form(
                     "grade",
                     t.rubric
-                      .map((x, i) =>
-                        field(
-                          "score" + i,
-                          x.label + " / " + x.max,
-                          s.scores[i] ?? "",
-                          "number",
-                          'required min="0" step=".01" max="' + x.max + '"',
-                        ),
+                      .map(
+                        (x, i) =>
+                          field(
+                            "score" + i,
+                            x.label + " / " + x.max,
+                            s.scores[i] ?? "",
+                            "number",
+                            'required min="0" step="' +
+                              (x.bands ? "1" : ".01") +
+                              '" max="' +
+                              x.max +
+                              '"',
+                          ) +
+                          "<small>" +
+                          e(x.levels) +
+                          '</small><output id="gradeLevel' +
+                          i +
+                          '" aria-live="polite">' +
+                          e(achievement(x, s.scores[i])) +
+                          "</output>",
                       )
                       .join("") +
                       field(
@@ -1204,10 +1229,27 @@ async function classroom() {
                     "Return feedback",
                   )
                 : table(
-                    ["Criterion", "Mark"],
-                    t.rubric.map((x, i) => [x.label, s.scores[i] ?? "Pending"]),
+                    ["Criterion", "Mark", "Level"],
+                    t.rubric.map((x, i) => [
+                      x.label,
+                      s.scores[i] ?? "Pending",
+                      achievement(x, s.scores[i]) || "—",
+                    ]),
                   )),
           );
+          if (c.owner)
+            t.rubric.forEach((x, i) =>
+              on(
+                '[name="score' + i + '"]',
+                (ev) => {
+                  $("#gradeLevel" + i).textContent = achievement(
+                    x,
+                    ev.target.valueAsNumber,
+                  );
+                },
+                "input",
+              ),
+            );
           submit("#grade", (d) =>
             refresh("grade", {
               id: s.id,

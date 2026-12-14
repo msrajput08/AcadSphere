@@ -161,3 +161,22 @@ import { mergeMetadata } from "../web/merge.js";
     "PASS metadata convergence, reference union, competing deletion and collision stops",
   );
 }
+import { bands, achievement } from "../web/bands.js";
+{
+  const rubric = {
+    bands: bands("0–3 Developing · 4–7 Sound · 8–10 Strong", 10),
+  };
+  assert.equal(achievement(rubric, 3), "Developing");
+  assert.equal(achievement(rubric, 4), "Sound");
+  assert.equal(achievement(rubric, 10), "Strong");
+  assert.equal(achievement(rubric, 8.1), "");
+  for (const text of [
+    "0-5 X · 5-10 Y",
+    "0 A; 3-10 B",
+    "0-8 A;9 B",
+    "10-0 A",
+    "incomplete",
+  ])
+    assert.throws(() => bands(text, 10));
+  console.log("PASS whole-mark ranges, gaps, overlaps and endpoints");
+}

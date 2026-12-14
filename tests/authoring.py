@@ -96,7 +96,17 @@ with sync_playwright() as w:
     p.click("#use")
     assert p.locator(".tiptap [data-academic=bibliography]").count() == 1
     assert "[1]" in p.inner_text(".tiptap [data-academic=citation]")
-    p.click("#cite")
+    p.click("#Columns2")
+    assert not p.locator(".desk aside").is_visible()
+    p.click("#Columns2")
+    p.click("#sourceShelf summary")
+    assert "Principia" in p.inner_text("#sources")
+    p.locator(".tiptap").evaluate("el=>el.editor.commands.focus('end')")
+    p.click("[data-insert-ref]")
+    p.locator(".tiptap [data-academic=citation]").nth(1).wait_for()
+    assert p.locator(".tiptap [data-academic=citation]").count() == 2
+    shot(p, "source-panel")
+    p.click("#manageSources")
     p.click("[data-remove]")
     p.keyboard.press("Escape")
     assert "Missing citation" in p.inner_text(".tiptap")

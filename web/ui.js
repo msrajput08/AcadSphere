@@ -265,42 +265,172 @@ export function openFile(f) {
   );
 }
 export const query = new URLSearchParams(location.search);
+export function recentTools(add = false) {
+  const key = "recent" + (user?.id || 0);
+  let paths = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "[]");
+    if (Array.isArray(saved))
+      paths = saved.filter((path) => catalog.some((c) => c.path === path));
+  } catch {
+    /* Ignore invalid browser history. */
+  }
+  if (add) paths.unshift(page.path);
+  const unique = [...new Set(paths)].slice(0, 6);
+  if (add)
+    try {
+      localStorage.setItem(key, JSON.stringify(unique));
+    } catch {
+      /* History is optional. */
+    }
+  return unique;
+}
+function normalized(value) {
+  return value
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[’']/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
 export function search() {
+  if (dialog.open) return;
   modal(
     "Find tools and files",
-    '<input aria-label="Search" type="search" placeholder="Try “motion” or “report”"><div id="results"></div>',
+    '<input autofocus aria-label="Search" aria-controls="results" type="search" placeholder="Search by title or subject"><div class="findSummary"><small role="status" id="findCount"></small><small>↑ ↓ Move · Enter Open</small></div><div id="results"></div>',
   );
-  let input = $("dialog input"),
-    entries = [{ path: "/workspace/", title: "My workspace" }, ...catalog];
+  const input = $("dialog input"),
+    results = $("#results");
+  const actions = [
+    {
+      title: "New document",
+      path: "/tools/academic-report-maker/?new=1",
+      group: "Create",
+    },
+    { title: "My workspace", path: "/workspace/", group: "Files" },
+    {
+      title: "Switch theme",
+      action: () => $("#theme").click(),
+      group: "Appearance",
+    },
+  ].filter(
+    (x) =>
+      !x.path?.includes("?") ||
+      catalog.some((c) => c.path === x.path.split("?")[0]),
+  );
+  const indexed = (x) => ({
+    ...x,
+    key: normalized([x.title, x.group, x.path, x.key].join(" ")),
+  });
+  const entries = [...actions, ...catalog].map(indexed);
+  let count = 8;
   function refresh() {
-    $("#results").innerHTML =
-      entries
-        .filter((x) =>
-          x.title.toLowerCase().includes(input.value.toLowerCase()),
-        )
-        .slice(0, 16)
-        .map(
-          (x) =>
-            '<a class="listlink" href="' +
-            e(x.path) +
-            '">' +
+    const terms = normalized(input.value).split(" ");
+    const matches = entries.filter((x) =>
+      terms.every((t) => x.key.includes(t)),
+    );
+    $("#findCount").textContent = matches.length
+      ? matches.length === 1
+        ? "1 result"
+        : Math.min(count, matches.length) + " of " + matches.length + " results"
+      : "No matches";
+    const shown = matches.slice(0, count);
+    results.innerHTML =
+      shown
+        .map((x, i) => {
+          const body =
+            "<span>" +
             e(x.title) +
-            "</a>",
-        )
-        .join("") || "No matches";
+            "</span><small>" +
+            e(x.group || "Page") +
+            "</small>";
+          return x.action
+            ? '<button type="button" data-pick="' +
+                i +
+                '">' +
+                body +
+                "</button>"
+            : '<a href="' + e(x.path) + '">' + body + "</a>";
+        })
+        .join("") || "<p>Try a shorter title or a subject like Physics.</p>";
+    for (const button of results.querySelectorAll("button")) {
+      on(button, async () => {
+        const action = shown[Number(button.dataset.pick)].action;
+        await action();
+        if (input.isConnected) dialog.close();
+      });
+    }
+    if (matches.length > count) {
+      const more = document.createElement("button");
+      more.textContent = "Show more results";
+      more.onclick = () => {
+        const start = count;
+        count += 16;
+        refresh();
+        results.children[start]?.focus();
+      };
+      results.append(more);
+    }
   }
-  input.oninput = refresh;
+  input.oninput = () => {
+    count = 16;
+    refresh();
+  };
+  function navigate(ev) {
+    if (ev.isComposing || ev.altKey || ev.metaKey || ev.ctrlKey || ev.shiftKey)
+      return;
+    const items = [input, ...results.querySelectorAll("a,button")];
+    if (ev.key === "Enter" && ev.target === input) {
+      ev.preventDefault();
+      items[1]?.click();
+    }
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      const delta = ev.key === "ArrowDown" ? 1 : -1;
+      items[
+        (items.indexOf(ev.target) + delta + items.length) % items.length
+      ].focus();
+    }
+  }
+  input.onkeydown = results.onkeydown = navigate;
   refresh();
   if (user)
     files("list")
       .then((x) => {
-        if (!input.isConnected) return;
-        entries.unshift(
-          ...x.items
-            .filter((f) => !f.trash && f.kind !== "simulation")
-            .map((f) => ({ path: openFile(f), title: f.title })),
-        );
-        refresh();
+        if (!input.isConnected || !dialog.open) return;
+        const saved = x.items
+          .filter((f) => !f.trash)
+          .map((f) =>
+            indexed({
+              title: f.title,
+              group: "My files",
+              key: [f.tags, f.folder, f.kind].join(" "),
+              ...(f.kind === "simulation"
+                ? {
+                    action: async () => {
+                      const path = (await files("get", { id: f.id })).body.path;
+                      if (
+                        typeof path !== "string" ||
+                        !catalog.some(
+                          (c) =>
+                            c.type === "lab" && path.startsWith(c.path + "?"),
+                        )
+                      )
+                        throw Error("This experiment is unavailable.");
+                      if (input.isConnected && dialog.open)
+                        location.assign(path);
+                    },
+                  }
+                : { path: openFile(f) }),
+            }),
+          );
+        entries.splice(actions.length, 0, ...saved);
+        // A late account response must not change the target under a keyboard user.
+        if (document.activeElement === input) refresh();
+        else input.addEventListener("focus", refresh, { once: true });
       })
-      .catch((x) => toast(x.message));
+      .catch((x) => {
+        if (input.isConnected && dialog.open) toast(x.message);
+      });
 }

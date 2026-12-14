@@ -82,7 +82,10 @@ def flows(b):
     student = register(b, "student")
     print("PASS local email activation, login, workspace")
     go(teacher, "/tools/academic-rubric-calculator/")
+    teacher.fill("[name=levels]", "0–3 Developing · 4–7 Sound · 8–10 Strong")
+    teacher.check("[name=validateLevels]")
     teacher.fill("[name=points]", "7")
+    assert teacher.inner_text(".level")=="Sound"
     teacher.click("#save")
     teacher.wait_for_url("**/?file=*")
     go(teacher, "/classes/")
@@ -226,6 +229,7 @@ def flows(b):
     teacher.click("#X")
     teacher.click("[data-read]")
     teacher.fill("[name=score0]", "8")
+    assert teacher.inner_text("#gradeLevel0")=="Strong"
     teacher.fill("[name=feedback]", "Good model. Add an explanation of drag.")
     teacher.check("[name=revision]")
     teacher.click("#grade button")

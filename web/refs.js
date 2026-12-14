@@ -28,6 +28,20 @@ import {
 } from "./ui.js";
 for (let [key, style] of Object.entries({ ieee, mla, chicago }))
   plugins.config.get("@csl").styles.add(key, style);
+export function sourceLabels(refs, style = "apa") {
+  const labels = new Map();
+  if (refs.length) {
+    const records = new Cite(refs),
+      opts = { style, format: "text", lang: "en-US" };
+    labels.set("bib", records.format("bibliography", opts).trim());
+    for (const ref of refs)
+      labels.set(
+        ref.id,
+        records.format("citation", { ...opts, entry: [ref.id] }),
+      );
+  }
+  return labels;
+}
 let style = "apa";
 function draw(refs, insert, initialStyle) {
   if (
@@ -39,17 +53,7 @@ function draw(refs, insert, initialStyle) {
     style = initialStyle;
   function sync(html, id) {
     if (!insert) return;
-    const labels = new Map();
-    if (refs.length) {
-      const records = new Cite(refs),
-        opts = { style, format: "text", lang: "en-US" };
-      labels.set("bib", records.format("bibliography", opts).trim());
-      for (const ref of refs)
-        labels.set(
-          ref.id,
-          records.format("citation", { ...opts, entry: [ref.id] }),
-        );
-    }
+    const labels = sourceLabels(refs, style);
     insert(html, id, style, labels);
   }
   let inside = !!insert;

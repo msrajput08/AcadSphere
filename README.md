@@ -1,14 +1,14 @@
 # StudyQuire
 
-Run a numerical experiment, move the figure and observations into a report, check the assignment requirements and return a marked revision to the student. This repository contains the Django application and the client for that workflow. There are 82 model pages, 19 guided templates and 12 standalone tool pages. The original repository name is AcadSphere. StudyQuire is a provisional name pending trademark, domain and pronunciation review.
+Run a numerical experiment, move the figure and observations into a report, check the assignment requirements and return a marked revision to the student. This repository contains the Django application and the client for that workflow. There are 85 model pages, 19 guided templates and 12 standalone tool pages. The original repository name is AcadSphere. StudyQuire is a provisional name pending trademark, domain and pronunciation review.
 
-**Release status — internal evaluation only.** Use synthetic data. Commercial release, real student records, live purchases and search indexing remain on hold. See [release review](docs/release.md) and the [27-section acceptance matrix](docs/acceptance.md) for the differences between the working implementation and the requested product.
+**Release status — internal evaluation only.** Use synthetic data. Commercial release, real student records, live purchases and search indexing remain on hold. See the [owner checklist](docs/owner-launch.md), [release review](docs/release.md) and the [27-section acceptance matrix](docs/acceptance.md) for the differences between the working implementation and the requested product.
 
 ![Projectile motion model with parameters, results and plot](docs/screenshots/motion.webp)
 
 ## Try the application locally
 
-Use Linux, Python 3.12, Node 24 and npm. SQLite and file email work without cloud credentials. Conversions use Unix resource controls. Choose an isolated database for all tests.
+Use Linux, Python 3.12, Node 24 and npm. SQLite and file email work without cloud credentials. Conversions use Unix resource controls. Choose an isolated database for all tests. The scanned PDF path uses Tesseract English and PDFium. On Debian or Ubuntu install tesseract-ocr-eng and fonts-dejavu-core. The ClamD integration test requires clamav-daemon. Review [scanner isolation and setup](SECURITY.md#upload-screening) before importing any untrusted content.
 
 ```bash
 git clone --branch build/integrated-workspace https://github.com/msrajput08/AcadSphere.git
@@ -44,26 +44,35 @@ python -m pip check
 python manage.py makemigrations --check
 python manage.py test
 python -m pip install playwright
-python -m playwright install --with-deps chromium
+python -m playwright install --with-deps chromium firefox webkit
 python tests/browser.py
+python tests/quota_window.py 4
 python tests/peer_group.py
 python tests/audit.py
+python tests/quota_window.py 8
+PEERS=8 python tests/peer_group.py
 python tests/catalog.py
 python tests/classroom.py
 python tests/sample.py
 python tests/diagrams.py
 python tests/staff.py
+python tests/quota_window.py 10
 python tests/live.py
 python tests/authoring.py
+python tests/advanced.py
 python tests/coach.py
 python tests/tour.py
+python tests/cross_browser.py
+python tests/quota_window.py 2
+python tests/benefits.py
 python tests/mobile.py
+python tests/scanner.py
 python tests/supply_chain.py
 python tests/traceability.py
 python tests/concurrency.py
 ```
 
-**Offline classroom** — open Simulations and choose Download offline labs. The build also creates a standalone `classroom.html` and CI attaches it under `offline-classroom`. Open the file locally in a modern browser with JavaScript enabled. Try the 82 experiments and print observations before closing. Never enter personal information. School users do not need accounts for this file.
+**Offline classroom** — open Simulations and choose Download offline labs. The build also creates a standalone `classroom.html` and CI attaches it under `offline-classroom`. Open the file locally in a modern browser with JavaScript enabled. Try the 85 experiments and print observations before closing. Never enter personal information. School users do not need accounts for this file.
 
 **Optional sign-in** — see the [GitHub setup and isolated test](docs/deployment.md#optional-github-sign-in). Standard email sign-in and the rest of the test suite work without these credentials.
 

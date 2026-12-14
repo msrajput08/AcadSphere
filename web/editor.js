@@ -517,7 +517,52 @@ async function save(force = false) {
   }
   if (dirty) changed();
 }
+let renderedSources;
+function sourceShelf() {
+  const panel = $("#sourceShelf");
+  if (!panel) return;
+  const key = JSON.stringify(refs);
+  if (renderedSources === key) return;
+  renderedSources = key;
+  $("#sourceTotal").textContent = refs.length;
+  $("#sources").innerHTML =
+    refs
+      .map((ref, i) => {
+        const info = [
+          ref.author?.[0]?.family,
+          ref.issued?.["date-parts"]?.[0]?.[0],
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          '<div class="sourceEntry"><span>' +
+          e(ref.title || ref.DOI || "Untitled source") +
+          "</span><small>" +
+          e(info) +
+          '</small><button type="button" data-insert-ref="' +
+          i +
+          '" aria-label="Cite ' +
+          e(ref.title || "source " + (i + 1)) +
+          '">Cite</button></div>'
+        );
+      })
+      .join("") || "<small>Add a source to cite it as you write.</small>";
+  $("#findSource").hidden = refs.length < 2;
+  $("#findSource").value = "";
+  all("[data-insert-ref]").forEach((button) =>
+    on(button, async () => {
+      const ref = refs[Number(button.dataset.insertRef)];
+      const { sourceLabels } = await import("./refs.js");
+      if (!ref || !editor.isEditable || !refs.includes(ref)) return;
+      const labels = sourceLabels(refs, layout.citationStyle || "apa");
+      insertField(editor, "citation", labels.get(ref.id), ref.id);
+      refreshFields(editor, labels);
+      changed();
+    }),
+  );
+}
 function update() {
+  sourceShelf();
   if ($("#bottomNotes")) $("#bottomNotes").innerHTML = pageNotes();
   if ($("#endNotes")) {
     const lines = endNotes();
@@ -528,21 +573,32 @@ function update() {
       : "";
   }
   const headings = all(".tiptap h1,.tiptap h2,.tiptap h3");
-  $("#outline").innerHTML =
-    headings
-      .map(
-        (h, i) =>
-          '<button data-heading="' +
-          i +
-          '">' +
-          e(h.textContent || "Empty heading") +
-          "</button>",
-      )
-      .join("") || "<small>Use headings to navigate your work.</small>";
-  all("[data-heading]").forEach(
-    (b, i) =>
-      (b.onclick = () => headings[i].scrollIntoView({ block: "center" })),
-  );
+  if (
+    $("#outline").dataset.keys !==
+    JSON.stringify(headings.map((h) => h.textContent))
+  ) {
+    $("#outline").dataset.keys = JSON.stringify(
+      headings.map((h) => h.textContent),
+    );
+    $("#outline").innerHTML =
+      headings
+        .map(
+          (h, i) =>
+            '<button data-heading="' +
+            i +
+            '">' +
+            e(h.textContent || "Empty heading") +
+            "</button>",
+        )
+        .join("") || "<small>Use headings to navigate your work.</small>";
+    all("[data-heading]").forEach(
+      (b, i) =>
+        (b.onclick = () =>
+          all(".tiptap h1,.tiptap h2,.tiptap h3")[i]?.scrollIntoView({
+            block: "center",
+          })),
+    );
+  }
   $("#count").textContent =
     (editor.getText().match(/[\p{L}\p{N}]+/gu) || []).length + " words";
 }
@@ -1185,7 +1241,7 @@ export async function start() {
   const read = shared && (!user || file.access !== "edit");
   app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? (slides ? "" : icon("Share2", "Share")) + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
  <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="correctStyle">Format</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
- <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div></aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><ol id="bottomNotes" class="pageNotes"></ol><div id="endNotes"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
+ <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div>${!read && !slides ? '<details id="sourceShelf"><summary>Sources · <span id="sourceTotal"></span></summary><input id="findSource" type="search" autocomplete="off" aria-label="Filter sources" placeholder="Title or author"><div id="sources"></div><button type="button" id="manageSources">Manage citations</button></details>' : ""}</aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><ol id="bottomNotes" class="pageNotes"></ol><div id="endNotes"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
   editor = new Editor({
     element: $("#paper"),
     editable: !read,
@@ -1299,7 +1355,21 @@ export async function start() {
       "Save copy",
     ),
   );
-  on("#Columns2", () => $(".desk").classList.toggle("focus"));
+  $("#Columns2").setAttribute("aria-expanded", "true");
+  on("#Columns2", () => {
+    const hidden = $(".desk").classList.toggle("focus");
+    $("#Columns2").setAttribute("aria-expanded", String(!hidden));
+  });
+  on("#manageSources", () => $("#cite").click());
+  on(
+    "#findSource",
+    (ev) => {
+      const q = ev.target.value.trim().toLowerCase();
+      for (const entry of all(".sourceEntry"))
+        entry.hidden = !entry.textContent.toLowerCase().includes(q);
+    },
+    "input",
+  );
   on("#Maximize", () =>
     document.fullscreenElement
       ? document.exitFullscreen()

@@ -7,6 +7,7 @@ import {
   app,
   user,
   search,
+  recentTools,
   api,
   toast,
 } from "./ui.js";
@@ -51,15 +52,7 @@ if ($("#filter")) {
     $("#nothing").hidden = cards.some((c) => !c.hidden);
   };
 }
-if (page.group) {
-  let key = "recent" + (user?.id || 0);
-  localStorage[key] = JSON.stringify(
-    [...new Set([page.path, ...JSON.parse(localStorage[key] || "[]")])].slice(
-      0,
-      6,
-    ),
-  );
-}
+if (page.group) recentTools(true);
 if (localStorage.analytics === "yes")
   api("visit", { path: page.path }).catch(() => {});
 async function boot() {

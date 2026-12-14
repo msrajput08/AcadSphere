@@ -95,3 +95,56 @@ class ClassroomReview(TestCase):
         teams(self.owner, dict(detail, action="remove", seat=seat.pk))
         with self.assertRaises(Seat.DoesNotExist):
             teams(self.viewer, detail)
+
+    def test_band_contract_and_human_score(self):
+        from .workspace import rubric
+
+        item = {
+            "label": "Communication",
+            "max": 5,
+            "levels": "old",
+            "bands": [
+                {"min": 0, "max": 2, "label": "Developing"},
+                {"min": 3, "max": 5, "label": "Sound"},
+            ],
+        }
+        self.task.rubric = rubric([item])
+        self.task.save()
+        self.assertIn("3–5 Sound", self.task.rubric[0]["levels"])
+        data = dict(
+            action="grade", id=self.base["ids"][0], scores=[2.5], feedback="Read aloud"
+        )
+        with self.assertRaises(ValueError):
+            courses(self.owner, data)
+        grade = courses(self.owner, dict(data, scores=[4]))
+        self.assertEqual(grade["scores"], [4])
+        item["bands"][1]["min"] = 2
+        with self.assertRaises(ValueError):
+            rubric([item])
+
+    def test_copies_preserve_types_and_never_extend_access(self):
+        from .models import File
+
+        org = Institution.objects.create(user=self.owner, name="Lab")
+        Seat.objects.create(user=self.owner, institution=org, role="owner")
+        Seat.objects.create(user=self.viewer, institution=org, role="student")
+        for kind, body in [
+            ("template", dict(html="<h2>Results</h2>")),
+            ("simulation", dict(path="/simulations/pendulum/", params=[1, 8, 9.81])),
+            ("rubric", dict(rubric=[dict(label="Clarity", max=10, levels="0–10")])),
+        ]:
+            file = File.objects.create(
+                user=self.owner, title="Investigation", kind=kind, body=body
+            )
+            teams(self.owner, dict(action="publish", id=org.pk, file=file.pk))
+            resource = org.resource_set.get(file=file)
+            request = dict(id=org.pk, action="copy", resource=resource.pk)
+            with self.assertRaises(Seat.DoesNotExist):
+                teams(self.other, request)
+            copied = teams(self.viewer, request)
+            teams(self.owner, dict(request, action="withdraw"))
+            owned = self.viewer.file_set.get(pk=copied["id"])
+            self.assertEqual(
+                (owned.kind, owned.body, owned.access), (kind, body, "private")
+            )
+            self.assertFalse(org.resource_set.filter(pk=resource.pk).exists())

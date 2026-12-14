@@ -49,3 +49,51 @@ class Operations(TestCase):
         self.assertEqual(Device.objects.count(), 2)
         call_command("retention", apply=True, stdout=StringIO())
         self.assertEqual(Device.objects.get().key, "active")
+
+    @patch.dict(os.environ, APP_ENV="production", CLAMD_SOCKET="")
+    def test_production_import_requires_clean_screening(self):
+        from .scan import check_upload, Rejected
+
+        payload = b'{"data":"SGVsbG8="}'
+        with self.assertRaises(OSError):
+            check_upload(payload)
+        with patch.dict(os.environ, CLAMD_SOCKET="/test/clamd"), patch(
+            "academy.scan.socket.socket"
+        ) as socket:
+            file = (
+                socket.return_value.__enter__.return_value.makefile.return_value.__enter__.return_value
+            )
+            for reply, exception in [
+                (b"stream: test FOUND\0", Rejected),
+                (b"daemon error\0", OSError),
+                (b"", OSError),
+                (b"stream: OK", OSError),
+            ]:
+                file.read.return_value = reply
+                with self.assertRaises(exception):
+                    check_upload(payload)
+            file.read.return_value = b"stream: OK\0"
+            check_upload(payload)
+
+    @patch.dict(os.environ, APP_ENV="production", CLAMD_SOCKET="")
+    def test_scanner_failure_precedes_conversion_and_is_private(self):
+        from .scan import Rejected
+
+        def submit():
+            return self.client.post(
+                "/api/convert",
+                {"action": "import", "ext": "txt", "data": "SGVsbG8="},
+                content_type="application/json",
+            )
+
+        with patch("academy.convert_service.socket.socket") as transport:
+            self.assertEqual(submit().status_code, 503)
+            for error, status in [
+                (Rejected("private"), 400),
+                (TimeoutError("private"), 503),
+            ]:
+                with patch("academy.scan.check_upload", side_effect=error):
+                    response = submit()
+                    self.assertEqual(response.status_code, status)
+                    self.assertNotIn("private", response.json()["error"])
+            transport.assert_not_called()
