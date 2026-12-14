@@ -1,4 +1,4 @@
-import { reminders } from "./progress.js";
+import { reminders, insight } from "./progress.js";
 import {
   $,
   all,
@@ -206,12 +206,7 @@ async function profile() {
 async function workspace() {
   let { items, used, quota } = await files("list"),
     recent = recentTools();
-  let { items: classes } = await api("classes", { action: "list" });
-  let due = classes
-    .flatMap((c) =>
-      c.tasks.filter((t) => t.published).map((t) => ({ ...t, owner: c.owner })),
-    )
-    .sort((a, b) => a.due.localeCompare(b.due));
+  const { items: due } = await api("classes", { action: "deadlines" });
   let action =
     user.role === "teacher"
       ? ["/classes/", "Manage classes"]
@@ -236,7 +231,7 @@ async function workspace() {
          "<br><small>" +
          new Date(t.due).toLocaleString() +
          " · " +
-         e(t.owner ? "Teaching" : t.submissions[0]?.status || "Open") +
+         e(t.owner ? "Teaching" : t.status || "Open") +
          "</small></a>",
      )
      .join("") || '<a href="/classes/">Open classes</a>'
@@ -255,6 +250,7 @@ async function workspace() {
    ],
  )}</select></div><div id="items"></div></div></div>`;
   on("#calendar", () => reminders(due));
+  if (plans[user.benefit].progress && due.some((x) => !x.owner)) insight(app);
   function render() {
     let v = $("#filterFiles").value;
     let filtered = items.filter(
@@ -382,6 +378,7 @@ export async function start() {
             ["File storage", p.storage + " MB"],
             ["Classes", p.classes],
             ["Account styles", p.profiles],
+            ["Personal progress", p.progress ? "Included" : "Class view only"],
             ["Returns per batch", p.return_batch],
             ["Daily conversion attempts", p.conversions],
             ["Teams", p.organizations || 1],

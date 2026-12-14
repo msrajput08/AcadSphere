@@ -27,6 +27,7 @@ for name, default in {
     "institution": 1200,
 }.items():
     PLANS[name].setdefault("conversions", default)
+    PLANS[name].setdefault("progress", name != "free")
     PLANS[name].setdefault(
         "profiles", {"free": 0, "student": 10, "teacher": 25, "institution": 40}[name]
     )
@@ -60,7 +61,14 @@ def enabled():
     )
 
 
-def call(path, payload, method="POST"):
+class RejectRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward the API authorization header to a redirect destination."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def call(path, payload, method="POST", *, envelope=False):
     req = urllib.request.Request(
         "https://sandbox-api.paddle.com/" + path,
         data=json.dumps(payload).encode() if payload is not None else None,
@@ -70,8 +78,11 @@ def call(path, payload, method="POST"):
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(req, timeout=10) as res:
-        return json.load(res)["data"]
+    with urllib.request.build_opener(RejectRedirect).open(req, timeout=10) as res:
+        raw = res.read(4 * 1024**2 + 1)
+        require(len(raw) <= 4 * 1024**2)
+        response = json.loads(raw)
+        return response if envelope else response["data"]
 
 
 def storage(p):
@@ -252,6 +263,7 @@ def apply_event(obj):
         order = Order.objects.get(reference=data["transaction_id"])
         p = Member.objects.select_for_update().get(pk=order.member_id)
         order.refresh_from_db()
+        require(not data.get("customer_id") or data["customer_id"] == order.customer)
         if not order.adjusted or at > order.adjusted:
             if data["action"] == "chargeback_reverse" and state == "approved":
                 order.refunded = ""

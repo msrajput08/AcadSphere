@@ -288,6 +288,9 @@ button:active {
   top: -100px;
   z-index: 10;
 }
+.skip:not(:focus) {
+  clip-path: inset(50%);
+}
 .skip:focus {
   top: 5px;
   background: var(--panel);
@@ -1716,4 +1719,31 @@ body.previewing #print {
   flex: 0 0 auto;
   max-width: 36%;
   text-align: right;
+}
+
+.learning .stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+  gap: 16px;
+  padding: 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--wash);
+}
+.learning .stats strong {
+  display: block;
+}
+.learning summary {
+  padding-block: 10px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.learning ol {
+  padding-left: 22px;
+  line-height: 1.8;
+}
+.learning progress {
+  width: 100%;
+}
+.learning [hidden] {
+  display: none;
 }

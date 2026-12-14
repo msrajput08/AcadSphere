@@ -1,4 +1,4 @@
-import { e, on, csv, table, download } from "./ui.js";
+import { api, e, on, csv, table, download } from "./ui.js";
 function summary(t, c) {
   const active = t.submissions.filter((s) =>
     c.students.some((m) => m.id === s.uid),
@@ -125,4 +125,150 @@ export function reminders(tasks) {
     );
   lines.push("END:VCALENDAR", "");
   download("deadlines.ics", lines.join("\r\n"), "text/calendar");
+}
+export function insight(root) {
+  const box = document.createElement("section");
+  box.className = "panel stack gap learning";
+  box.innerHTML =
+    '<div class="bar"><h3>Personal progress</h3><button id="myProgress" aria-controls="progressDetails" aria-expanded="false">View progress</button></div><div id="progressDetails" hidden></div>';
+  root.append(box);
+  const toggle = box.querySelector("#myProgress"),
+    area = box.querySelector("#progressDetails");
+  on(toggle, async () => {
+    if (!area.hidden) {
+      area.hidden = true;
+      area.replaceChildren();
+      toggle.textContent = "View progress";
+      toggle.setAttribute("aria-expanded", "false");
+      return;
+    }
+    toggle.disabled = true;
+    toggle.textContent = "Loading…";
+    let result;
+    try {
+      result = await api("classes", { action: "progress" });
+    } finally {
+      toggle.disabled = false;
+      toggle.textContent = "View progress";
+    }
+    if (!box.isConnected) return;
+    const { items, mean, submitted, graded, revision, truncated } = result;
+    const labels = {
+      open: "Open",
+      overdue: "Overdue",
+      revision: "Revision requested",
+      submitted: "Awaiting review",
+      graded: "Graded",
+    };
+    const pct = (x) => (x == null ? "—" : x + "%");
+    area.hidden = false;
+    toggle.textContent = "Hide progress";
+    toggle.setAttribute("aria-expanded", "true");
+    area.innerHTML =
+      '<div class="stats">' +
+      [
+        ["Submitted", submitted + " / " + items.length],
+        ["Revisions due", revision],
+        ["Graded", graded],
+        ["Mean final mark", pct(mean)],
+      ]
+        .map(
+          ([label, value]) =>
+            "<div><small>" +
+            label +
+            "</small><strong>" +
+            value +
+            "</strong></div>",
+        )
+        .join("") +
+      "</div>" +
+      "<p>" +
+      (truncated
+        ? "Showing the 100 assignments with the latest due dates. "
+        : "") +
+      "Each graded assignment counts equally. Only the latest attempt contributes. Draft marks are excluded.</p>" +
+      '<div class="bar"><label>Show assignments<select id="studyFilter"><option value="all">All statuses</option>' +
+      Object.entries(labels)
+        .map(([k, v]) => '<option value="' + k + '">' + v + "</option>")
+        .join("") +
+      '</select></label><button id="studyExport">Download progress CSV</button></div><div id="studyRows"></div>';
+    const filter = area.querySelector("select");
+    const visible = () =>
+      items.filter((t) => filter.value === "all" || t.status === filter.value);
+    const lines = area.querySelector("#studyRows");
+    function render() {
+      const current = visible();
+      area.querySelector("#studyExport").disabled = !current.length;
+      lines.innerHTML =
+        current
+          .map((t) => {
+            const timeline = t.attempts
+              .map(
+                (a) =>
+                  "<li>Attempt " +
+                  a.attempt +
+                  " · " +
+                  e(labels[a.status] || a.status) +
+                  " · " +
+                  e(new Date(a.created).toLocaleString()) +
+                  "</li>",
+              )
+              .join("");
+            return (
+              '<details class="item"><summary>' +
+              e(t.title) +
+              " · " +
+              e(labels[t.status] || t.status) +
+              (t.score != null ? " · " + pct(t.score) : "") +
+              "</summary><p>" +
+              e(t.course) +
+              " · Due " +
+              e(new Date(t.due).toLocaleString()) +
+              "</p>" +
+              (t.first_late == null
+                ? "<p>No attempt yet.</p>"
+                : "<p>First submission " +
+                  (t.first_late ? "after deadline" : "on time") +
+                  "</p><ol>" +
+                  timeline +
+                  "</ol>") +
+              (t.criteria.length
+                ? '<progress aria-label="Final mark percentage" max="100" value="' +
+                  t.score +
+                  '"></progress>' +
+                  table(
+                    ["Criterion", "Mark", "Maximum"],
+                    t.criteria.map((c) => [c.label, c.earned, c.possible]),
+                  )
+                : "") +
+              "</details>"
+            );
+          })
+          .join("") || "<p>No assignments match this filter.</p>";
+    }
+    filter.onchange = render;
+    render();
+    on("#studyExport", () =>
+      csv("my-progress", [
+        [
+          "Class",
+          "Assignment",
+          "Deadline UTC",
+          "Status",
+          "Attempts",
+          "First submission",
+          "Final percentage",
+        ],
+        ...visible().map((t) => [
+          t.course,
+          t.title,
+          new Date(t.due).toISOString(),
+          labels[t.status],
+          t.attempts.length,
+          t.first_late == null ? "" : t.first_late ? "Late" : "On time",
+          t.score ?? "",
+        ]),
+      ]),
+    );
+  });
 }

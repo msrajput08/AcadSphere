@@ -28,10 +28,12 @@ The [27-section requirement matrix](acceptance.md) contains 1,044 entries includ
 
 ## Evidence from the 15 December implementation
 
-The [starting commit](https://github.com/msrajput08/AcadSphere/commit/5c065a8956af1aa1d8e685f36eee19e2862fac1b) had 533 partial rows. This review has 499. The [integrity test](../tests/traceability.py) compares the ordered requirement IDs and wording to a digest of that baseline. A row with a test may still have limits. The reduction is not a percentage of work completed.
+The [starting commit](https://github.com/msrajput08/AcadSphere/commit/5c065a8956af1aa1d8e685f36eee19e2862fac1b) had 533 partial rows. This review has 493. The [integrity test](../tests/traceability.py) compares the ordered requirement IDs and wording to a digest of that baseline. A row with a test may still have limits. The reduction is not a percentage of work completed.
 
 | Exercise | Result and interpretation |
 |---|---|
+| Student progress | [Revision](screenshots/my-progress.webp) and [graded resubmission](screenshots/my-marks.webp) show different states of a synthetic student's work. [Browser tests](../tests/benefits.py) exercise the filtered CSV, transition to a teacher-awarded mark and six accessibility scans on the expanded report. [Service tests](../academy/test_review.py) exercise membership removal and sponsored access loss. |
+| Billing recovery | The [event replay command](../academy/management/commands/reconcile_billing.py) uses read-only provider requests. [Fixtures](../academy/test_reconcile.py) verify missed activation, order, refund, renewal, delinquency, cancellation, duplicate, rollback and transport limits. No real provider call. |
 | Class analytics | [Development CI](https://github.com/msrajput08/AcadSphere/actions/runs/49373580590) measured 38.51 ms median over seven PostgreSQL summary reads for 120 learners, 12 tasks and 2,400 attempts. The corresponding local SQLite run had a 60.75 ms median. These are query and aggregation timings on synthetic records. They exclude browsers and network transit. |
 | Collaborative editing | The same run observed 1.592 s for four browsers and 1.253 s for eight, including polling. Each inserted a different token at the same position. All tokens occurred once and persisted on reload. One run per size cannot establish scaling behavior. |
 | Rendering | [198 Chromium layouts](browser-dec15.json) across three widths and both themes had zero page-width overflow, 132 scans without reported axe violations and 33 theme reversals below the pixel-difference threshold. [Secondary engines](../tests/cross_browser.py) exercised ten routes in 60 states each. These checks do not cover every dialog or assistive technology. |

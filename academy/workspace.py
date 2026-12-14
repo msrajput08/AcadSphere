@@ -248,6 +248,14 @@ def sub(s):
 @transaction.atomic
 def courses(u, d):
     op = d["action"]
+    if op == "deadlines":
+        from .learning import deadlines
+
+        return deadlines(u)
+    if op == "progress":
+        from .learning import progress_for
+
+        return progress_for(Member.objects.get(user=u))
     p = Member.objects.get(user=u)
     if op == "list":
         return {

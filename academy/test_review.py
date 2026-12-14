@@ -148,3 +148,81 @@ class ClassroomReview(TestCase):
                 (owned.kind, owned.body, owned.access), (kind, body, "private")
             )
             self.assertFalse(org.resource_set.filter(pk=resource.pk).exists())
+
+    def test_progress_excludes_drafts_other_people_and_removed_memberships(self):
+        from .learning import deadlines
+
+        learner = self.users[1]
+        with self.assertRaises(PermissionDenied):
+            courses(learner, {"action": "progress", "plan": "institution"})
+        Member.objects.filter(user=learner).update(plan="student", state="active")
+        draft = self.submissions[0]
+        draft.status = "revision"
+        draft.scores = [5]
+        draft.save()
+        Submission.objects.create(
+            task=self.task,
+            user=learner,
+            attempt=2,
+            body={},
+            scores=[4],
+            status="graded",
+            feedback="For reviewer only",
+        )
+        for title, published in (("New task", True), ("Secret", False)):
+            Task.objects.create(
+                title=title,
+                course=self.course,
+                published=published,
+                due=now(),
+                instructions="Private guidance",
+                rules={},
+                rubric=[{"label": "Work", "max": 50}],
+            )
+        with self.assertNumQueries(1):
+            calendar = deadlines(learner)
+        self.assertEqual(len(calendar["items"]), 2)
+        self.assertEqual(calendar["items"][0]["status"], "graded")
+        report = courses(learner, {"action": "progress", "user": self.users[2].pk})
+        self.assertEqual(
+            (report["mean"], report["submitted"], report["graded"]), (80, 1, 1)
+        )
+        self.assertEqual([v["status"] for v in report["items"]], ["overdue", "graded"])
+        for value in (
+            "For reviewer only",
+            "Private guidance",
+            "confidential answer",
+            "Secret",
+            "learner2",
+        ):
+            self.assertNotIn(value, repr(report) + repr(calendar))
+        last = report["items"][-1]
+        self.assertEqual([r["attempt"] for r in last["attempts"]], [1, 2])
+        self.assertEqual(last["criteria"], [dict(label="Method", earned=4, possible=5)])
+        self.assertNotIn("scores", last["attempts"][0])
+        self.course.students.remove(learner)
+        self.assertEqual(courses(learner, {"action": "progress"})["items"], [])
+        self.assertEqual(deadlines(learner)["items"], [])
+
+    def test_sponsored_progress_revoked_without_erasing_records(self):
+        learner = self.users[2]
+        Member.objects.filter(user=self.owner).update(
+            plan="institution", state="active"
+        )
+        org = Institution.objects.create(user=self.owner, name="School")
+        seat = Seat.objects.create(user=learner, institution=org, role="student")
+        record = self.submissions[1]
+        record.status = "revision"
+        record.scores = [4]
+        record.save()
+        request = {"action": "progress"}
+        report = courses(learner, request)
+        self.assertEqual(report["revision"], 1)
+        self.assertIsNone(report["mean"])
+        self.assertEqual(report["items"][0]["criteria"], [])
+        seat.delete()
+        with self.assertRaises(PermissionDenied):
+            courses(learner, request)
+        self.assertEqual(
+            courses(learner, {"action": "deadlines"})["items"][0]["status"], "revision"
+        )
