@@ -15,6 +15,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home study
 COPY . .
 COPY --from=build /app/static/dist ./static/dist
+COPY --from=build /app/classroom.html ./classroom.html
 RUN python manage.py collectstatic --noinput && rm -f .local-key && mkdir -p /app/outbox /srv/convert && chown study:study /app /app/outbox /srv/convert
 USER study
 EXPOSE 8000

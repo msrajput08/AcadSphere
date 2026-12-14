@@ -105,3 +105,22 @@ for (const [file, info] of Object.entries(metafile.outputs)) {
   preload[info.entryPoint.slice(4, -3)] = [...modules].map((x) => "/" + x);
 }
 fs.writeFileSync("static/dist/preload.json", JSON.stringify(preload));
+
+// Build a zero-request school edition from the same models as the hosted labs.
+import { createHash } from "node:crypto";
+const offline = await build({
+  entryPoints: ["web/classroom.js"],
+  bundle: true,
+  format: "iife",
+  write: false,
+  minify: true,
+  target: "es2022",
+  metafile: true,
+});
+if (Object.keys(offline.metafile.inputs).some((path) => path.includes("node_modules/")))
+  throw Error("Review offline redistribution before adding external dependencies");
+const code = offline.outputFiles[0].text;
+if (/<\/script/i.test(code)) throw Error("Unsafe inline bundle");
+const hash = createHash("sha256").update(code).digest("base64");
+fs.writeFileSync("classroom.html", fs.readFileSync("web/classroom.html", "utf8")
+  .replace("__HASH__", hash).replace("__SCRIPT__", () => code));

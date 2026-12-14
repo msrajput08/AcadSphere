@@ -48,6 +48,7 @@ python -m playwright install --with-deps chromium
 python tests/browser.py
 python tests/audit.py
 python tests/catalog.py
+python tests/classroom.py
 python tests/sample.py
 python tests/diagrams.py
 python tests/staff.py
@@ -60,6 +61,10 @@ python tests/supply_chain.py
 python tests/traceability.py
 python tests/concurrency.py
 ```
+
+**Offline classroom** — open Simulations and choose Download offline labs. The build also creates a standalone `classroom.html` and CI attaches it under `offline-classroom`. Open the file locally in a modern browser with JavaScript enabled. Try the 82 experiments and print observations before closing. Never enter personal information. School users do not need accounts for this file.
+
+**Optional sign-in** — see the [GitHub setup and isolated test](docs/deployment.md#optional-github-sign-in). Standard email sign-in and the rest of the test suite work without these credentials.
 
 For desktop rendering checks, run `python tests/office.py` after the browser and authoring tests in the same fresh local QA directory with LibreOffice, pdftotext and pdftoppm installed. Use only the generated synthetic fixtures. The script verifies text and page counts in two documents and a presentation. Keep desktop rendering outside the web service. See [export evidence](docs/release.md#desktop-rendering).
 

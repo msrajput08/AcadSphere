@@ -269,7 +269,15 @@ for op in [socket.socket,lambda:open(sys.argv[1]),lambda:open(sys.argv[1],"wb")]
         with self.assertRaises(ValidationError):
             Publication(path="/account/").full_clean()
         path = "/simulations/ionic-bond/"
+        download = "/classroom/simulations.html"
+        self.assertContains(self.client.get("/simulations/"), download)
+        attachment = self.client.get(download)
+        self.assertIn("attachment", attachment["Content-Disposition"])
+        self.assertIn("noindex", attachment["X-Robots-Tag"])
+        attachment.close()
         pub = Publication.objects.create(path=path, active=False)
+        self.assertEqual(self.client.get(download).status_code, 404)
+        self.assertNotContains(self.client.get("/simulations/"), download)
         self.assertEqual(self.client.get(path).status_code, 404)
         for route in ("/sitemap.xml", "/simulations/", "/"):
             self.assertNotContains(self.client.get(route), path)

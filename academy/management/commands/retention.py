@@ -2,7 +2,15 @@ from django.core.management.base import BaseCommand
 from django.utils.timezone import now
 from django.contrib.sessions.models import Session
 from django.conf import settings
-from academy.models import Cursor, Rate, EditBatch, Invitation, Operation, Ticket
+from academy.models import (
+    Cursor,
+    Rate,
+    SignInAttempt,
+    EditBatch,
+    Invitation,
+    Operation,
+    Ticket,
+)
 from datetime import timedelta
 import os
 
@@ -18,6 +26,7 @@ class Command(BaseCommand):
         policy = [
             (Session, "expire_date", 0),
             (Rate, "expires", 0),
+            (SignInAttempt, "expires", 0),
             (Cursor, "touched", 30),
             (Invitation, "expires", 0),
             (EditBatch, "created", 86400),

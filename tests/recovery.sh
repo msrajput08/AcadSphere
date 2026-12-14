@@ -28,12 +28,17 @@ trap 'docker logs "$instance" 2>&1 | tail -12; docker stop "$instance" >/dev/nul
 headers=(-H 'Host: example.test' -H 'X-Forwarded-Proto: https')
 server=http://127.0.0.1:8989
 curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "${headers[@]}" "$server/health/" | grep -q '"database": "connected"'
-for path in / /sitemap.xml /robots.txt /simulations/hr-diagram/ /static/dist/app.js /static/dist/app.css; do
+for path in / /sitemap.xml /robots.txt /simulations/hr-diagram/ /classroom/simulations.html /static/dist/app.js /static/dist/app.css; do
     status="$(curl -sS "${headers[@]}" --output /dev/null -w '%{http_code}' "$server$path")"
     test "$status" = 200
     echo "Staging image returned $status for $path"
 done
 curl -fsS "${headers[@]}" "$server/" -o /dev/null -D - | grep -i '^X-Robots-Tag: noindex'
+curl -fsS "${headers[@]}" -H 'Accept-Encoding: gzip' "$server/static/dist/app.css" -o /dev/null -D - | grep -i '^Content-Encoding: gzip'
+chunk="$(curl -fsS "${headers[@]}" "$server/" | grep -Eo '/static/dist/chunk-[A-Z0-9]{8}\.js' | sort -u | sed -n '1p')"
+test -n "$chunk"
+curl -fsS "${headers[@]}" "$server$chunk" -o /dev/null -D - | grep -i '^Cache-Control: .*immutable'
+curl -fsS "${headers[@]}" "$server/static/dist/app.js" -o /dev/null -D - | grep -i '^Cache-Control: .*max-age=0'
 echo "Passed PostgreSQL recovery and staging image checks"
 converter="$(docker run -d --read-only --network none --tmpfs /srv/convert:rw,mode=1777 --cap-drop ALL --security-opt no-new-privileges:true studyquire:ci python academy/convert_service.py)"
 trap 'docker logs "$converter"; docker stop "$converter" "$instance" >/dev/null' EXIT

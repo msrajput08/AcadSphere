@@ -33,6 +33,7 @@ class Accounts(admin.ModelAdmin):
     readonly_fields = (
         "user",
         "awaiting_activation",
+        "github_id",
         "plan",
         "state",
         "event_time",

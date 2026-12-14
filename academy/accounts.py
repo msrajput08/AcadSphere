@@ -41,11 +41,27 @@ def profile(u):
     )
 
 
+def sign_in(r, u):
+    require(u.is_active and not u.is_staff and not u.is_superuser)
+    login(r, u)
+    if not r.session.session_key:
+        r.session.cycle_key()
+    Device.objects.update_or_create(
+        user=u,
+        key=r.session.session_key,
+        defaults={"agent": r.headers.get("User-Agent", "")[:150]},
+    )
+
+
 @transaction.atomic
 def auth(r, d):
     op = d.get("action")
     u = r.user
     pw = d.get("password", "")
+    if op in ("github", "link_github", "unlink_github"):
+        from .social import begin
+
+        return begin(r, op, pw)
     if op == "logout":
         logout(r)
         return {}
@@ -56,6 +72,10 @@ def auth(r, d):
         if op == "reset":
             require(u.is_active)
             validate_password(pw, u)
+            if Member.objects.filter(user=u, github_id__isnull=False).update(
+                github_id=None
+            ):
+                Operation.objects.create(code="github.reset", actor=u)
             u.set_password(pw)
         else:
             require(not u.is_active and u.member.awaiting_activation)
@@ -75,14 +95,7 @@ def auth(r, d):
                 u is not None and not u.is_staff and not u.is_superuser,
                 "Check your credentials and confirm your email first.",
             )
-            login(r, u)
-            if not r.session.session_key:
-                r.session.cycle_key()
-            Device.objects.update_or_create(
-                user=u,
-                key=r.session.session_key,
-                defaults={"agent": r.headers.get("User-Agent", "")[:150]},
-            )
+            sign_in(r, u)
             return profile(u)
         u = User.objects.filter(username=email).first()
         if op == "register":
@@ -126,11 +139,12 @@ def auth(r, d):
     if op == "profile":
         require(d["role"] in ["teacher", "student", "researcher"])
         u.first_name = field(d, "name", 90)
-        u.save()
+        u.save(update_fields=["first_name"])
         u.member.role = d["role"]
         u.member.save(update_fields=["role"])
     elif op == "sessions":
         return {
+            "github": bool(u.member.github_id),
             "items": [
                 dict(
                     id=x.pk,
@@ -144,7 +158,7 @@ def auth(r, d):
                         "session_key"
                     ),
                 )
-            ]
+            ],
         }
     elif op == "revoke":
         device = Device.objects.get(pk=d["id"], user=u)
@@ -183,6 +197,7 @@ def auth(r, d):
     elif op == "export":
         return dict(
             profile=profile(u),
+            github_id=u.member.github_id,
             seats=list(u.seat_set.values("institution__name", "role", "created")),
             orders=list(
                 u.member.order_set.values(

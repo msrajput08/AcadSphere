@@ -41,6 +41,24 @@ def health(r):
     return JsonResponse({"application": "online", "database": "connected"})
 
 
+def classroom(r):
+    """A self-contained HTML attachment, withheld when a model is unpublished."""
+    from django.http import FileResponse
+
+    if Publication.objects.filter(
+        active=False, path__startswith="/simulations/"
+    ).exists():
+        raise Http404
+    response = FileResponse(
+        (settings.BASE_DIR / "classroom.html").open("rb"),
+        as_attachment=True,
+        filename="studyquire-offline-labs.html",
+        content_type="text/html",
+    )
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
 def robots(r):
     rules = (
         "Allow: /\nDisallow: /api/\nDisallow: /admin/"
@@ -103,6 +121,10 @@ def page(r):
     links = [a for a in catalog if a["group"] and a["path"] != r.path]
     links.sort(key=lambda a: a["group"] != p["group"])
     data = dict(user=profile(r.user), page=p, catalog=catalog, plans=PLANS)
+    if kind == "account":
+        from .social import enabled
+
+        data["github"] = enabled()
     schema = json.dumps(
         {
             "@context": "https://schema.org",
@@ -117,6 +139,7 @@ def page(r):
         "index.html",
         dict(
             data=data,
+            offline=not any(x.startswith("/simulations/") for x in hidden),
             p=p,
             listing=listing,
             related=links[:3],

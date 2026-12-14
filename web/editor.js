@@ -625,7 +625,7 @@ async function exportFile() {
   let body = snapshot();
   modal(
     "Export a copy",
-    '<p>Use print preview to save a PDF. Word and PowerPoint simplify rich layout and show math as LaTeX. PowerPoint keeps the first image on each slide.</p><div class="actions">' +
+    '<p>Use print preview to save a PDF. Word and PowerPoint simplify rich layout and show math as LaTeX. PowerPoint splits long slides, images and tables across slides. Notes stay on the first part. The exported deck can have up to 120 slides.</p><div class="actions">' +
       (slides ? ["pptx", "pdf"] : ["docx", "pdf", "md", "txt", "html"])
         .map(
           (v) =>

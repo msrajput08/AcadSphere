@@ -10,3 +10,5 @@ outbox/
 .local-key
 *.log
 qa-output/
+
+/classroom.html

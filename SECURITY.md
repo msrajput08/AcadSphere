@@ -26,3 +26,9 @@ Evaluation only. Use synthetic data. Report concerns through a private channel a
 ## Release risks
 
 Use synthetic data until the operator has approved data minimization, protected storage, backups, breach handling, recovery exercises, retention and applicable student privacy obligations. No age verification beyond adult self-attestation. Child onboarding and parental consent are unavailable. Independent security, accessibility and legal review remain outstanding. Do not enable domain-wide HSTS or preload before the domain owner has validated all affected subdomains.
+
+## Additional boundaries
+
+Optional GitHub sign-in uses a password-confirmed link to a unique numeric identity, a five-minute session-bound attempt consumed in the database, PKCE and fixed HTTPS endpoints. Staff and pending or disabled accounts are ineligible. No access token is persisted. Unlinking remains available when the provider is disabled. Password recovery clears the link. Unlinking does not revoke the upstream grant. The retention command clears expired attempts. Remove callback query strings from access logs. Review [configuration](docs/deployment.md#optional-github-sign-in) before enabling the provider.
+
+The downloadable simulation notebook is a static file with an inline script hash and no network capability required. It has no login, cloud records or telemetry. Distribute only reviewed builds. Do not rely on clearing the page to erase printed or exported copies or browser-managed history. The evaluation restriction on online accounts still applies.

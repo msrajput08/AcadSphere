@@ -59,6 +59,13 @@ SESSION_COOKIE_AGE = 7 * 86400
 INDEX = not DEBUG and env("INDEX") == "1"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "collected"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
+# esbuild content fingerprints only. Keep mutable entrypoints revalidatable.
+WHITENOISE_IMMUTABLE_FILE_TEST = r"^/static/dist/[^/]+-[A-Z0-9]{8}\.(?:js|woff2?|ttf)$"
+WHITENOISE_MAX_AGE = 0
 # Application definition
 
 INSTALLED_APPS = [
@@ -174,3 +181,7 @@ if env("PGHOST"):
     }
 elif not DEBUG:
     raise ValueError("Set PGHOST for deployment")
+
+# Optional social sign-in for accounts linked after local email verification.
+SOCIAL_GITHUB_ID = env("SOCIAL_GITHUB_ID", "")
+SOCIAL_GITHUB_SECRET = env("SOCIAL_GITHUB_SECRET", "")

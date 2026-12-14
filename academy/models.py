@@ -19,7 +19,13 @@ class Record(m.Model):
         abstract = True
 
 
+class SignInAttempt(m.Model):
+    digest = m.CharField(primary_key=True, max_length=64)
+    expires = m.DateTimeField(db_index=True)
+
+
 class Member(m.Model):
+    github_id = m.PositiveBigIntegerField(null=True, unique=True, editable=False)
     awaiting_activation = m.BooleanField(default=False)
     user = m.OneToOneField(User, on_delete=m.CASCADE)
     role = m.CharField(default="student", max_length=20)

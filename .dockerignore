@@ -9,3 +9,5 @@ static/dist
 collected
 **/__pycache__
 qa-output
+
+/classroom.html

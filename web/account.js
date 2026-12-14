@@ -5,6 +5,7 @@ import {
   app,
   page,
   plans,
+  github,
   user,
   files,
   api,
@@ -43,6 +44,15 @@ const password = field(
 const basics =
   field("name", "Display name", user?.name || "", "text", "required") +
   select("role", "Workspace role", roles, user?.role);
+function afterLogin() {
+  const path = sessionStorage.next;
+  delete sessionStorage.next;
+  location.assign(
+    /^\/(join|classes|shared|billing|workspace)\//.test(path)
+      ? path
+      : "/workspace/",
+  );
+}
 function account(mode = "login") {
   const reg = mode === "register",
     forgot = mode === "forgot";
@@ -60,11 +70,15 @@ function account(mode = "login") {
           : ""),
       reg ? "Create account" : forgot ? "Email reset link" : "Sign in",
     ) +
+    (github && !reg && !forgot
+      ? '<button id="githubSignIn">Sign in with GitHub</button><small>Already linked GitHub in account settings? Use it here.</small>'
+      : "") +
     '<div class="actions"><button id="other">' +
     (reg || forgot ? "Sign in" : "Create account") +
     "</button>" +
     (forgot ? "" : '<button id="forgot">Forgot password?</button>') +
     "</div></div>";
+  on("#githubSignIn", async () => location.assign((await auth("github")).url));
   on("#other", () => account(reg || forgot ? "login" : "register"));
   on("#forgot", () => account("forgot"));
   submit("#auth", async (d) => {
@@ -74,13 +88,7 @@ function account(mode = "login") {
       toast(res.message);
       return;
     }
-    let path = sessionStorage.next;
-    delete sessionStorage.next;
-    location.assign(
-      /^\/(join|classes|shared|billing|workspace)\//.test(path)
-        ? path
-        : "/workspace/",
-    );
+    afterLogin();
   });
 }
 async function profile() {
@@ -101,6 +109,11 @@ async function profile() {
         field("new", "New password", "", "password", 'required minlength="8"'),
       "Update password",
     ) +
+    ((github || sessions.github) && !user.staff
+      ? '<h3>GitHub sign-in</h3><button id="githubLink">' +
+        (sessions.github ? "Disconnect GitHub" : "Connect GitHub") +
+        "</button>"
+      : "") +
     "<h3>Devices</h3>" +
     sessions.items
       .map(
@@ -120,6 +133,35 @@ async function profile() {
     (ev) => (localStorage.analytics = ev.target.checked ? "yes" : "no"),
     "change",
   );
+  on("#githubLink", () => {
+    const remove = sessions.github;
+    modal(
+      remove ? "Disconnect GitHub?" : "Connect your GitHub account",
+      form(
+        "githubConfirm",
+        "<p>" +
+          (remove
+            ? "This removes GitHub sign-in and signs out other devices. You can still use your email and password."
+            : "Confirm your StudyQuire password. Choose your own account on GitHub. We store its numeric ID for sign-in and discard the access token.") +
+          "</p>" +
+          field(
+            "password",
+            "Current StudyQuire password",
+            "",
+            "password",
+            'required autocomplete="current-password"',
+          ),
+        remove ? "Disconnect" : "Continue to GitHub",
+      ),
+    );
+    submit("#githubConfirm", async (d) => {
+      const res = await auth(remove ? "unlink_github" : "link_github", d);
+      if (!remove) return location.assign(res.url);
+      dialog.close();
+      await profile();
+      toast("GitHub disconnected. Other devices signed out.");
+    });
+  });
   submit("#profile", async (d) => {
     await auth("profile", d);
     location.assign("/workspace/");
@@ -285,7 +327,24 @@ async function workspace() {
 }
 export async function start() {
   let t = page.type;
-  if (t === "account") return user ? profile() : account();
+  if (t === "account") {
+    const result = location.hash;
+    history.replaceState(null, "", location.pathname);
+    if (user && result === "#signed-in") return afterLogin();
+    if (user) await profile();
+    else account();
+    if (result === "#github-error")
+      toast(
+        "GitHub sign-in failed. Use your email and password to check the link in your account.",
+      );
+    if (
+      result === "#linked" &&
+      user &&
+      $("#githubLink")?.textContent === "Disconnect GitHub"
+    )
+      toast("GitHub connected.");
+    return;
+  }
   if (t === "reset" || t === "verify") {
     const [uid, token] = location.hash.slice(1).split("/");
     history.replaceState(null, "", location.pathname);
@@ -294,7 +353,8 @@ export async function start() {
       form(
         "confirm",
         t === "reset"
-          ? password
+          ? "<p>Resetting your password disconnects any linked GitHub account.</p>" +
+              password
           : "<p>Set the password for your verified account.</p>" + password,
         t === "reset" ? "Set password" : "Confirm email",
       ) +

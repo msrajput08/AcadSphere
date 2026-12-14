@@ -90,7 +90,9 @@ export const icons = () =>
 export const $ = (s) => document.querySelector(s),
   all = (s) => [...document.querySelectorAll(s)],
   app = $("#app"),
-  { page, user, catalog, plans } = JSON.parse($("#context").textContent),
+  { page, user, catalog, plans, github } = JSON.parse(
+    $("#context").textContent,
+  ),
   dialog = $("dialog");
 export const e = (s) =>
   String(s ?? "").replace(

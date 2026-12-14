@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'sha256-__HASH__'; style-src 'unsafe-inline'">
+<title>Offline simulation notebook · StudyQuire</title>
+<style>
+:root {color-scheme:light;--bg:#f5f6f1;--panel:white;--ink:#172d2a;--accent:#07604d;--grid:#d1ddd6;--soft:#485f58;--tag:#e8f4ec;--focus:#613abe}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1918;--panel:#172421;--ink:#edf4ef;--accent:#78d9bb;--grid:#41554e;--soft:#b7c7be;--tag:#233e36;--focus:#f6bb6b}}
+*{box-sizing:border-box;min-width:0}
+body{margin:auto;max-width:1160px;padding:20px 3%;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+header,section,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{padding-bottom:14px;border-bottom:1px solid var(--grid);justify-content:space-between}
+strong,h2{font-size:18px;font-weight:650}
+header strong{margin-right:auto;font:700 23px Georgia,serif;letter-spacing:-.5px}
+h1{font:500 clamp(25px,3vw,38px)/1.2 Georgia,serif;margin:22px 0 6px}
+p,small{color:var(--soft)}p{margin:0 0 15px;max-width:78ch}small{font-size:14px}
+section{margin-top:16px;align-items:start;gap:18px}
+aside,article,footer{background:var(--panel);border:1px solid var(--grid);border-radius:14px;padding:20px}
+aside{flex:1 1 250px}article{flex:2.35 1 540px}footer{margin-top:18px}
+h2{margin:0}label{font-size:14px;font-weight:600}
+button,input,select{background:var(--panel);color:var(--ink);border:1px solid var(--soft);padding:8px 12px;min-height:44px;border-radius:8px;font:inherit;max-width:100%;accent-color:var(--accent)}
+button,summary,select{cursor:pointer}
+button:hover{background:var(--tag)}
+button:disabled{cursor:default;opacity:.55}
+button#keep{background:var(--accent);color:var(--panel);border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+select,input{font-size:16px;font-weight:400}
+#inputs label{display:block;margin:12px 0}#inputs label>*{width:100%;display:block;margin-top:4px}
+#model{width:min(100%,340px)}
+#progress{flex:1 1 120px;padding:0}
+svg{display:block;width:100%;max-width:680px;height:auto;margin:auto}
+#stats,#readout,#rule{border-radius:8px;color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600;margin:10px 0}
+#stats:not(:empty),#rule{background:var(--tag);padding:12px 14px}
+#rule{margin:18px 0 0}
+#readout{font-size:15px}
+.line{justify-content:space-between}
+#records{padding-left:1.8em}li{margin:12px 0;padding-left:.3em;break-inside:avoid}
+summary{font-weight:600;padding:12px 0}
+.scroll{max-height:320px;overflow:auto}
+table{width:100%;font-size:14px;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid var(--grid);padding:7px 10px}th{position:sticky;top:0;background:var(--panel)}
+@media(max-width:800px){header label{width:100%}#model{width:100%}}
+@media(max-width:560px){aside,article,footer{padding:14px}header label{width:100%}#model{width:100%}.line{gap:6px}header{gap:4px}}
+@media print{body{background:white;color:black}button,input,select,header label,details,.controls{display:none!important}aside{flex-basis:100%}#inputs label{display:inline-block;margin:4px 16px 0 0}#inputs label:after{content:"  " attr(data-value)}article{border:0;padding:0}footer,article,li{break-inside:avoid}#plot svg{max-width:440px}#readout,#stats{color:black}}
+</style></head>
+<body>
+<header><strong>StudyQuire <small>Offline labs</small></strong><label for="model">Choose a simulation</label><select id="model"></select></header>
+<main>
+<h1 id="title">Simulation notebook</h1>
+<p id="note"></p>
+<noscript>Open this file in a browser with JavaScript enabled to run the simulations.</noscript>
+<section aria-label="Experiment">
+<aside><div class="line"><h2>Inputs</h2><button id="reset">Reset</button></div><div id="inputs"></div>
+<div id="rule"></div></aside>
+<article><div class="line"><h2>Simulated results</h2><small id="count"></small></div>
+<div id="plot"></div><div id="readout" role="status"></div>
+<div class="line controls"><button id="play">Play</button><button id="step">Step</button><input type="range" id="progress" aria-label="Simulation step" min="0" value="0"><button id="keep">Record</button></div>
+<div id="stats"></div>
+<details><summary>Data table</summary><div class="scroll" tabindex="0" role="region" aria-label="Results table" id="series"></div></details>
+</article></section>
+<footer><div class="line"><h2>Observations</h2><div class="line"><button id="undo" disabled>Undo last</button><button id="print">Print</button></div></div>
+<ol id="records"></ol><p id="help">Record one result, change a single input and record another. Which value changed most? Explain why using the rule above.</p>
+<small>Use sample values only. This file makes no network requests. Closing or reloading clears your observations. Keep a printed copy if needed.</small>
+</footer></main>
+<script>__SCRIPT__</script></body></html>

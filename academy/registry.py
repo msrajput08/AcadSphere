@@ -156,7 +156,7 @@ tool(
     "slides",
     "Build a slide deck with speaker notes. Reorder slides, present and export to PowerPoint.",
     "Create one slide per claim, add an illustrative graph and put your interpretation in the notes.",
-    "What transfers to PowerPoint?|Titles, text, notes and the first image per slide. Complex objects are simplified.",
+    "What transfers to PowerPoint?|Titles, text, notes, images and tables transfer. Long content may continue on extra slides. Complex layout is simplified.",
     "Teaching",
 )
 outlines = """assignment|Assignment|University|Question 1,Approach,Answer,References
@@ -235,7 +235,15 @@ for path, title, kind in [
             "status": "Check the application and database connection.",
         }.get(path, "Manage your StudyQuire workspace."),
     )
+# A downloadable resource. Its canonical classroom listing is /simulations/.
+page(
+    "/classroom/simulations.html",
+    "Offline classroom simulations",
+    "attachment",
+    "Download the lab notebook for local use in a classroom.",
+)
 private = {
+    "attachment",
     "teams",
     "workspace",
     "account",
