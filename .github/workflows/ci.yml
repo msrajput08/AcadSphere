@@ -72,6 +72,8 @@ jobs:
           python tests/coach.py
           python tests/tour.py
           python tests/cross_browser.py
+          python tests/quota_window.py 2
+          python tests/benefits.py
       - name: Test optional sign-in against a local denial fixture
         env:
           SOCIAL_GITHUB_ID: dummy

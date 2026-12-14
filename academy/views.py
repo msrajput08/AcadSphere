@@ -125,15 +125,84 @@ def page(r):
         from .social import enabled
 
         data["github"] = enabled()
-    schema = json.dumps(
-        {
-            "@context": "https://schema.org",
-            "@type": "WebPage",
-            "name": p["title"],
-            "url": settings.ORIGIN + r.path,
-            "description": p["desc"],
+    canonical = settings.ORIGIN + r.path
+    structured = {
+        "@context": "https://schema.org",
+        "@type": (
+            "CollectionPage"
+            if kind in ("directory", "templates", "labs")
+            else "WebPage"
+        ),
+        "@id": canonical + "#page",
+        "inLanguage": "en",
+        "isPartOf": {
+            "@type": "WebSite",
+            "@id": settings.ORIGIN + "/#site",
+            "url": settings.ORIGIN + "/",
+            "name": "StudyQuire",
+        },
+        "name": p["title"],
+        "description": p["desc"],
+        "url": canonical,
+    }
+    section = "/" + r.path.strip("/").split("/")[0] + "/"
+    if (
+        public(r.path)
+        and section in ("/tools/", "/simulations/", "/templates/")
+        and r.path != section
+    ):
+        category = pages[section]["title"]
+        structured["breadcrumb"] = {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                {
+                    "@type": "ListItem",
+                    "position": i,
+                    "name": label,
+                    "item": settings.ORIGIN + route,
+                }
+                for i, (label, route) in enumerate(
+                    [("StudyQuire", "/"), (category, section), (p["title"], r.path)], 1
+                )
+                if route not in hidden
+            ],
         }
-    ).replace("<", "\\u003c")
+        if section in hidden:
+            structured.pop("breadcrumb")
+        structured["mainEntity"] = {
+            "name": p["title"],
+            "url": canonical,
+            **(
+                {
+                    "@type": "LearningResource",
+                    "learningResourceType": "Document template",
+                }
+                if kind == "template"
+                else {
+                    "@type": "WebApplication",
+                    "applicationCategory": "EducationalApplication",
+                    "operatingSystem": "Any",
+                    "browserRequirements": "JavaScript enabled",
+                }
+            ),
+        }
+        if kind == "lab":
+            structured["mainEntity"]["educationalUse"] = "Practice"
+            structured["mainEntity"]["about"] = p["group"]
+    if listing:
+        structured["mainEntity"] = {
+            "@type": "ItemList",
+            "itemListElement": [
+                {
+                    "@type": "ListItem",
+                    "position": i,
+                    "name": x["title"],
+                    "url": settings.ORIGIN + x["path"],
+                }
+                for i, x in enumerate(listing, 1)
+            ],
+        }
+    schema = json.dumps(structured).replace("<", "\\u003c")
     return render(
         r,
         "index.html",

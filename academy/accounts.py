@@ -29,8 +29,12 @@ def field(d, k, n=200):
 def profile(u):
     if not u.is_authenticated:
         return None
+    from .allowances import licensed
+
     p, _ = Member.objects.get_or_create(user=u)
     return dict(
+        benefit=licensed(p),
+        formatting=p.formatting,
         id=u.pk,
         email=u.email,
         name=u.first_name,

@@ -42,6 +42,31 @@ with sync_playwright() as w:
         assert p.locator(".tiptap").inner_text().strip() == expect + " abstract"
         p.keyboard.press("Escape")
     print("PASS reusable styles, accept/reject and Word revisions")
+    p.click("#layoutBtn")
+    p.select_option("[name=paper]", "Letter")
+    p.fill("[name=header]", "Part {section}")
+    p.fill("[name=footer]", "Page {page} of {pages}")
+    p.click("#layout button")
+    p.locator(".tiptap").evaluate(
+        """el=>el.editor.commands.setContent('<p><b>'+('study '.repeat(1200))+'</b><i>last</i></p><p>Before<span data-academic="section">Section break</span>After</p>')"""
+    )
+    p.click("#previewPages")
+    p.wait_for_selector("#pageTotal:has-text('Letter')")
+    count = p.locator(".printPage.usLetter").count()
+    assert count >= 3 and p.locator(".printPage strong").count() > 1
+    assert (
+        p.locator(".printPage .reading")
+        .evaluate_all("els=>els.map(x=>x.textContent).join('')")
+        .count("study")
+        == 1200
+    )
+    assert "Before" in p.locator(".printPage").nth(count - 2).inner_text()
+    assert "After" in p.locator(".printPage").last.inner_text()
+    assert p.locator(".running").last.inner_text() == "Part 2"
+    assert p.locator(".folio").first.inner_text() == f"Page 1 of {count}"
+    assert p.locator(".folio").last.inner_text() == f"Page {count} of {count}"
+    p.keyboard.press("Escape")
+    print("PASS marked paragraphs, mixed section content, Letter and page fields")
     go(p, "/tools/assignment-requirement-checker/")
     scan = Image.new("RGB", (1200, 800), "white")
     ImageDraw.Draw(scan).text(

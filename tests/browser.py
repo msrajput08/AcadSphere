@@ -217,6 +217,12 @@ def flows(b):
     go(teacher, "/classes/")
     teacher.click("[data-bulk]")
     teacher.wait_for_selector("dialog table")
+    assert "Manual review" in teacher.inner_text("dialog table")
+    with teacher.expect_download() as batch:
+        teacher.click("#reviewCSV")
+    assert "Sam" in batch.value.path().read_text()
+    teacher.locator("dialog details summary").click()
+    assert teacher.locator("#returnSet [name=selected]").count() == 1
     teacher.click("#X")
     teacher.click("[data-read]")
     teacher.fill("[name=score0]", "8")

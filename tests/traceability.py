@@ -96,3 +96,20 @@ assert all(
 samples = json.loads((docs / "mobile-classroom.json").read_text())["samples"]
 assert len(samples) == 3 and all(x["lcp"] > 0 and x["events"] for x in samples)
 print("Traceability and evidence links passed", counts, len(urls), "candidate URLs")
+
+expanded = json.loads((docs / "browser-dec15.json").read_text())
+assert not expanded["errors"]
+views = expanded["checks"]
+assert len(views) == 198 and {v["width"] for v in views} == {390, 768, 1366}
+assert (
+    sum("axe" in v for v in views) == 132
+    and sum("themeRoundTripChange" in v for v in views) == 33
+)
+assert all(
+    v["overflow"] == 0 and not v.get("axe") and v.get("themeRoundTripChange", 0) < 0.02
+    for v in views
+)
+mobile = json.loads((docs / "mobile-dec15.json").read_text())
+assert len(mobile["samples"]) == 3 and all(
+    v["lcp"] > 0 and v["events"] for v in mobile["samples"]
+)

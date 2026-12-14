@@ -130,3 +130,58 @@ class Allowances(TestCase):
             ):
                 self.assertEqual(post().status_code, 200)
             self.assertEqual(budget("user" + str(self.owner.pk), "free")["used"], 0)
+
+    def test_cloud_profiles_restricted_owner_only_and_removable_after_expiry(self):
+        from .workspace import files
+
+        payload = dict(
+            action="format_save",
+            name="Thesis",
+            size=12,
+            spacing=2,
+            font="Georgia",
+            paper="Letter",
+            margin=25,
+        )
+        with self.assertRaises(ValueError):
+            files(self.owner, payload)
+        self.event(1, price="pri_studentannual")
+        profile = files(self.owner, payload)["formatting"]["Thesis"]
+        self.assertEqual(profile["paper"], "Letter")
+        self.assertEqual(self.r.formatting, {})
+        with self.assertRaises(ValueError):
+            files(self.owner, dict(payload, margin=200))
+        with self.assertRaises(ValueError):
+            files(self.person, dict(payload, action="format_remove"))
+        self.event(2, state="canceled")
+        with self.assertRaises(ValueError):
+            files(self.owner, payload)
+        self.assertEqual(
+            files(self.owner, dict(payload, action="format_remove"))["formatting"], {}
+        )
+
+    def test_change_quote_cannot_mutate_entitlement(self):
+        self.event(1)
+        offer = dict(action="preview", plan="teacher", cycle="monthly")
+        result = dict(
+            next_transaction=dict(
+                details=dict(totals=dict(grand_total="450", currency_code="USD"))
+            ),
+            immediate_transaction=None,
+            recurring_transaction_details=dict(
+                totals=dict(total="990", currency_code="USD")
+            ),
+        )
+        with patch("academy.billing.call", return_value=result) as provider:
+            quote = billing(self.owner, offer)
+            self.assertEqual(quote["next"]["total"], "450")
+            self.assertIsNone(quote["now"])
+            self.assertEqual(quote["recurring"]["total"], "990")
+            self.assertEqual(
+                provider.call_args.args[0], "subscriptions/sub_class/preview"
+            )
+            self.m.refresh_from_db()
+            self.assertEqual(self.m.plan, "institution")
+            with self.assertRaises(ValueError):
+                billing(self.person, offer)
+            self.assertEqual(provider.call_count, 1)

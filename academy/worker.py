@@ -103,6 +103,27 @@ def unpack(ext, data):
         overrides = set()
         from docx.oxml.ns import qn
 
+        def running_text(container):
+            if not container.paragraphs:
+                return ""
+            para = container.paragraphs[0]
+            parts = []
+            fields = {"PAGE": "{page}", "NUMPAGES": "{pages}", "SECTION": "{section}"}
+            for child in para._p:
+                if child.tag == qn("w:fldSimple"):
+                    code = child.get(qn("w:instr"), "").strip().upper()
+                    if (
+                        child.get(qn("w:dirty")) != "true"
+                        and code == "PAGE"
+                        and child is para._p[-1]
+                    ):
+                        continue
+                    if code in fields:
+                        parts.append(fields[code])
+                        continue
+                parts.extend(el.text or "" for el in child.iter(qn("w:t")))
+            return "".join(parts).strip()[:500]
+
         notes = {}
         for rel in doc.part.rels.values():
             if (
@@ -272,15 +293,13 @@ def unpack(ext, data):
                 for sec in doc.sections
             ],
             layout=dict(
-                header=(
-                    doc.sections[0].header.paragraphs[0].text[:500]
-                    if doc.sections[0].header.paragraphs
-                    else ""
-                ),
-                footer=(
-                    doc.sections[0].footer.paragraphs[0].text.strip()[:500]
-                    if doc.sections[0].footer.paragraphs
-                    else ""
+                header=running_text(doc.sections[0].header),
+                footer=running_text(doc.sections[0].footer),
+                paper=(
+                    "Letter"
+                    if doc.sections[0].page_height
+                    and abs(doc.sections[0].page_height.mm - 279.4) < 1
+                    else "A4"
                 ),
                 size=(
                     normal.font.size.pt
@@ -422,8 +441,9 @@ def export(d):
 
         doc = Document()
         section = doc.sections[0]
-        section.page_width = Mm(210)
-        section.page_height = Mm(297)
+        letter = layout.get("paper") == "Letter"
+        section.page_width = Mm(215.9 if letter else 210)
+        section.page_height = Mm(279.4 if letter else 297)
         margin = max(10, min(40, float(layout.get("margin", 25))))
         section.left_margin = section.right_margin = section.top_margin = (
             section.bottom_margin
@@ -436,12 +456,28 @@ def export(d):
         )
         normal.font.size = Pt(float(layout.get("size", 12)))
         normal.paragraph_format.line_spacing = float(layout.get("spacing", 1.5))
-        section.header.paragraphs[0].text = layout.get("header", "")
-        footer = section.footer.paragraphs[0]
-        footer.text = layout.get("footer", "") + " "
-        field = OxmlElement("w:fldSimple")
-        field.set(qn("w:instr"), "PAGE")
-        footer._p.append(field)
+
+        def running(para, template):
+            fields = {"{page}": "PAGE", "{pages}": "NUMPAGES", "{section}": "SECTION"}
+            for token in re.split(r"(\{(?:page|pages|section)\})", template):
+                if token in fields:
+                    field = OxmlElement("w:fldSimple")
+                    field.set(qn("w:instr"), fields[token])
+                    field.set(qn("w:dirty"), "true")
+                    para._p.append(field)
+                elif token:
+                    para.add_run(token)
+
+        header = layout.get("header", "")
+        footer = layout.get("footer", "")
+        running(section.header.paragraphs[0], header)
+        para = section.footer.paragraphs[0]
+        running(para, footer)
+        if "{page}" not in header + footer:
+            para.add_run(" ")
+            field = OxmlElement("w:fldSimple")
+            field.set(qn("w:instr"), "PAGE")
+            para._p.append(field)
         annotations = {"footnote": [], "endnote": []}
 
         def note(paragraph, text, kind):

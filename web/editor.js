@@ -26,6 +26,7 @@ import {
   page,
   app,
   user,
+  plans,
   icon,
   icons,
   toast,
@@ -107,6 +108,7 @@ const titles = {
   footer: "Footer",
 };
 const defaults = {
+  paper: "A4",
   font: "Source",
   size: 12,
   spacing: 1.5,
@@ -181,6 +183,9 @@ function format() {
   const pref = "profiles:" + (user?.id || "guest");
   const saved = JSON.parse(localStorage.getItem(pref) || "[]");
   for (const [k, v] of saved) profiles.set(k, v);
+  for (const [k, v] of Object.entries(user?.formatting || {}))
+    profiles.set("Account · " + k, v);
+  const canSync = user && plans[user.benefit]?.profiles > 0;
   modal(
     "Page layout",
     form(
@@ -196,6 +201,12 @@ function format() {
             "Current settings",
             ...profiles.keys(),
           ]) +
+          (Object.keys(user?.formatting || {}).length
+            ? '<label><input type="checkbox" name="removeProfile"> Delete the selected account profile when applying</label>'
+            : "") +
+          (canSync
+            ? '<label><input type="checkbox" name="syncProfile"> Also save to my account on all devices</label>'
+            : "") +
           field(
             "saveName",
             "Save these settings as a profile on this device (optional)",
@@ -224,6 +235,15 @@ function format() {
             ),
           )
           .join("") +
+        (slides
+          ? ""
+          : select(
+              "paper",
+              "Page size",
+              ["A4", "Letter"],
+              layout.paper || "A4",
+            ) +
+            "<small>Use {page}, {pages} or {section} in a running header or footer. Preview to see the numbers.</small>") +
         field("header", "Header", layout.header) +
         field("footer", "Footer", layout.footer) +
         '<div id="sample" class="panel">Preview of your paragraph spacing and font. Adjust the margins to match your department requirements.</div><label><input name="remember" type="checkbox"> Remember as my default on this device</label>',
@@ -245,30 +265,57 @@ function format() {
       const choice = profiles.get(ev.target.value) || layout;
       for (const k of ["size", "font", "margin", "spacing"])
         $("#layout").elements[k].value = choice[k];
+      if (choice.paper) $("#layout").elements.paper.value = choice.paper;
       preview();
     },
     "change",
   );
   $("#layout").oninput = preview;
   preview();
-  submit("#layout", ({ remember, saveName, profileName, ...d }) => {
-    if (saveName?.trim()) {
-      const custom = new Map(saved);
-      const { size, font, margin, spacing } = d;
-      custom.set("Custom · " + saveName.trim(), {
-        size,
-        font,
-        margin,
-        spacing,
-      });
-      localStorage.setItem(pref, JSON.stringify([...custom].slice(-40)));
-    }
-    layout = { ...layout, ...d };
-    if (remember) localStorage.layout = JSON.stringify(d);
-    apply();
-    changed();
-    dialog.close();
-  });
+  submit(
+    "#layout",
+    async ({
+      remember,
+      saveName,
+      profileName,
+      syncProfile,
+      removeProfile,
+      ...d
+    }) => {
+      if (removeProfile) {
+        if (!profileName?.startsWith("Account · ") || syncProfile)
+          throw Error(
+            "Select one account profile and uncheck account save to delete.",
+          );
+        const res = await files("format_remove", {
+          name: profileName.slice("Account · ".length),
+        });
+        user.formatting = res.formatting;
+      }
+      if (syncProfile) {
+        if (!saveName?.trim()) throw Error("Name the account profile.");
+        const res = await files("format_save", { ...d, name: saveName.trim() });
+        user.formatting = res.formatting;
+      }
+      if (saveName?.trim()) {
+        const custom = new Map(saved);
+        const { size, font, margin, spacing } = d;
+        custom.set("Custom · " + saveName.trim(), {
+          paper: d.paper,
+          size,
+          font,
+          margin,
+          spacing,
+        });
+        localStorage.setItem(pref, JSON.stringify([...custom].slice(-40)));
+      }
+      layout = { ...layout, ...d };
+      if (remember) localStorage.layout = JSON.stringify(d);
+      apply();
+      changed();
+      dialog.close();
+    },
+  );
 }
 function snapshot() {
   let html = editor.getHTML();
@@ -871,7 +918,14 @@ async function loadImport() {
         .join(" ");
       report.hidden = !report.textContent;
       if (!slides && d.mode === "Replace" && a.layout) {
-        for (const key of ["font", "size", "spacing", "header", "footer"])
+        for (const key of [
+          "font",
+          "size",
+          "spacing",
+          "header",
+          "footer",
+          "paper",
+        ])
           if (a.layout[key] != null) layout[key] = a.layout[key];
         if (a.margin >= 10 && a.margin <= 40) layout.margin = a.margin;
         apply();

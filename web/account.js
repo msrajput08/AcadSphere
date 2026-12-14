@@ -366,38 +366,53 @@ export async function start() {
     return;
   }
   if (t === "pricing") {
+    const audiences = {
+      free: ["Free", "Explore the labs and prepare a first report."],
+      student: ["Student Pro", "Keep larger projects and source collections."],
+      teacher: ["Teacher Pro", "Review work across several classes."],
+      institution: ["Institution", "Manage multiple teams and assign seats."],
+    };
     app.innerHTML =
-      '<div class="cards">' +
+      '<div class="plans">' +
       Object.entries(plans)
-        .map(
-          ([id, p]) =>
-            '<div class="panel"><h2>' +
-            {
-              free: "Free",
-              student: "Student Pro",
-              teacher: "Teacher Pro",
-              institution: "Institution",
-            }[id] +
+        .map(([id, p]) => {
+          const [name, summary] = audiences[id];
+          const items = [
+            ["File storage", p.storage + " MB"],
+            ["Classes", p.classes],
+            ["Account styles", p.profiles],
+            ["Returns per batch", p.return_batch],
+            ["Daily conversion attempts", p.conversions],
+            ["Teams", p.organizations || 1],
+            ["Seats per team", p.seats || 20],
+          ];
+          return (
+            '<section class="panel"><h2>' +
+            name +
             "</h2><p>" +
-            (p.usd
-              ? "$" + p.usd + " or ₹" + p.inr + " / month"
-              : "By agreement") +
-            "</p><p>" +
-            p.storage +
-            " MB · " +
-            p.classes +
-            " class limit · " +
-            p.conversions +
-            " file conversions per UTC day" +
-            (p.seats ? " · up to " + p.seats + " seats per organization" : "") +
-            '</p><a href="' +
+            summary +
+            "</p><strong>" +
+            (id === "free"
+              ? "No charge"
+              : p.usd
+                ? "$" + e(p.usd) + " or ₹" + e(p.inr) + " / month"
+                : "By agreement") +
+            "</strong><dl>" +
+            items
+              .map(
+                ([k, v]) =>
+                  "<div><dt>" + k + "</dt><dd>" + e(v) + "</dd></div>",
+              )
+              .join("") +
+            '</dl><a href="' +
             (id === "free" ? "/workspace/" : "/contact/") +
             '">' +
-            (id === "free" ? "Open workspace" : "Contact us") +
-            " →</a></div>",
-        )
+            (id === "free" ? "Open workspace" : "Ask about " + name) +
+            " →</a></section>"
+          );
+        })
         .join("") +
-      "</div>";
+      '</div><p class="planNote">File imports and exports processed by the server count toward the daily limit. It resets at midnight UTC. Classroom simulations work offline without a subscription. Paid checkout is unavailable to the public.</p>';
     return;
   }
   if (t === "contact") {
@@ -481,7 +496,7 @@ export async function start() {
                 "Plan and billing period",
                 b.offers.map(([p, c]) => [p + "/" + c, p + " · " + c]),
               ) + field("discount", "Discount code (optional)"),
-              current ? "Change at prorated price" : "Start sandbox checkout",
+              current ? "Preview change" : "Start sandbox checkout",
             )
           : "") +
         '<div class="actions">' +
@@ -535,9 +550,45 @@ export async function start() {
     else if (res.url) location.assign(res.url);
     else toast("Awaiting confirmation from Paddle.");
   };
-  submit("#pay", (d) => {
+  submit("#pay", async (d) => {
     let [plan, cycle] = d.offer.split("/");
-    return bill({ action: "checkout", plan, cycle, discount: d.discount });
+    const offer = { action: "checkout", plan, cycle, discount: d.discount };
+    if (!current) return bill(offer);
+    const preview = await api("billing", { ...offer, action: "preview" });
+    const amount = (x) =>
+      x?.currency && x.total != null
+        ? x.total + " " + x.currency
+        : "No amount returned";
+    if (
+      ![preview.now, preview.next, preview.recurring].some(
+        (x) => x?.total != null && x?.currency,
+      )
+    )
+      throw Error(
+        "Paddle did not provide billing totals. Try again before changing plans.",
+      );
+    modal(
+      "Review sandbox change",
+      form(
+        "switchPlan",
+        "<p>" +
+          e(plan) +
+          " · " +
+          e(cycle) +
+          "</p>" +
+          table(
+            ["Period", "Provider total in minor units"],
+            [
+              ["Now", amount(preview.now)],
+              ["Next bill", amount(preview.next)],
+              ["Recurring", amount(preview.recurring)],
+            ],
+          ) +
+          "<p>Proration applies to the next billing period. Totals may change before confirmation.</p>",
+        "Confirm change",
+      ),
+    );
+    submit("#switchPlan", () => bill(offer));
   });
   all("[data-action]")
     .filter((x) => Object.hasOwn(buttons, x.dataset.action))

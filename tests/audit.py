@@ -34,6 +34,10 @@ paths = [
     "/simulations/newtons-laws/",
     "/simulations/binary-star-orbit/",
     "/simulations/spherical-mirror/",
+    "/simulations/thin-lens-ray-diagram/",
+    "/simulations/gravitational-field/",
+    "/simulations/binomial-distribution/",
+    "/simulations/pendulum/",
 ]
 with sync_playwright() as w:
     b = w.chromium.launch(

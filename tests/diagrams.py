@@ -10,6 +10,7 @@ with sync_playwright() as w:
     p = browser.new_page(viewport={"width": 1366, "height": 900})
     setup(p)
     for name in [
+        "thin-lens-ray-diagram",
         "dc-circuit-builder",
         "molecular-geometry",
         "hr-diagram",

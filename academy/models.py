@@ -34,6 +34,7 @@ class Member(m.Model):
     plan = m.CharField(default="free", max_length=30)
     state = m.CharField(default="free", max_length=40)
     event_time = m.DateTimeField(null=True)
+    formatting = m.JSONField(default=dict, editable=False)
     cycle = m.CharField(max_length=12, blank=True, editable=False)
     next_bill = m.DateTimeField(null=True, editable=False)
     scheduled = m.CharField(max_length=12, blank=True, editable=False)

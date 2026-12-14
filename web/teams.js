@@ -62,8 +62,8 @@ async function detail(id) {
   const t = await call("detail", { id }),
     manage = t.roster.length > 0,
     own = t.role === "owner",
-    teach = t.role !== "student";
-  let roles = [...(own ? ["admin"] : []), "educator", "student"];
+    teach = ["owner", "admin", "educator"].includes(t.role);
+  let roles = [...(own ? ["admin", "analyst"] : []), "educator", "student"];
   const items = teach
     ? (await files("list")).items.filter((f) => !f.trash)
     : [];
@@ -90,6 +90,8 @@ async function detail(id) {
     "Assignment",
     "Received",
     "Outstanding",
+    "Late",
+    "Revisions requested",
     "Graded",
     "Mean (%)",
   ];
@@ -98,6 +100,8 @@ async function detail(id) {
       a.title,
       a.received,
       a.outstanding,
+      a.late,
+      a.revising,
       a.graded,
       a.mean ?? "Pending",
     ]);
@@ -177,9 +181,10 @@ async function detail(id) {
                   "</div>" +
                   "</details>"
                 : "") +
-              '<button data-detach="' +
-              c.id +
-              '">Disconnect</button></div>',
+              (teach
+                ? '<button data-detach="' + c.id + '">Disconnect</button>'
+                : "") +
+              "</div>",
           )
           .join("")
       : "<p>Class owners may share aggregate completion and grading data with team administrators. Student work stays in the class.</p>") +
@@ -196,7 +201,7 @@ async function detail(id) {
       : "") +
     "</section></div>" +
     (manage
-      ? '<div class="split gap"><section class="panel stack"><h2>Membership</h2>' +
+      ? '<div class="split gap"><section class="panel stack"><h2>Membership</h2><button id="rosterCSV">Export roster CSV</button><p>Analysts see class totals and shared resources. Educators can publish materials and connect classes. Administrators also manage membership.</p>' +
         t.roster
           .map(
             (s) =>
@@ -205,7 +210,8 @@ async function detail(id) {
               " · " +
               e(s.role) +
               "</span>" +
-              (s.role === "owner" || (!own && s.role === "admin")
+              (s.role === "owner" ||
+              (!own && ["admin", "analyst"].includes(s.role))
                 ? ""
                 : '<button data-seat="' + s.id + '">Manage</button>') +
               "</div>",
@@ -255,6 +261,12 @@ async function detail(id) {
     csv("assignment-totals", [
       ["Class", ...headings],
       ...t.classes.flatMap((c) => rows(c).map((r) => [c.name, ...r])),
+    ]),
+  );
+  on("#rosterCSV", () =>
+    csv("team-roster", [
+      ["Member", "Role"],
+      ...t.roster.map((x) => [x.name, x.role]),
     ]),
   );
   on("#allTeams", start);

@@ -23,7 +23,19 @@ DEBUG = env("APP_ENV", "local") == "local"
 ORIGIN = env("ORIGIN", "http://127.0.0.1:8000").rstrip("/")
 from urllib.parse import urlsplit
 
-ALLOWED_HOSTS = [urlsplit(ORIGIN).hostname]
+address = urlsplit(ORIGIN)
+if (
+    address.scheme not in ("http", "https")
+    or not address.hostname
+    or address.path
+    or address.username is not None
+    or address.password is not None
+    or address.query
+    or address.fragment
+    or any(c in ORIGIN for c in " <>\\&?#")
+):
+    raise ValueError("ORIGIN needs a bare HTTP or HTTPS site address.")
+ALLOWED_HOSTS = [address.hostname]
 if DEBUG:
     ALLOWED_HOSTS += ["localhost", "127.0.0.1", "testserver"]
     key = BASE_DIR / ".local-key"
@@ -56,7 +68,7 @@ DEFAULT_FROM_EMAIL = env("MAIL_FROM", "local@localhost")
 PASSWORD_RESET_TIMEOUT = 3600
 DATA_UPLOAD_MAX_MEMORY_SIZE = 7 * 1024**2
 SESSION_COOKIE_AGE = 7 * 86400
-INDEX = not DEBUG and env("INDEX") == "1"
+INDEX = env("APP_ENV") == "production" and env("INDEX") == "1"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "collected"
 STORAGES = {

@@ -27,6 +27,13 @@ for name, default in {
     "institution": 1200,
 }.items():
     PLANS[name].setdefault("conversions", default)
+    PLANS[name].setdefault(
+        "profiles", {"free": 0, "student": 10, "teacher": 25, "institution": 40}[name]
+    )
+    PLANS[name].setdefault(
+        "return_batch",
+        {"free": 5, "student": 5, "teacher": 30, "institution": 50}[name],
+    )
 
 
 def prices():
@@ -162,7 +169,7 @@ def billing(user, d):
                 },
             )
         return {}
-    require(action in ("checkout", "storage"))
+    require(action in ("checkout", "storage", "preview"))
     code = d.get("discount", "").strip().upper()
     discount = json.loads(os.getenv("PADDLE_DISCOUNTS", "{}")).get(code)
     require(not code or discount, "Unrecognized sandbox discount.")
@@ -175,7 +182,9 @@ def billing(user, d):
     )
     require(price, "No sandbox price for this offer.")
     payload = dict(items=[dict(price_id=price, quantity=1)])
-    if action == "checkout" and p.subscription and p.state != "canceled":
+    if action == "preview":
+        require(p.subscription and p.state in ("active", "trialing"))
+    if action in ("checkout", "preview") and p.subscription and p.state != "canceled":
         require(
             p.state in ("active", "trialing"),
             "Resume or update payment details before changing plans.",
@@ -185,11 +194,28 @@ def billing(user, d):
             payload["discount"] = dict(
                 id=discount, effective_from="next_billing_period"
             )
-        call(
-            sub,
-            dict(**payload, proration_billing_mode="prorated_next_billing_period"),
-            "PATCH",
-        )
+        payload["proration_billing_mode"] = "prorated_next_billing_period"
+        if action == "preview":
+            preview = call(sub + "/preview", payload, "PATCH")
+
+            def summary(prop):
+                data = preview.get(prop)
+                if not data:
+                    return None
+                totals = (data.get("details") or data).get("totals") or {}
+                return {
+                    "currency": totals.get("currency_code")
+                    or data.get("currency_code")
+                    or preview.get("currency_code"),
+                    "total": totals.get("grand_total", totals.get("total")),
+                }
+
+            return dict(
+                now=summary("immediate_transaction"),
+                next=summary("next_transaction"),
+                recurring=summary("recurring_transaction_details"),
+            )
+        call(sub, payload, "PATCH")
         return {}
     if discount:
         payload["discount_id"] = discount

@@ -44,6 +44,42 @@ def files(u, d):
     share_token = d.get("link")
     if not share_token and not u.is_authenticated:
         raise PermissionDenied
+    if op in ("format_save", "format_remove") and not share_token:
+        from .allowances import licensed
+
+        p = Member.objects.select_for_update().get(user=u)
+        limit = PLANS[licensed(p)]["profiles"]
+        name = field(d, "name", 60)
+        require(name not in ("constructor", "__proto__", "prototype"))
+        if op == "format_remove":
+            require(name in p.formatting, "Profile not found.")
+            del p.formatting[name]
+        else:
+            require(
+                limit > 0 and (name in p.formatting or len(p.formatting) < limit),
+                "Account profile allowance reached. Save on this device or remove an account profile.",
+            )
+            font = field(d, "font")
+            require(font in ("Source", "Times New Roman", "Georgia", "Arial", "Inter"))
+            paper = d.get("paper", "A4")
+            require(paper in ("A4", "Letter"))
+            values = dict(font=font, paper=paper)
+            for key, low, high in (
+                ("margin", 10, 40),
+                ("size", 8, 28),
+                ("spacing", 1, 3),
+            ):
+                value = float(d[key])
+                step = {"margin": 10, "size": 1, "spacing": 20}[key]
+                require(
+                    low <= value <= high
+                    and math.isclose(value * step, round(value * step)),
+                    "Unsupported paragraph style.",
+                )
+                values[key] = value
+            p.formatting[name] = values
+        p.save(update_fields=["formatting"])
+        return dict(formatting=p.formatting)
     if op in ("list", "create") and not share_token:
         p = Member.objects.select_for_update().get(user=u)
         quota = storage(p) * 1000000
@@ -221,6 +257,7 @@ def courses(u, d):
                             submissions=[
                                 sub(s)
                                 for s in t.submission_set.select_related("user")
+                                .defer("body")
                                 .filter(**({} if c.user_id == u.pk else {"user": u}))
                                 .order_by("-created")
                             ],
@@ -283,6 +320,67 @@ def courses(u, d):
             published=bool(d.get("published")),
         )
         return dict(id=t.pk)
+    if op in ("review_set", "return_set"):
+        from django.db.models import Max
+
+        task = Task.objects.select_for_update().get(
+            pk=d["task"], course__user=u, published=True
+        )
+        selected = d["ids"]
+        require(
+            isinstance(selected, list)
+            and 0 < len(selected) <= (10 if op == "review_set" else 50)
+            and all(isinstance(x, str) for x in selected)
+            and len(set(selected)) == len(selected),
+            "Choose unique submissions within the batch size.",
+        )
+        roster = task.course.students.values("pk")
+        current = dict(
+            task.submission_set.filter(user_id__in=roster)
+            .values("user_id")
+            .annotate(latest=Max("attempt"))
+            .values_list("user_id", "latest")
+        )
+        records = (
+            task.submission_set.select_for_update()
+            .filter(pk__in=selected)
+            .defer("body")
+            .order_by("pk")
+        )
+        rows = list(records)
+        require(
+            len(rows) == len(selected)
+            and all(current.get(r.user_id) == r.attempt for r in rows),
+            "Roster or attempt changed. Refresh and review again.",
+        )
+        if op == "review_set":
+            payload = {}
+            size_bytes = 0
+            by_id = {str(x.pk): x for x in rows}
+            for key in selected:
+                body = by_id[key].body
+                size_bytes += len(json.dumps(body))
+                if payload and size_bytes > 5000000:
+                    break
+                payload[key] = body
+            return dict(work=payload)
+        from .allowances import licensed
+
+        require(
+            len(selected) <= PLANS[licensed(p)]["return_batch"],
+            "Choose fewer submissions for this plan.",
+        )
+        feedback = field(d, "feedback", 6000)
+        require(
+            all(r.status == "submitted" for r in rows),
+            "Already reviewed. Refresh before returning work.",
+        )
+        for row in rows:
+            row.status = "revision"
+            row.feedback = feedback
+        Submission.objects.bulk_update(rows, ["status", "feedback"])
+        Operation.objects.create(actor=u, code="class.return_set")
+        return dict(returned=len(rows))
     if op in ("submit", "resource", "publish"):
         t = Task.objects.select_for_update().get(pk=d["task"])
         if op == "publish" and t.course.user == u:

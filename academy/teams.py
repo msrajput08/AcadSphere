@@ -1,4 +1,6 @@
 from django.db import transaction
+from django.db.models import Prefetch
+from .models import Submission
 from django.core.exceptions import PermissionDenied
 from django.utils.timezone import now
 from datetime import timedelta
@@ -10,7 +12,15 @@ from .billing import PLANS
 
 
 def summary(course):
-    tasks = course.task_set.filter(published=True).prefetch_related("submission_set")
+    tasks = (
+        course.task_set.filter(published=True)
+        .only("pk", "course_id", "title", "due", "rubric")
+        .prefetch_related(
+            Prefetch(
+                "submission_set", queryset=Submission.objects.defer("body", "feedback")
+            )
+        )
+    )
     roster = set(course.students.values_list("id", flat=True))
     complete = graded = 0
     marks = []
@@ -33,6 +43,8 @@ def summary(course):
             dict(
                 title=t.title,
                 due=t.due,
+                late=sum(s.created > t.due for s in latest.values()),
+                revising=sum(s.status == "revision" for s in latest.values()),
                 received=len(latest),
                 graded=len(scores),
                 outstanding=len(roster) - len(latest),
@@ -119,14 +131,14 @@ def teams(u, d):
                         kind=r.file.kind,
                         manage=manager or r.file.user_id == u.pk,
                     )
-                    for r in org.resource_set.filter(file__trash=False).select_related(
-                        "file"
-                    )
+                    for r in org.resource_set.filter(file__trash=False)
+                    .defer("file__body")
+                    .select_related("file")
                 ],
                 classes=[
                     dict(id=c.pk, **summary(c.course))
                     for c in org.teamclass_set.select_related("course")
-                    if manager or c.course.user_id == u.pk
+                    if manager or seat.role == "analyst" or c.course.user_id == u.pk
                 ],
                 invites=(
                     list(
@@ -198,6 +210,7 @@ def teams(u, d):
             role = d["role"]
             require(
                 role in ["educator", "student"]
+                or (role == "analyst" and seat.role == "owner")
                 or (role == "admin" and seat.role == "owner")
             )
             require(
@@ -221,10 +234,10 @@ def teams(u, d):
             if (
                 other.role == "owner"
                 or other == seat
-                or (other.role == "admin" and seat.role != "owner")
+                or (other.role in ("admin", "analyst") and seat.role != "owner")
             ):
                 raise PermissionDenied
-            if op == "remove" or d["role"] == "student":
+            if op == "remove" or d["role"] in ("student", "analyst"):
                 org.resource_set.filter(file__user=other.user).delete()
                 org.teamclass_set.filter(course__user=other.user).delete()
                 if other.role == "admin":
@@ -234,7 +247,7 @@ def teams(u, d):
             else:
                 require(
                     d["role"] in ("student", "educator")
-                    or (d["role"] == "admin" and seat.role == "owner")
+                    or (d["role"] in ("admin", "analyst") and seat.role == "owner")
                 )
                 if other.role == "admin":
                     org.invitation_set.all().delete()

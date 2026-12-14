@@ -4,6 +4,7 @@ import {
   $,
   all,
   user,
+  plans,
   app,
   page,
   take,
@@ -356,6 +357,23 @@ function assess(body, r, explicit) {
   }
   const linked = [...doc.querySelectorAll('[data-academic="citation"]')],
     used = new Set(linked.map((el) => el.dataset.target));
+  let citationOffset = 0;
+  const doiIndex = new Set();
+  for (const ref of body.refs || []) {
+    const doi = String(ref.DOI || ref.doi || "")
+      .trim()
+      .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")
+      .toLowerCase();
+    if (!doi) continue;
+    if (doiIndex.has(doi))
+      add(
+        "Repeated source identifier",
+        null,
+        doi,
+        "Check duplicate records before combining their citations.",
+      );
+    doiIndex.add(doi);
+  }
   for (const el of linked) {
     const record = body.refs?.find((r) => r.id === el.dataset.target);
     add(
@@ -364,7 +382,8 @@ function assess(body, r, explicit) {
       record?.title || "No matching source in this draft",
       "Reinsert the reference from Citations.",
     );
-    let index = text.indexOf(el.textContent);
+    let index = text.indexOf(el.textContent, citationOffset);
+    if (index >= 0) citationOffset = index + el.textContent.length;
     if (index >= 0)
       checks.at(-1).position = locate(index, el.textContent.length);
   }
@@ -431,17 +450,26 @@ function assess(body, r, explicit) {
 }
 function result(body, r, explicit) {
   let { words, checks } = assess(body, r, explicit);
+  const issues = checks.filter((x) => x.status === "issue").length;
+  const manual = checks.filter((x) => x.status === "manual").length;
+
   return (
     "<h3>" +
     words +
-    " words · " +
-    checks.filter((x) => x.status === "issue").length +
-    " issues</h3>" +
+    (words === 1 ? " word · " : " words · ") +
+    issues +
+    (issues === 1 ? " issue" : " issues") +
+    (manual ? " · " + manual + " to review" : "") +
+    "</h3>" +
     checks
       .map(
         (x) =>
           '<div class="item"><strong class="' +
-          (x.status === "issue" ? "warn" : "pass") +
+          (x.status === "issue"
+            ? "warn"
+            : x.status === "manual"
+              ? ""
+              : "pass") +
           '">' +
           e(x.status.toUpperCase()) +
           "</strong> · " +
@@ -472,7 +500,7 @@ function checker() {
     form(
       "rules",
       "<details><summary>Read instructions or rubric</summary>" +
-        field("brief", "Upload a text or Office brief", "", "file") +
+        field("brief", "Upload a brief (text, Word or PDF)", "", "file") +
         '<p>Review the extracted text and enter explicit requirements below. Choose only suggestions that match the brief. Check for exceptions, conflicting limits and optional sections.</p><div id="candidates" class="stack"></div><div class="scroll" id="brief"></div></details>' +
         rules(r),
       "Check requirements",
@@ -806,10 +834,11 @@ async function classroom() {
   let { items } = await classes("list"),
     docs = (await files("list")).items.filter((f) => !f.trash);
   const teacher = user.role === "teacher";
+  const returnLimit = plans[user.benefit].return_batch;
   app.innerHTML =
     '<div class="bar"><h2>' +
     items.length +
-    " classes</h2>" +
+    (items.length === 1 ? " class</h2>" : " classes</h2>") +
     (teacher
       ? '<button id="create" class="primary">Create class</button>'
       : '<p>Open an invitation from your teacher to join. <a href="/account/">Switch role</a></p>') +
@@ -843,7 +872,7 @@ async function classroom() {
       e(c.subject) +
       " · " +
       c.count +
-      " students</small></div>" +
+      (c.count === 1 ? " student</small></div>" : " students</small></div>") +
       (c.owner
         ? '<div class="actions"><button data-invite="' +
           c.id +
@@ -1008,24 +1037,109 @@ async function classroom() {
         ]),
       );
       bind("bulk", t.id, async () => {
-        let rows = [];
-        for (let s of latest(t)) {
-          let b = await classes("read", { id: s.id }),
-            { words, checks } = assess(b, t.rules);
-          rows.push([
-            s.student,
-            words,
-            checks
-              .filter((x) => x.status === "issue")
-              .map((x) => x.requirement)
-              .join(", ") || "No flagged checks",
-          ]);
-        }
+        const candidates = latest(t).filter((s) =>
+            c.students.some((m) => m.id === s.uid),
+          ),
+          rows = [],
+          pending = candidates.filter((s) => s.status === "submitted");
         modal(
           "Latest submissions",
-          table(["Student", "Words", "Review"], rows) +
-            "<p>Subject knowledge requires manual evaluation.</p>",
+          '<p id="reviewProgress" role="status">Checking submissions…</p>',
         );
+        const progress = $("#reviewProgress");
+        for (let i = 0; i < candidates.length;) {
+          const pack = candidates.slice(i, i + 10);
+          const { work } = await classes("review_set", {
+            task: t.id,
+            ids: pack.map((s) => s.id),
+          });
+          if (!dialog.open || !progress.isConnected) return;
+          if (!work[pack[0].id])
+            throw Error(
+              "Could not load a complete submission. Reopen this review.",
+            );
+          for (const s of pack) {
+            const body = work[s.id];
+            if (!body) break;
+            const { words, checks } = assess(body, t.rules);
+            const list = (status) =>
+              checks
+                .filter((x) => x.status === status)
+                .map((x) => x.requirement)
+                .join(", ");
+            rows.push([
+              s.student,
+              s.attempt,
+              words,
+              list("issue") || "None",
+              list("manual") || "None",
+              s.scores.length + " / " + t.rubric.length,
+            ]);
+            i++;
+          }
+          progress.textContent = "Reviewed " + i + " of " + candidates.length;
+        }
+        const headings = [
+          "Student",
+          "Attempt",
+          "Words",
+          "Flagged",
+          "Manual review",
+          "Criteria scored",
+        ];
+        modal(
+          "Latest submissions",
+          table(headings, rows) +
+            '<p>Review evidence and subject knowledge individually. These checks do not assign marks.</p><button id="reviewCSV">Export review CSV</button>' +
+            (pending.length
+              ? "<details><summary>Request revisions for selected submissions</summary>" +
+                form(
+                  "returnSet",
+                  "<fieldset><legend>Choose up to " +
+                    returnLimit +
+                    " ungraded submissions</legend>" +
+                    pending
+                      .map(
+                        (s) =>
+                          '<label><input type="checkbox" name="selected" value="' +
+                          e(s.id) +
+                          '"> ' +
+                          e(s.student) +
+                          " · Attempt " +
+                          s.attempt +
+                          "</label>",
+                      )
+                      .join("") +
+                    "</fieldset>" +
+                    field(
+                      "feedback",
+                      "Shared feedback for selected students",
+                      "",
+                      "area",
+                      'required maxlength="6000"',
+                    ) +
+                    "<small>This reopens the selected submissions without changing marks.</small>",
+                  "Return selected for revision",
+                ) +
+                "</details>"
+              : ""),
+        );
+        on("#reviewCSV", () => csv("submission-review", [headings, ...rows]));
+        if (pending.length)
+          submit("#returnSet", (d) => {
+            const ids = all("#returnSet input:checked").map((x) => x.value);
+            if (!ids.length || ids.length > returnLimit)
+              throw Error(
+                "Choose between 1 and " +
+                  returnLimit +
+                  " ungraded submissions.",
+              );
+            return refresh("return_set", {
+              task: t.id,
+              ids,
+              feedback: d.feedback,
+            });
+          });
       });
       bind("submit", t.id, () => {
         let list = docs.filter((f) => f.kind === "document");

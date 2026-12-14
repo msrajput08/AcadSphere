@@ -124,3 +124,18 @@ class DocumentTests(SimpleTestCase):
             'data-academic="section"',
         ]:
             self.assertIn(marker, converted["html"])
+
+    def test_running_fields_and_letter_survive(self):
+        layout = {
+            "paper": "Letter",
+            "header": "Research · {section}",
+            "footer": "Page {page} of {pages}",
+        }
+        blob = write("docx", "<p>Coursework</p>", layout=layout)
+        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+            self.assertIn(b'w:instr="SECTION"', archive.read("word/header1.xml"))
+            self.assertIn(b'w:instr="NUMPAGES"', archive.read("word/footer1.xml"))
+            self.assertIn(b'w:instr="PAGE"', archive.read("word/footer1.xml"))
+        copy = load("docx", blob)["layout"]
+        for name, value in layout.items():
+            self.assertEqual(copy[name], value)
