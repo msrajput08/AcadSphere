@@ -1,3 +1,4 @@
+import { citationChecks, rubricEvidence, lineLocator } from "./evidence.js";
 import { collectFindings } from "./insights.js";
 import { bands, achievement } from "./bands.js";
 import { proposals } from "./brief.js";
@@ -63,10 +64,21 @@ const rules = (r = {}) =>
   field(
     "margin",
     "Left margin (mm)",
-    r.margin || "",
+    r.margin ?? "",
     "number",
     'min="0" step="0.01"',
   ) +
+  ["right", "top", "bottom"]
+    .map((side) =>
+      field(
+        side + "Margin",
+        side[0].toUpperCase() + side.slice(1) + " margin (mm)",
+        r[side + "Margin"] ?? "",
+        "number",
+        'min="0" step="0.01"',
+      ),
+    )
+    .join("") +
   field("font", "Default body font", r.font || "", "text", 'maxlength="60"') +
   field(
     "size",
@@ -107,8 +119,14 @@ function scanNotice(body) {
     ". Verify all text, equations and page structure against the original."
   );
 }
-function textOf(html) {
+function textOf(html, mask = false) {
   const doc = new DOMParser().parseFromString(clean(html), "text/html");
+  // Preserve offsets when removing note markers or code from citation matching.
+  if (mask)
+    for (const n of doc.querySelectorAll(
+      "[data-academic=endnote],[data-academic=footnote],code,pre",
+    ))
+      n.textContent = n.textContent.replace(/[^\r\n]/g, " ");
   for (const br of doc.querySelectorAll("br")) br.replaceWith("\n");
   for (const cell of doc.querySelectorAll("th,td")) cell.append(" ");
   for (const row of doc.querySelectorAll("tr")) row.append("\n");
@@ -120,7 +138,9 @@ function textOf(html) {
     )
     .join("\n");
 }
-function assess(body, r, explicit) {
+function assess(body, r, explicit, rubric = []) {
+  if (+r.min > +r.max)
+    throw Error("Minimum words cannot exceed maximum words.");
   const doc = new DOMParser().parseFromString(clean(body.html), "text/html");
   const text = explicit ?? textOf(body.html);
   const { words, checks } = verifyDraft(
@@ -181,11 +201,7 @@ function assess(body, r, explicit) {
       checks.at(-1).position = position;
     }
   }
-  const locate = (start, len) => ({
-    start,
-    end: start + len,
-    line: text.slice(0, start).split("\n").length,
-  });
+  const locate = lineLocator(text);
   const images = [...doc.images];
   for (let [k, n] of [
     ["figures", images.length],
@@ -243,14 +259,30 @@ function assess(body, r, explicit) {
       body.pages ? body.pages + " PDF pages" : "No PDF page evidence",
       "Check PDF pagination.",
     );
-  if (r.margin) {
-    let n = body.margin ?? body.layout?.margin;
-    add(
-      "Left margin " + r.margin + " mm",
-      n != null ? Math.abs(n - r.margin) < 0.2 : null,
-      n != null ? n + " mm" : "Unknown",
-      "Apply required margin and inspect final export.",
-    );
+  for (const side of ["left", "right", "top", "bottom"]) {
+    const required = r[side === "left" ? "margin" : side + "Margin"];
+    if (required == null || required === "") continue;
+    const sections = body.margins?.length ? body.margins : [null];
+    for (const [index, section] of sections.entries()) {
+      // Studio uses a uniform page inset. A missing DOCX value is inherited
+      // and must not be filled from the first section or a different side.
+      const actual = section
+        ? section[side]
+        : side === "left"
+          ? (body.margin ?? body.layout?.margin)
+          : body.layout?.margin;
+      const heading = index
+        ? "Section " + (index + 1) + " " + side + " margin"
+        : side[0].toUpperCase() + side.slice(1) + " margin " + required + " mm";
+      add(
+        heading,
+        actual == null ? null : Math.abs(+actual - Number(required)) < 0.2,
+        actual == null
+          ? "No explicit value for this section"
+          : actual + " mm · required " + required + " mm",
+        "Compare this section with the brief and inspect the final export.",
+      );
+    }
   }
   for (const [key, name] of [
     ["font", "body font"],
@@ -288,17 +320,6 @@ function assess(body, r, explicit) {
       "Compare the Normal style or editor layout with the brief.",
     );
   }
-  if (r.margin && body.margins)
-    body.margins
-      .slice(1)
-      .forEach((m, i) =>
-        add(
-          "Section " + (i + 2) + " left margin",
-          m.left == null ? null : Math.abs(m.left - r.margin) < 0.2,
-          m.left == null ? "Inherited" : m.left + " mm",
-          "Compare this section with the brief.",
-        ),
-      );
   if (doc.querySelector("[data-academic=revision]"))
     add(
       "Pending revisions",
@@ -332,31 +353,17 @@ function assess(body, r, explicit) {
       images.filter((x) => !x.alt.trim()).length + " images lack alt text",
       "Describe each image and review meaning.",
     );
-  const withoutNotes = doc.body.cloneNode(true);
-  withoutNotes
-    .querySelectorAll("[data-academic=endnote]")
-    .forEach((x) => x.remove());
-  const sourceText = body.html ? withoutNotes.textContent : text;
-  let nums = [...sourceText.matchAll(/\[(\d+)\]/g)].map((m) => +m[1]);
-  let sources = (body.refs || []).length;
-  if (nums.length || sources || /\b(19|20)\d\d\)/.test(text)) {
-    add(
-      "Bibliography heading",
-      /^#+\s*(References|Bibliography|Works cited)\s*$/im.test(text),
-      sources + " linked sources",
-      "Add a bibliography and review source attribution.",
-    );
-    if (nums.length)
-      add(
-        "Numeric references",
-        sources && nums.reduce((max, n) => Math.max(n, max), 0) > sources
-          ? false
-          : null,
-        "Largest bracketed number " +
-          nums.reduce((max, n) => Math.max(n, max), 0),
-        "Confirm each number maps to a source. Brackets may also indicate notes.",
-      );
-  }
+  const masked = body.html ? textOf(body.html, true) : text;
+  const sourceText = masked.length === text.length ? masked : text;
+  checks.push(...citationChecks(sourceText, body.refs?.length || 0, locate));
+  const criteria = rubric.length
+    ? rubric
+    : String(r.reviewCriteria || "")
+        .split(/\r?\n/)
+        .filter((x) => x.trim())
+        .map((label) => ({ label }));
+  if (criteria.length > 60) throw Error("Review up to 60 criteria at a time.");
+  checks.push(...rubricEvidence(sourceText, criteria, locate));
   const linked = [...doc.querySelectorAll('[data-academic="citation"]')],
     used = new Set(linked.map((el) => el.dataset.target));
   let citationOffset = 0;
@@ -450,8 +457,27 @@ function assess(body, r, explicit) {
   }
   return { checks, words };
 }
-function result(body, r, explicit) {
-  let { words, checks } = assess(body, r, explicit);
+function result(body, r, explicit, rubric = []) {
+  const text = explicit ?? textOf(body.html);
+  let { words, checks } = assess(body, r, text, rubric);
+  const passage = ({ start, end, line }) => {
+    const left = Math.max(0, start - 65),
+      right = Math.min(text.length, end + 90);
+    return (
+      '<details class="evidenceExcerpt"><summary>Show passage on line ' +
+      line +
+      "</summary><p>" +
+      (left ? "…" : "") +
+      e(text.slice(left, start)) +
+      "<mark>" +
+      e(text.slice(start, Math.min(start + 260, end))) +
+      (end - start > 260 ? "…" : "") +
+      "</mark>" +
+      e(text.slice(end, right)) +
+      (right < text.length ? "…" : "") +
+      "</p></details>"
+    );
+  };
   const issues = checks.filter((x) => x.status === "issue").length;
   const manual = checks.filter((x) => x.status === "manual").length;
 
@@ -463,6 +489,7 @@ function result(body, r, explicit) {
     (issues === 1 ? " issue" : " issues") +
     (manual ? " · " + manual + " to review" : "") +
     "</h3>" +
+    "<p class=hint>Checks cover explicit rules. A match does not establish academic accuracy or predict a grade.</p>" +
     checks
       .map(
         (x) =>
@@ -487,7 +514,9 @@ function result(body, r, explicit) {
               '">Go to line ' +
               x.position.line +
               "</button>"
-            : "") +
+            : x.position
+              ? passage(x.position)
+              : "") +
           "</div>",
       )
       .join("")
@@ -504,7 +533,16 @@ function checker() {
       "<details><summary>Read instructions or rubric</summary>" +
         field("brief", "Upload a brief (text, Word or PDF)", "", "file") +
         '<p>Review the extracted text and enter explicit requirements below. Choose only suggestions that match the brief. Check for exceptions, conflicting limits and optional sections.</p><div id="candidates" class="stack"></div><div class="scroll" id="brief"></div></details>' +
-        rules(r),
+        rules(r) +
+        "<details><summary>Locate rubric evidence</summary><small>List up to 60 criterion names or key phrases. Matches point to text for your review. They never award marks.</small>" +
+        field(
+          "reviewCriteria",
+          "One criterion or phrase per line",
+          r.reviewCriteria || "",
+          "area",
+          'maxlength="10000"',
+        ) +
+        "</details>",
       "Check requirements",
     ) +
     '</div><div class="panel stack"><h2>' +
@@ -539,6 +577,7 @@ function checker() {
     work.scrollIntoView({ block: "center" });
   });
   const run = () => {
+    $("#findings").replaceChildren();
     $("#findings").innerHTML = result(
       body,
       Object.fromEntries(new FormData($("#rules"))),
@@ -548,12 +587,16 @@ function checker() {
   on(
     "[name=brief]",
     async (ev) => {
+      const selected = ev.target.files[0];
+      if (!selected) return;
       $("#brief").textContent = "Reading instructions…";
       $("#candidates").replaceChildren();
-      const imported = await convert(ev.target.files[0]).catch((err) => {
+      const imported = await convert(selected).catch((err) => {
+        if (selected !== ev.target.files[0]) return;
         $("#brief").textContent = err.message;
         throw err;
       });
+      if (!imported || selected !== ev.target.files[0]) return;
       $("#brief").textContent = textOf(imported.html);
       let list = proposals($("#brief").textContent);
       $("#candidates").innerHTML =
@@ -565,7 +608,11 @@ function checker() {
               '</small><br><button type="button" data-proposal="' +
               i +
               '">Apply ' +
-              e(x.key) +
+              e(
+                x.allSides
+                  ? "all margins (mm)"
+                  : x.key.replace(/Margin$/, " margin (mm)"),
+              ) +
               " · " +
               e(String(x.value)) +
               "</button></div>",
@@ -579,10 +626,17 @@ function checker() {
         if (!btn) return;
         let x = list[+btn.dataset.proposal];
         $("#rules").elements[x.key].value = x.value;
+        if (x.allSides)
+          for (const side of ["top", "right", "bottom"])
+            $("#rules").elements[side + "Margin"].value = x.value;
         for (let b of $("#candidates").querySelectorAll("button"))
           if (list[+b.dataset.proposal].key === x.key) b.disabled = false;
         btn.disabled = true;
-        run();
+        try {
+          run();
+        } catch (error) {
+          toast(error.message);
+        }
       };
     },
     "change",
@@ -623,6 +677,15 @@ function checker() {
     ev.preventDefault();
     history.back();
   });
+  on(
+    "#rules",
+    () => {
+      if ($("#findings").children.length)
+        $("#findings").textContent =
+          "Requirements changed. Check again for updated results.";
+    },
+    "input",
+  );
   submit("#rules", run);
   if (draft) run();
 }
@@ -744,7 +807,58 @@ async function rubric() {
       ]),
     ]);
   });
-  on("#print", () => window.print());
+  // Render text rather than input boxes, whose long values are clipped on paper.
+  const paper = document.createElement("article");
+  paper.className = "rubricPaper";
+  app.append(paper);
+  const printable = () => {
+    const rows = criteria(),
+      grade = scoreRubric(rows);
+    if (rows.some((x) => !x.levels.trim()))
+      throw Error("Describe performance levels.");
+    paper.innerHTML =
+      '<div class="rubricHeading"><div><small>Assessment rubric</small><h1>' +
+      e($("[name=name]").value || "Assessment rubric") +
+      "</h1></div><p>" +
+      grade.total.toFixed(2) +
+      " / " +
+      grade.maximum +
+      " · " +
+      grade.percent.toFixed(1) +
+      "%</p></div>" +
+      rows
+        .map(
+          (row, i) =>
+            "<section><h2>" +
+            (i + 1) +
+            ". " +
+            e(row.label) +
+            "</h2><strong>" +
+            row.score +
+            " / " +
+            row.max +
+            (row.bands ? " · " + e(achievement(row, row.score)) : "") +
+            "</strong>" +
+            (row.concept
+              ? "<p>Assessed concept · " + e(row.concept) + "</p>"
+              : "") +
+            "<p>" +
+            e(row.levels) +
+            "</p></section>",
+        )
+        .join("");
+  };
+  window.addEventListener("beforeprint", () => {
+    try {
+      printable();
+    } catch (err) {
+      paper.textContent = err.message;
+    }
+  });
+  on("#print", () => {
+    printable();
+    window.print();
+  });
   on("#save", async () => {
     let rubric = criteria();
     scoreRubric(rubric);
@@ -1096,7 +1210,12 @@ async function classroom() {
           for (const s of pack) {
             const body = work[s.id];
             if (!body) break;
-            const { words, checks } = assess(body, t.rules);
+            const { words, checks } = assess(
+              body,
+              t.rules,
+              undefined,
+              t.rubric,
+            );
             collectFindings(incidence, checks);
             const list = (status) =>
               checks
@@ -1237,11 +1356,34 @@ async function classroom() {
             "Submit to teacher",
           ),
         );
+        const selection = $("#submitForm [name=file]");
+        const review = $("#findings");
+        let request = 0;
+        on(
+          selection,
+          () => {
+            request++;
+            review.textContent =
+              "Selected file changed. Check its requirements before submission.";
+          },
+          "change",
+        );
         on("#preflight", async () => {
-          $("#findings").innerHTML = result(
-            (await files("get", { id: $("[name=file]").value })).body,
-            t.rules,
-          );
+          const id = selection.value,
+            current = ++request;
+          review.textContent = "Checking the selected file…";
+          const record = await files("get", { id }).catch((error) => {
+            if (request === current) review.textContent = error.message;
+            return null;
+          });
+          if (
+            !record ||
+            current !== request ||
+            selection.value !== id ||
+            !review.isConnected
+          )
+            return;
+          review.innerHTML = result(record.body, t.rules, undefined, t.rubric);
         });
         submit("#submitForm", (d) => refresh("submit", { ...d, task: t.id }));
       });
@@ -1253,7 +1395,7 @@ async function classroom() {
             '<article class="reading scroll">' +
               clean(body.html) +
               "</article><details><summary>Requirement checks</summary>" +
-              result(body, t.rules) +
+              result(body, t.rules, undefined, t.rubric) +
               "</details>" +
               (c.owner
                 ? form(

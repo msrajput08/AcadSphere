@@ -26,14 +26,30 @@ export function proposals(input) {
       continue;
     let s = line
       .replace(/(?<=\d),(?=\d{3}\b)/g, "")
-      .replace(/\b(?:must|shall|should)\s+not\s+exceed\b|\bnot\s+to\s+exceed\b|\bnot\s+more\s+than\b/gi, "no more than")
-      .replace(/\b(?:must|shall|should)\s+not\s+be\s+(?:less|fewer)\s+than\b/gi, "at least");
+      .replace(
+        /\b(?:must|shall|should)\s+not\s+exceed\b|\bnot\s+to\s+exceed\b|\bnot\s+more\s+than\b/gi,
+        "no more than",
+      )
+      .replace(
+        /\b(?:must|shall|should)\s+not\s+be\s+(?:less|fewer)\s+than\b/gi,
+        "at least",
+      );
     // The checker has document-wide word and formatting bounds only.
     // Do not turn a bound for an abstract or an individual answer into a global rule.
-    const scoped = /\b(?:abstract|summary|appendix|appendices|each (?:answer|question|section|chapter|paragraph)|per (?:answer|question|section|chapter|paragraph))\b/i.test(s);
-    if (scoped && /\b(?:words?|pages?|pt|points?|font|spacing|margins?)\b/i.test(s))
+    const scoped =
+      /\b(?:abstract|summary|appendix|appendices|each (?:answer|question|section|chapter|paragraph)|per (?:answer|question|section|chapter|paragraph))\b/i.test(
+        s,
+      );
+    if (
+      scoped &&
+      /\b(?:words?|pages?|pt|points?|font|spacing|margins?)\b/i.test(s)
+    )
       continue;
-    if (/\b(?:not|never|without|avoid|prohibited|forbidden|exclude|excluding)\b/i.test(s))
+    if (
+      /\b(?:not|never|without|avoid|prohibited|forbidden|exclude|excluding)\b/i.test(
+        s,
+      )
+    )
       continue;
     const tolerance = s.match(
       /\b(\d{2,6})\s*(?:words?\s*)?\(?\s*(?:±|\+\s*\/\s*-)\s*(\d{1,2})\s*%\s*\)?/i,
@@ -81,21 +97,41 @@ export function proposals(input) {
       /(?:no more than|maximum(?: of)?|up to|at most|limit of)\s+(\d{1,3})\s+pages?\b/i,
     );
     if (pages) add("pages", +pages[1], line);
-    const margin =
-      s.match(
-        /(?:(?:left|all)\s+)?margins?\s*(?:of|:|=)?\s*(\d+(?:\.\d+)?)\s*(cm|mm|inch(?:es)?)\b/i,
-      ) ||
-      s.match(
-        /\b(\d+(?:\.\d+)?)\s*(cm|mm|inch(?:es)?)\s+(?:left\s+)?margins?\b/i,
-      );
-    if (margin && !/\b(right|top|bottom)\b/i.test(s))
-      add(
-        "margin",
-        +(
-          +margin[1] * ({ mm: 1, cm: 10 }[margin[2].toLowerCase()] || 25.4)
-        ).toFixed(2),
-        line,
-      );
+    if (
+      !/\b(?:or|either|except|binding|gutter|inner|outer|different|mirror|minimum|maximum|at least|up to|between)\b/i.test(
+        s,
+      )
+    ) {
+      const marginPattern =
+        /\b(?:(left|right|top|bottom|all)\s+)?(margins?)\s*(?:of|:|=)?\s*(\d{1,3}(?:\.\d{1,3})?)\s*(cm|mm|inch(?:es)?)\b|\b(\d{1,3}(?:\.\d{1,3})?)\s*(cm|mm|inch(?:es)?)\s+(?:(left|right|top|bottom|all)\s+)?(margins?)\b/gi;
+      const matches = [...s.matchAll(marginPattern)];
+      // A partially understood compound instruction must not become a
+      // universal margin, e.g. "left and right margins 2 cm, top 3 cm".
+      if (
+        matches.length ===
+          (s.match(/\b(?:left|right|top|bottom)\b/gi) || []).length ||
+        !/\b(?:left|right|top|bottom)\b/i.test(s)
+      ) {
+        for (const m of matches) {
+          const side = (m[1] || m[7] || "").toLowerCase();
+          const mm =
+            Number(m[3] || m[5]) *
+            ({ cm: 10, mm: 1 }[(m[4] || m[6]).toLowerCase()] || 25.4);
+          if (mm > 100) continue;
+          const key =
+            side && !["all", "left"].includes(side)
+              ? side + "Margin"
+              : "margin";
+          const count = values.length;
+          add(key, +mm.toFixed(2), line);
+          if (
+            values.length > count &&
+            (side === "all" || (!side && /s$/i.test(m[2] || m[8])))
+          )
+            values.at(-1).allSides = true;
+        }
+      }
+    }
     if (
       !/\b(or|either|except|not|without|excluding|titles?|captions?|headings?|footnotes?)\b/i.test(
         s,
@@ -149,6 +185,9 @@ export function proposals(input) {
       add(m[2].toLowerCase().replace(/s?$/, "s"), +m[1], line);
     }
   }
+  const mixedMargin =
+    values.some((x) => x.allSides) &&
+    values.filter((x) => /margin$/i.test(x.key)).length > 1;
   const keys = new Map();
   for (const item of values) keys.set(item.key, (keys.get(item.key) || 0) + 1);
   const low = values.find((x) => x.key === "min"),
@@ -157,6 +196,7 @@ export function proposals(input) {
     .filter(
       (item) =>
         keys.get(item.key) === 1 &&
+        !(mixedMargin && /margin$/i.test(item.key)) &&
         !(["min", "max"].includes(item.key) && low?.value > high?.value),
     )
     .slice(0, 40);

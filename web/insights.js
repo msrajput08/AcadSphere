@@ -5,7 +5,7 @@ export function collectFindings(counts, checks) {
     if (status !== "issue" || unique.has(requirement)) continue;
     unique.add(requirement);
     const group =
-      /^(Default |Left margin |Section \d+ left margin|File format|Maximum .* pages|Heading order|Image descriptions)/u.test(
+      /^(Default |(?:Left|Right|Top|Bottom) margin |Section \d+ (?:left|right|top|bottom) margin|File format|Maximum .* pages|Heading order|Image descriptions)/u.test(
         requirement,
       )
         ? "Formatting"

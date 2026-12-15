@@ -1820,3 +1820,74 @@ body.previewing #print {
   padding: 0.2rem 0.6rem;
   font: 500 0.8rem Inter, sans-serif;
 }
+.evidenceExcerpt {
+  margin-top: 0.45rem;
+}
+.evidenceExcerpt p {
+  margin: 0.35rem 0;
+  font-family: Source, serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.evidenceExcerpt mark {
+  background: #ffe1a6;
+  color: #272218;
+}
+.rubricPaper {
+  display: none;
+}
+@media print {
+  @page rubric {
+    size: A4;
+    margin: 19mm;
+  }
+  body:has(.rubricPaper) {
+    page: rubric;
+  }
+  #coach,
+  #app:has(> .rubricPaper) > :not(.rubricPaper) {
+    display: none !important;
+  }
+  .rubricPaper {
+    display: block;
+    font: 11pt/1.45 sans-serif;
+    color: #172523;
+    overflow-wrap: anywhere;
+  }
+  .rubricHeading {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: 12pt;
+    border-bottom: 2pt solid #135d50;
+    padding-bottom: 12pt;
+    break-after: avoid;
+  }
+  .rubricHeading h1 {
+    margin: 4pt 0 0;
+    font: 600 21pt/1.25 Source, serif;
+  }
+  .rubricHeading small {
+    font-weight: 700;
+    color: #135d50;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .rubricHeading p {
+    font-weight: bold;
+    flex-shrink: 0;
+  }
+  .rubricPaper section {
+    break-inside: avoid;
+    border-bottom: 1px solid #a1b3ae;
+    padding: 14pt 0;
+  }
+  .rubricPaper h2 {
+    font-size: 13pt;
+    margin: 0 0 6pt;
+  }
+  .rubricPaper p {
+    margin: 4pt 0;
+    white-space: pre-wrap;
+  }
+}

@@ -125,16 +125,29 @@ assert.deepEqual(proposals("Maximum 100 words. Maximum 300 words."), []);
 {
   const entries = proposals(
     "The report must not exceed 1,500 words. Abstract: maximum 250 words. " +
-    "Each answer must be at least 100 words. The document must not be less than 800 words. " +
-    "Never include 2 figures. The report must not exceed 8 pages."
+      "Each answer must be at least 100 words. The document must not be less than 800 words. " +
+      "Never include 2 figures. The report must not exceed 8 pages.",
   );
-  assert.deepEqual(Object.fromEntries(entries.map(({key, value}) => [key, value])), {
-    max: 1500, min: 800, pages: 8,
-  });
-  assert.deepEqual(proposals("Do not use Arial. Avoid 2 tables. Without 3 figures."), []);
-  assert.deepEqual(proposals("Write 2 pages per chapter. Abstract: 150–200 words."), []);
+  assert.deepEqual(
+    Object.fromEntries(entries.map(({ key, value }) => [key, value])),
+    {
+      max: 1500,
+      min: 800,
+      pages: 8,
+    },
+  );
+  assert.deepEqual(
+    proposals("Do not use Arial. Avoid 2 tables. Without 3 figures."),
+    [],
+  );
+  assert.deepEqual(
+    proposals("Write 2 pages per chapter. Abstract: 150–200 words."),
+    [],
+  );
   assert.equal(proposals("Not to exceed 500 words.")[0].value, 500);
-  console.log("PASS explicit negative bounds and section-scoped requirement filtering");
+  console.log(
+    "PASS explicit negative bounds and section-scoped requirement filtering",
+  );
 }
 
 import { mergeMetadata } from "../web/merge.js";
@@ -272,5 +285,102 @@ import { classInsights, latestWork, collectFindings } from "../web/insights.js";
   );
   console.log(
     "PASS duplicate flags, manual exclusions, latest attempts, due-month cohorts and teacher-defined concepts",
+  );
+}
+
+import { citationChecks, rubricEvidence } from "../web/evidence.js";
+{
+  const work =
+    "🧪 Methods\nUse [1, 3–4] and [1].\n## References\n[1] Study A\n[2] Study B\n[3] Study C\n## Appendices\n[4] Data";
+  const output = citationChecks(work);
+  const mismatch = output.find((x) => x.requirement === "Numeric references");
+  assert.equal(mismatch.status, "issue");
+  assert.match(mismatch.evidence, /\[4\]/);
+  assert.equal(
+    work.slice(mismatch.position.start, mismatch.position.end),
+    "[1, 3–4]",
+  );
+  assert.equal(mismatch.position.line, 2);
+  const uncited = output.find(
+    (x) => x.requirement === "Reference without a numeric citation",
+  );
+  assert.equal(uncited.status, "manual");
+  assert.equal(uncited.position.line, 5);
+  assert.equal(
+    citationChecks("[1;2]\nBibliography\n1. A\n2. B").find(
+      (x) => x.requirement === "Numeric references",
+    ).status,
+    "pass",
+  );
+  assert.equal(
+    citationChecks("Used [7]\n# References\n[7] A\n[7] B").find(
+      (x) => x.requirement === "Repeated bibliography number",
+    ).status,
+    "issue",
+  );
+  assert(
+    !citationChecks("An interval [2, 4] is closed.").some(
+      (x) => x.status === "issue",
+    ),
+  );
+  assert.deepEqual(
+    citationChecks("Archive [2022]. See [1](https://example.com)"),
+    [],
+  );
+  for (const x of ["[1-8888888888]", "[3-1]", "[1,0]"]) {
+    const results = citationChecks(x + "\n## Bibliography\n[1] Work");
+    assert(results.some((r) => r.requirement === "Unclear reference labels"));
+    assert(
+      !results.some(
+        (r) => r.requirement === "Numeric references" && r.status === "pass",
+      ),
+    );
+  }
+  assert(
+    citationChecks("[1] ".repeat(3000)).some(
+      (r) => r.requirement === "Reference review limit",
+    ),
+  );
+  const criteria = [
+    { label: "Evidence", concept: "C++" },
+    { label: "Absolute error" },
+    { label: "accuracy" },
+    { label: "energy" },
+  ];
+  const doc =
+    "# Absolute error\nWe used C++ for the analysis.\nInaccuracy is possible.\n# References\nEnergy and error";
+  const findings = rubricEvidence(doc, criteria);
+  assert.equal(findings.length, 4);
+  assert(findings.every((item) => item.status === "manual"));
+  assert.equal(
+    doc.slice(findings[0].position.start, findings[0].position.end),
+    "C++",
+  );
+  assert(findings.slice(1).every((item) => !item.position));
+  console.log(
+    "PASS numbered lists, grouped citations, duplicate identifiers, ambiguity, bounded ranges and manual criterion evidence",
+  );
+}
+{
+  const sides = proposals(
+    "Left margin 2 cm, right margin 1 inch. Top margin: 22 mm. 1.1 cm bottom margin.",
+  );
+  assert.deepEqual(Object.fromEntries(sides.map((x) => [x.key, x.value])), {
+    margin: 20,
+    rightMargin: 25.4,
+    topMargin: 22,
+    bottomMargin: 11,
+  });
+  assert.equal(proposals("All margins 2.5 cm.")[0].allSides, true);
+  assert(!proposals("Left margin 20 mm.")[0].allSides);
+  for (const text of [
+    "Left and right margins 1 inch.",
+    "Margins: 2 cm. Top margin: 3 cm.",
+    "Either 25 mm or 20 mm left margin.",
+    "Gutter margin 5 mm.",
+  ])
+    assert.deepEqual(proposals(text), []);
+  console.log(
+    "PASS all-side and individual margin evidence, conflicting values withheld",
   );
 }

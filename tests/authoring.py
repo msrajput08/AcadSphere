@@ -182,3 +182,148 @@ with sync_playwright() as w:
     assert "Figure 1." in p.inner_text(".tiptap")
     assert not errors, errors
     print("PASS question paper marks, selective heading and caption correction")
+
+    # Check the rendered findings, not just the extraction functions.
+    go(p, "/tools/assignment-requirement-checker/")
+    p.locator("#rules summary").last.click()
+    p.fill("[name=reviewCriteria]", "Temperature\nDiscussion")
+    paper = "🧪 Measurements\nThe temperature changed [1, 3–4].\n## References\n[1] Lee\n[2] Park\n[3] Miller"
+    p.fill("[name=work]", paper)
+    p.click("#rules button.primary")
+    expect(p.locator("#findings")).to_contain_text("or predict a grade")
+    for rule, status in [
+        ("Word count (including headings)", "PASS"),
+        ("Numeric references", "ISSUE"),
+        ("Academic correctness and rubric judgment", "MANUAL"),
+    ]:
+        card = p.locator("#findings .item").filter(has_text=rule)
+        expect(card.locator("strong")).to_have_text(status)
+    for label, evidence in [
+        ("Numeric references", "[1, 3–4]"),
+        ("Reference without a numeric citation", "[2] Park"),
+        ("Rubric · Temperature", "temperature"),
+    ]:
+        card = p.locator("#findings .item").filter(has_text=label)
+        card.locator("button").click()
+        assert (
+            p.locator("[name=work]").evaluate(
+                "el=>el.value.slice(el.selectionStart,el.selectionEnd)"
+            )
+            == evidence
+        )
+    assert (
+        "MANUAL"
+        in p.locator("#findings .item")
+        .filter(has_text="Rubric · Discussion")
+        .inner_text()
+    )
+    p.fill("[name=max]", "5")
+    assert "Requirements changed" in p.inner_text("#findings")
+    print(
+        "PASS review links select exact citations, unmatched references and criterion evidence"
+    )
+
+    import subprocess, sys, csv, io
+
+    def python_check(code, data=b""):
+        return subprocess.run(
+            [os.environ.get("DJANGO_PYTHON", sys.executable), "-c", code],
+            input=data,
+            check=True,
+            capture_output=True,
+            timeout=25,
+        ).stdout
+
+    fixture = python_check("""from docx import Document
+from docx.shared import Mm
+import sys
+d=Document()
+d.add_paragraph("Calibrated reading")
+a=d.sections[0]
+a.top_margin=a.left_margin=a.right_margin=a.bottom_margin=Mm(25)
+b=d.add_section()
+b.right_margin=Mm(13)
+d.add_paragraph("Second observation")
+d.save(sys.stdout.buffer)
+""")
+    p.locator("#rules summary").first.click()
+    p.set_input_files(
+        "[name=brief]",
+        {
+            "name": "brief.txt",
+            "mimeType": "text/plain",
+            "buffer": b"All margins: 2.5 cm.",
+        },
+    )
+    p.locator("[data-proposal]").filter(has_text="all margins").click()
+    for key in ["margin", "rightMargin", "topMargin", "bottomMargin"]:
+        assert p.input_value(f"[name={key}]") == "25"
+    p.set_input_files(
+        "[name=file]",
+        {
+            "name": "measurement.docx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "buffer": fixture,
+        },
+    )
+    problem = p.locator("#findings .item").filter(has_text="Section 2 right margin")
+    expect(problem).to_contain_text("13 mm")
+    assert "ISSUE" in problem.inner_text()
+    assert (
+        p.locator("#findings .item").filter(has_text=re.compile("PASS.*margin")).count()
+        == 7
+    )
+    print("PASS eight DOCX section edges checked, isolated wrong second right margin")
+
+    go(p, "/tools/academic-rubric-calculator/")
+    p.fill("[name=name]", "Applied optics")
+    p.fill("[name=criterion]", "Evidence from the calibration record")
+    text = "The explanation connects the observed focal shift to the measured change in distance and explicitly addresses uncertainty in the final observation."
+    p.fill("[name=levels]", text)
+    p.fill("[name=points]", "7")
+    p.fill("[name=concept]", "Image formation")
+    p.click("#add")
+    p.locator("[name=criterion]").last.fill("=InvalidFormula")
+    p.locator("[name=levels]").last.fill("Graph of the focal length")
+    p.locator("[name=points]").last.fill("9")
+    with p.expect_download() as received:
+        p.click("#csv")
+    data = list(csv.reader(io.StringIO(received.value.path().read_text())))
+    assert data[1] == [
+        "Evidence from the calibration record",
+        text,
+        "10",
+        "7",
+        "Image formation",
+    ]
+    assert data[2][0] == "'=InvalidFormula"
+    p.evaluate("()=>{window.print=()=>{window.printCalls=(window.printCalls||0)+1}}")
+    p.click("#print")
+    assert p.evaluate("window.printCalls") == 1
+    p.emulate_media(media="print")
+    assert not p.locator("#criteria").is_visible()
+    assert p.locator(".rubricPaper section").count() == 2
+    pdf = p.pdf(format="A4", path=out / "rubric.pdf")
+    printed = python_check(
+        """from pypdf import PdfReader
+import sys,io
+print(" ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(sys.stdin.buffer.read())).pages).split()))""",
+        pdf,
+    ).decode()
+    assert "Study coach" not in printed and "Add criterion" not in printed
+    for expected in [
+        "Applied optics",
+        "16.00 / 20",
+        "Image formation",
+        "in the final observation.",
+        "Graph of the focal length",
+    ]:
+        assert expected in printed, printed[:750]
+    p.emulate_media(media="screen")
+    p.locator("[name=points]").first.fill("99")
+    p.click("#print")
+    assert p.evaluate("window.printCalls") == 1
+    assert not errors, errors
+    print(
+        "PASS rubric CSV, spreadsheet-safe text, complete A4 PDF and invalid score rejection"
+    )

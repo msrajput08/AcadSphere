@@ -28,7 +28,11 @@ The [27-section requirement matrix](acceptance.md) contains 1,044 entries includ
 
 ## Evidence from the 15 December implementation
 
-The [starting commit](https://github.com/msrajput08/AcadSphere/commit/5c065a8956af1aa1d8e685f36eee19e2862fac1b) had 533 partial rows. This review has 484. The [integrity test](../tests/traceability.py) compares the ordered requirement IDs and wording to a digest of that baseline. A row with a test may still have limits. The reduction is not a percentage of work completed.
+The [assignment checker](../web/evidence.js) links grouped citations to the numbered list and locates criterion phrases without assigning marks. [Browser tests](../tests/authoring.py) select the exact text after a Unicode character, find one incorrect edge across two DOCX sections, distinguish pass, issue and manual review in a single draft, and read a complete A4 rubric back from PDF alongside spreadsheet-safe CSV. [Classroom tests](../tests/browser.py) follow rubric evidence from preflight through bulk review and feedback. Source identity, academic quality and inherited formatting still require judgment.
+
+The [preceding branch run](https://github.com/msrajput08/AcadSphere/actions/runs/49479969920) also exercises [invitation revocation under database locks](../academy/test_team_invitation.py), [bounded multi-course analytics](../academy/test_workload.py), [Crossref response limits](../academy/test_reference_transport.py) and [brief rules](../tests/core.test.mjs) that avoid applying a section-specific limit to the entire paper.
+
+The [starting commit](https://github.com/msrajput08/AcadSphere/commit/5c065a8956af1aa1d8e685f36eee19e2862fac1b) had 533 partial rows. This review has 481. The [integrity test](../tests/traceability.py) compares the ordered requirement IDs and wording to a digest of that baseline. A row with a test may still have limits. The reduction is not a percentage of work completed.
 
 | Exercise | Result and interpretation |
 |---|---|
