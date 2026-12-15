@@ -24,7 +24,17 @@ export function proposals(input) {
       )
     )
       continue;
-    let s = line.replace(/(?<=\d),(?=\d{3}\b)/g, "");
+    let s = line
+      .replace(/(?<=\d),(?=\d{3}\b)/g, "")
+      .replace(/\b(?:must|shall|should)\s+not\s+exceed\b|\bnot\s+to\s+exceed\b|\bnot\s+more\s+than\b/gi, "no more than")
+      .replace(/\b(?:must|shall|should)\s+not\s+be\s+(?:less|fewer)\s+than\b/gi, "at least");
+    // The checker has document-wide word and formatting bounds only.
+    // Do not turn a bound for an abstract or an individual answer into a global rule.
+    const scoped = /\b(?:abstract|summary|appendix|appendices|each (?:answer|question|section|chapter|paragraph)|per (?:answer|question|section|chapter|paragraph))\b/i.test(s);
+    if (scoped && /\b(?:words?|pages?|pt|points?|font|spacing|margins?)\b/i.test(s))
+      continue;
+    if (/\b(?:not|never|without|avoid|prohibited|forbidden|exclude|excluding)\b/i.test(s))
+      continue;
     const tolerance = s.match(
       /\b(\d{2,6})\s*(?:words?\s*)?\(?\s*(?:±|\+\s*\/\s*-)\s*(\d{1,2})\s*%\s*\)?/i,
     );
