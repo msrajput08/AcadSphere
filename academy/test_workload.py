@@ -8,7 +8,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils.timezone import now
 from django.db import connection
 from .models import Course, Task, Submission, User
-from .teams import summary
+from .teams import summaries, summary
 
 
 class AggregateWorkload(TestCase):
@@ -77,3 +77,49 @@ class AggregateWorkload(TestCase):
             "median",
             median(times),
         )
+
+
+    def test_multiple_courses_use_bounded_queries_and_isolate_rosters(self):
+        owner = User.objects.create_user("multi-coordinator")
+        a = User.objects.create_user("learner-a")
+        b = User.objects.create_user("learner-b")
+        courses = [
+            Course.objects.create(user=owner, subject="Physics", name=f"Lab {i}")
+            for i in range(8)
+        ]
+        for i, course in enumerate(courses):
+            member, outsider = (a, b) if i % 2 == 0 else (b, a)
+            course.students.add(member)
+            task = Task.objects.create(
+                course=course, title="Published", due=now() + timedelta(days=1),
+                published=True, rubric=[dict(label="Method", max=10)], rules={},
+            )
+            Submission.objects.bulk_create([
+                Submission(task=task, user=member, attempt=1, status="revision",
+                           scores=[1], body={"html": "private"}),
+                Submission(task=task, user=member, attempt=2, status="graded",
+                           scores=[i + 1], body={"html": "private"}),
+                Submission(task=task, user=outsider, attempt=1, status="graded",
+                           scores=[10], body={"html": "private"}),
+            ])
+            Task.objects.create(
+                course=course, title="Draft", due=now() + timedelta(days=1),
+                published=False, rubric=[], rules={},
+            )
+        with CaptureQueriesContext(connection) as queries:
+            results = summaries(courses)
+        self.assertEqual(len(queries), 3)
+        for i, course in enumerate(courses):
+            row = results[course.pk]
+            self.assertEqual(row["expected"], 1)
+            self.assertEqual(row["received"], 1)
+            self.assertEqual(row["graded"], 1)
+            self.assertEqual(row["mean"], (i + 1) * 10)
+            self.assertEqual(len(row["assignments"]), 1)
+            self.assertEqual(row["assignments"][0]["revising"], 0)
+            self.assertEqual(row["assignments"][0]["outstanding"], 0)
+        for query in queries:
+            for private in ('"body"', '"resource"', '"feedback"'):
+                self.assertNotIn(private, query["sql"])
+        with self.assertNumQueries(0):
+            self.assertEqual(summaries([]), {})
