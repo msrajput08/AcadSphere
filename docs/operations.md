@@ -31,7 +31,7 @@ All JSON mutations and body reads use same-origin POST and the Django CSRF cooki
 | Route | Operations | Access |
 |---|---|---|
 | /api/auth | register, verify, login, logout, forgot, reset, profile, sessions, revoke, password, export, delete | Public for credential flows, session for preferences and data |
-| /api/files | list, create, get, head, save, comment, history, version, share, organize, purge, format_save, format_remove | Owner or limited link capability |
+| /api/files | list, create, get, head, save, comment, history, version, copy_version, restore_version, share, organize, purge, format_save, format_remove | Owner or limited link capability |
 | /api/sync | revision, client UUID, offset and optional body plus steps | Active account, edit grant and untrashed document or template |
 | /api/teams | list, create, accept, detail, copy, publish, withdraw, attach, detach, invite, revoke, role, remove, settings | Seat and resource-specific authority |
 | /api/classes | list, deadlines, progress, create, join, rotate, remove, task, publish, resource, submit, read, grade, review_set, return_set | Session plus membership, owner or submitter |

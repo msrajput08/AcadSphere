@@ -185,7 +185,7 @@ function stop() {
   timer = null;
   $("#play").setAttribute("aria-label", "Play");
   $("#play").innerHTML = '<i data-i="Play"></i>';
-  icons();
+  icons($("#play"));
 }
 function calculate() {
   stop();
@@ -303,7 +303,7 @@ function lab() {
     if (timer) return stop();
     $("#play").setAttribute("aria-label", "Pause");
     $("#play").innerHTML = '<i data-i="Pause"></i>';
-    icons();
+    icons($("#play"));
     timer = setInterval(
       advance,
       (data.frames ? 650 : 40) / Number($("#speed")?.value || 1),

@@ -164,6 +164,38 @@ def files(u, d):
         return describe(f)
     if access != "owner":
         raise PermissionDenied
+    if op in ("copy_version", "restore_version"):
+        require(not f.trash and f.kind in ("document", "slides", "template"))
+        require(type(d["number"]) is int and 0 < d["number"] < f.revision)
+        old = f.history.get(number=d["number"])
+        if op == "copy_version":
+            return files(
+                u,
+                dict(
+                    action="create",
+                    kind=f.kind,
+                    title=old.title[:165] + f" (recovered v{old.number})",
+                    body=old.body,
+                ),
+            )
+        require(
+            f.access != "edit",
+            "End shared editing before restoring a previous version.",
+        )
+        require(
+            d["expectedTitle"] == f.title and d["revision"] == f.revision,
+            "This file changed. Refresh before restoring.",
+        )
+        return files(
+            u,
+            dict(
+                action="save",
+                id=f.pk,
+                title=old.title,
+                body=old.body,
+                revision=f.revision,
+            ),
+        )
     if op == "history":
         return dict(
             items=list(
@@ -203,6 +235,8 @@ def rubric(items):
     require(isinstance(items, list) and 1 <= len(items) <= 60)
     for item in items:
         field(item, "label")
+        if "concept" in item:
+            item["concept"] = " ".join(field(item, "concept", 80).split())
         require(
             isinstance(item["max"], (float, int)) and 0 < item["max"] <= 10000,
             "Use positive rubric weights.",

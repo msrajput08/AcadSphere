@@ -75,6 +75,8 @@ jobs:
           python tests/cross_browser.py
           python tests/quota_window.py 2
           python tests/benefits.py
+          python tests/quota_window.py 1
+          python tests/history.py
       - name: Test optional sign-in against a local denial fixture
         env:
           SOCIAL_GITHUB_ID: dummy

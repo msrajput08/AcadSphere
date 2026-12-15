@@ -1,0 +1,290 @@
+{
+  "version": "158.0.8127.0",
+  "samples": [
+    {
+      "lcp": 1504,
+      "cls": 0.0015620025845625141,
+      "events": [
+        96,
+        96,
+        136,
+        48,
+        24,
+        24,
+        104,
+        32,
+        16
+      ],
+      "timings": [
+        {
+          "type": "pointerdown",
+          "target": "page",
+          "duration": 96,
+          "inputDelay": 23,
+          "handler": 73,
+          "presentation": 0
+        },
+        {
+          "type": "pointerup",
+          "target": "page",
+          "duration": 96,
+          "inputDelay": 98,
+          "handler": 0,
+          "presentation": 0
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 136,
+          "inputDelay": 115,
+          "handler": 4,
+          "presentation": 18
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 48,
+          "inputDelay": 21,
+          "handler": 4,
+          "presentation": 24
+        },
+        {
+          "type": "pointerdown",
+          "target": "search",
+          "duration": 24,
+          "inputDelay": 18,
+          "handler": 3,
+          "presentation": 4
+        },
+        {
+          "type": "pointerup",
+          "target": "search",
+          "duration": 24,
+          "inputDelay": 22,
+          "handler": 0,
+          "presentation": 2
+        },
+        {
+          "type": "click",
+          "target": "search",
+          "duration": 104,
+          "inputDelay": 33,
+          "handler": 31,
+          "presentation": 41
+        },
+        {
+          "type": "keydown",
+          "target": "dialog",
+          "duration": 32,
+          "inputDelay": 1,
+          "handler": 20,
+          "presentation": 11
+        },
+        {
+          "type": "keyup",
+          "target": "search",
+          "duration": 16,
+          "inputDelay": 13,
+          "handler": 0,
+          "presentation": 3
+        }
+      ]
+    },
+    {
+      "lcp": 1308,
+      "cls": 0.0015620025845625141,
+      "events": [
+        32,
+        32,
+        72,
+        16,
+        16,
+        56,
+        16,
+        16,
+        160,
+        88,
+        32
+      ],
+      "timings": [
+        {
+          "type": "pointerdown",
+          "target": "page",
+          "duration": 32,
+          "inputDelay": 13,
+          "handler": 9,
+          "presentation": 10
+        },
+        {
+          "type": "pointerup",
+          "target": "page",
+          "duration": 32,
+          "inputDelay": 27,
+          "handler": 3,
+          "presentation": 2
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 72,
+          "inputDelay": 53,
+          "handler": 2,
+          "presentation": 17
+        },
+        {
+          "type": "pointerdown",
+          "target": "page",
+          "duration": 16,
+          "inputDelay": 15,
+          "handler": 0,
+          "presentation": 1
+        },
+        {
+          "type": "pointerup",
+          "target": "page",
+          "duration": 16,
+          "inputDelay": 16,
+          "handler": 1,
+          "presentation": 0
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 56,
+          "inputDelay": 31,
+          "handler": 9,
+          "presentation": 16
+        },
+        {
+          "type": "pointerdown",
+          "target": "search",
+          "duration": 16,
+          "inputDelay": 11,
+          "handler": 2,
+          "presentation": 3
+        },
+        {
+          "type": "pointerup",
+          "target": "search",
+          "duration": 16,
+          "inputDelay": 12,
+          "handler": 0,
+          "presentation": 4
+        },
+        {
+          "type": "click",
+          "target": "search",
+          "duration": 160,
+          "inputDelay": 42,
+          "handler": 54,
+          "presentation": 64
+        },
+        {
+          "type": "keydown",
+          "target": "dialog",
+          "duration": 88,
+          "inputDelay": 10,
+          "handler": 56,
+          "presentation": 23
+        },
+        {
+          "type": "keyup",
+          "target": "search",
+          "duration": 32,
+          "inputDelay": 11,
+          "handler": 0,
+          "presentation": 21
+        }
+      ]
+    },
+    {
+      "lcp": 1724,
+      "cls": 0.0015691623522232955,
+      "events": [
+        16,
+        16,
+        64,
+        48,
+        24,
+        24,
+        192,
+        48,
+        24
+      ],
+      "timings": [
+        {
+          "type": "pointerdown",
+          "target": "page",
+          "duration": 16,
+          "inputDelay": 12,
+          "handler": 5,
+          "presentation": 0
+        },
+        {
+          "type": "pointerup",
+          "target": "page",
+          "duration": 16,
+          "inputDelay": 18,
+          "handler": 0,
+          "presentation": 0
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 64,
+          "inputDelay": 41,
+          "handler": 6,
+          "presentation": 17
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 48,
+          "inputDelay": 23,
+          "handler": 2,
+          "presentation": 23
+        },
+        {
+          "type": "pointerdown",
+          "target": "search",
+          "duration": 24,
+          "inputDelay": 22,
+          "handler": 1,
+          "presentation": 2
+        },
+        {
+          "type": "pointerup",
+          "target": "search",
+          "duration": 24,
+          "inputDelay": 24,
+          "handler": 0,
+          "presentation": 0
+        },
+        {
+          "type": "click",
+          "target": "search",
+          "duration": 192,
+          "inputDelay": 56,
+          "handler": 96,
+          "presentation": 40
+        },
+        {
+          "type": "keydown",
+          "target": "dialog",
+          "duration": 48,
+          "inputDelay": 4,
+          "handler": 29,
+          "presentation": 16
+        },
+        {
+          "type": "keyup",
+          "target": "search",
+          "duration": 24,
+          "inputDelay": 15,
+          "handler": 0,
+          "presentation": 9
+        }
+      ]
+    }
+  ]
+}

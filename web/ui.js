@@ -41,8 +41,9 @@ import {
   Folder,
   FileText,
 } from "lucide";
-export const icons = () =>
+export const icons = (root = document) =>
   createIcons({
+    root,
     icons: {
       Search,
       Moon,
@@ -121,7 +122,7 @@ export function modal(title, body) {
   dialog.innerHTML = `<div class="bar"><h2 id="modalTitle">${e(title)}</h2>${icon("X", "Close")}</div>${body}<div role="alert" class="warn" id="error"></div>`;
   if (!dialog.open) dialog.showModal();
   $("#X").onclick = () => dialog.close();
-  icons();
+  icons(dialog);
   dialog.querySelector("input,textarea,select")?.focus();
 }
 let timer;
@@ -294,6 +295,16 @@ function normalized(value) {
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
+let catalogIndex;
+const indexed = (x) => ({
+  ...x,
+  key: normalized([x.title, x.group, x.path, x.key].join(" ")),
+});
+function searchCatalog() {
+  return (catalogIndex ??= catalog.map(indexed));
+}
+if ("requestIdleCallback" in window)
+  window.requestIdleCallback(searchCatalog, { timeout: 2000 });
 export function search() {
   if (dialog.open) return;
   modal(
@@ -319,11 +330,7 @@ export function search() {
       !x.path?.includes("?") ||
       catalog.some((c) => c.path === x.path.split("?")[0]),
   );
-  const indexed = (x) => ({
-    ...x,
-    key: normalized([x.title, x.group, x.path, x.key].join(" ")),
-  });
-  const entries = [...actions, ...catalog].map(indexed);
+  const entries = [...actions.map(indexed), ...searchCatalog()];
   let count = 8;
   function refresh() {
     const terms = normalized(input.value).split(" ");

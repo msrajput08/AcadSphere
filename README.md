@@ -65,6 +65,8 @@ python tests/tour.py
 python tests/cross_browser.py
 python tests/quota_window.py 2
 python tests/benefits.py
+python tests/quota_window.py 1
+python tests/history.py
 python tests/mobile.py
 python tests/scanner.py
 python tests/supply_chain.py

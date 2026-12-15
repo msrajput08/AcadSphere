@@ -24,7 +24,7 @@ function theme() {
   document.documentElement.dataset.theme = localStorage.theme || "light";
   $("#theme").innerHTML =
     '<i data-i="' + (localStorage.theme === "dark" ? "Sun" : "Moon") + '"></i>';
-  icons();
+  icons($("#theme"));
 }
 theme();
 on("#search", search);

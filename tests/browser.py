@@ -83,6 +83,7 @@ def flows(b):
     print("PASS local email activation, login, workspace")
     go(teacher, "/tools/academic-rubric-calculator/")
     teacher.fill("[name=levels]", "0–3 Developing · 4–7 Sound · 8–10 Strong")
+    teacher.fill("[name=concept]", "Projectile motion")
     teacher.check("[name=validateLevels]")
     teacher.fill("[name=points]", "7")
     assert teacher.inner_text(".level")=="Sound"
@@ -111,6 +112,7 @@ def flows(b):
     teacher.select_option("[name=rubric]", index=1)
     teacher.locator("dialog summary").click()
     teacher.fill("[name=headings]", "Method\nResults\nDiscussion")
+    teacher.fill("#assignment [name=font]", "Verdana")
     teacher.check("[name=published]")
     teacher.click("#assignment button")
     teacher.wait_for_selector("[data-bulk]")
@@ -221,6 +223,11 @@ def flows(b):
     teacher.click("[data-bulk]")
     teacher.wait_for_selector("dialog table")
     assert "Manual review" in teacher.inner_text("dialog table")
+    assert "Default body font" in teacher.inner_text("#recurring")
+    with teacher.expect_download() as patterns:
+        teacher.click("#patternCSV")
+    counts=patterns.value.path().read_text()
+    assert "Formatting" in counts and "Sam" not in counts and "Academic correctness" not in counts
     with teacher.expect_download() as batch:
         teacher.click("#reviewCSV")
     assert "Sam" in batch.value.path().read_text()
@@ -261,6 +268,15 @@ def flows(b):
         teacher.get_by_text("Progress CSV").click()
     assert "Sam" in dl.value.path().read_text()
     shot(teacher, "teacher")
+    teacher.click(".classTrends summary")
+    assert "Projectile motion" in teacher.inner_text(".classTrends")
+    assert "90.0%" in teacher.inner_text(".classTrends")
+    with teacher.expect_download() as trends:
+        teacher.click(".classTrends button")
+    report=trends.value.path().read_text()
+    assert "Projectile motion" in report and "90.0%" in report and "Sam" not in report
+    teacher.locator(".classTrends").screenshot(path=out/"class-insights.png")
+    print("PASS teacher issue totals, final marks by month and concept CSV")
     for width, height in [(390, 844), (768, 1024), (1366, 960)]:
         teacher.set_viewport_size({"width": width, "height": height})
         for theme in ["dark", "light"]:

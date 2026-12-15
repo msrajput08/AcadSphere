@@ -1,0 +1,105 @@
+// Only count explicit findings, at most once per requirement per current submission.
+export function collectFindings(counts, checks) {
+  const unique = new Set();
+  for (const { requirement, status } of checks) {
+    if (status !== "issue" || unique.has(requirement)) continue;
+    unique.add(requirement);
+    const group =
+      /^(Default |Left margin |Section \d+ left margin|File format|Maximum .* pages|Heading order|Image descriptions)/u.test(
+        requirement,
+      )
+        ? "Formatting"
+        : /^(Heading: |Question \d+|Minimum |Word count|Bibliography heading)/u.test(
+              requirement,
+            )
+          ? "Requirements"
+          : "Other checks";
+    const entry = counts.get(requirement) || { group, requirement, count: 0 };
+    entry.count++;
+    counts.set(requirement, entry);
+  }
+}
+
+export function latestWork(task, students) {
+  const latest = new Map();
+  for (const s of task.submissions) {
+    if (
+      students.has(s.uid) &&
+      (!latest.has(s.uid) || s.attempt > latest.get(s.uid).attempt)
+    )
+      latest.set(s.uid, s);
+  }
+  return [...latest.values()];
+}
+
+// The caller supplies one class at a time. Point weighting is explicit, never inferred from titles.
+export function classInsights(rows, roster) {
+  const concepts = new Map(),
+    periods = new Map();
+  for (const { t, latest, graded, max } of rows) {
+    const month = new Date(t.due).toISOString().slice(0, 7);
+    const group = periods.get(month) || {
+      month,
+      tasks: 0,
+      expected: 0,
+      received: 0,
+      graded: 0,
+      sum: 0,
+    };
+    group.tasks++;
+    group.expected += roster;
+    group.received += latest.length;
+    periods.set(month, group);
+    for (const attempt of graded) {
+      const marks = attempt.scores;
+      if (
+        attempt.status !== "graded" ||
+        !Array.isArray(marks) ||
+        !(max > 0) ||
+        marks.length !== t.rubric.length ||
+        !marks.every(
+          (v, i) => Number.isFinite(v) && v >= 0 && v <= t.rubric[i].max,
+        )
+      )
+        continue;
+      group.graded++;
+      group.sum += (100 * marks.reduce((a, b) => a + b, 0)) / max;
+      t.rubric.forEach((r, i) => {
+        if (typeof r.concept !== "string" || !r.concept.trim()) return;
+        const label = r.concept.trim().normalize("NFC").replace(/\s+/gu, " ");
+        const key = label.toLocaleLowerCase("en");
+        const c = concepts.get(key) || {
+          label,
+          earned: 0,
+          possible: 0,
+          students: new Set(),
+          tasks: new Set(),
+        };
+        c.earned += marks[i];
+        c.possible += r.max;
+        c.students.add(attempt.uid);
+        c.tasks.add(t.id);
+        concepts.set(key, c);
+      });
+    }
+  }
+  return {
+    periods: [...periods.values()]
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .map((g) => [
+        g.month,
+        g.tasks,
+        g.received + " / " + g.expected,
+        g.graded,
+        g.graded ? (g.sum / g.graded).toFixed(1) + "%" : "—",
+      ]),
+    concepts: [...concepts.values()].map((c) => [
+      c.label,
+      c.tasks.size,
+      c.students.size,
+      Number(c.earned.toFixed(2)),
+      Number(c.possible.toFixed(2)),
+      ((100 * c.earned) / c.possible).toFixed(1) + "%",
+    ]),
+  };
+}

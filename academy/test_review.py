@@ -226,3 +226,79 @@ class ClassroomReview(TestCase):
         self.assertEqual(
             courses(learner, {"action": "deadlines"})["items"][0]["status"], "revision"
         )
+
+    def test_teacher_concept_tag_is_optional_and_bounded(self):
+        from .workspace import rubric
+
+        rule = {"label": "Calculation", "max": 10, "levels": "Methods and result"}
+        self.assertNotIn("concept", rubric([dict(rule)])[0])
+        self.assertEqual(
+            rubric([dict(rule, concept="  Energy   transfer ")])[0]["concept"],
+            "Energy transfer",
+        )
+        for value in ("", "x" * 81, 100, {}):
+            with self.assertRaises(ValueError):
+                rubric([dict(rule, concept=value)])
+
+
+class FileRecovery(TestCase):
+    def setUp(self):
+        from .workspace import files
+
+        self.owner = User.objects.create_user("author")
+        self.other = User.objects.create_user("reader")
+        Member.objects.bulk_create([Member(user=self.owner), Member(user=self.other)])
+        self.files = lambda action, **fields: files(
+            self.owner, dict(action=action, **fields)
+        )
+        self.draft = dict(
+            html="<h2>Method</h2>", refs=[{"title": "First"}], layout={"size": 11}
+        )
+        self.file = self.files("create", title="Lab", kind="document", body=self.draft)[
+            "id"
+        ]
+        self.files(
+            "save", id=self.file, title="Report", body={"html": "Results"}, revision=1
+        )
+        self.req = dict(number=1, revision=2, id=self.file, expectedTitle="Report")
+
+    def test_restore_preserves_history_and_copy_starts_private(self):
+        link = self.files("share", id=self.file, access="view")["link"]
+        copy = self.files("copy_version", **self.req)
+        saved = self.files("get", id=copy["id"])
+        self.assertEqual(saved["body"], self.draft)
+        self.assertFalse(saved["link"])
+        self.assertEqual(saved["mode"], "private")
+        self.assertEqual(self.files("get", id=self.file)["title"], "Report")
+        self.assertEqual(self.files("restore_version", **self.req)["revision"], 3)
+        self.assertEqual(self.files("get", link=link)["body"], self.draft)
+        self.assertEqual(
+            self.files("version", id=self.file, number=2)["body"]["html"], "Results"
+        )
+        with self.assertRaises(ValueError):
+            self.files("restore_version", **self.req)
+        self.assertEqual(self.files("get", id=self.file)["revision"], 3)
+
+    def test_restore_refuses_stale_share_permission_and_quota_failures(self):
+        from .workspace import files
+        from .models import File
+        from unittest.mock import patch
+
+        link = self.files("share", id=self.file, access="edit")["link"]
+        for action in ("copy_version", "restore_version"):
+            with self.assertRaises(PermissionDenied):
+                files(self.other, dict(self.req, action=action, link=link))
+            with self.assertRaises(File.DoesNotExist):
+                files(self.other, dict(self.req, action=action))
+        with self.assertRaises(ValueError):
+            self.files("restore_version", **self.req)
+        self.files("share", id=self.file, access="private")
+        with patch("academy.workspace.storage", return_value=0):
+            for action in ("copy_version", "restore_version"):
+                with self.assertRaises(ValueError):
+                    self.files(action, **self.req)
+        self.files("organize", id=self.file, title="Changed elsewhere")
+        with self.assertRaises(ValueError):
+            self.files("restore_version", **self.req)
+        self.assertEqual(self.owner.file_set.count(), 1)
+        self.assertEqual(self.files("get", id=self.file)["revision"], 2)

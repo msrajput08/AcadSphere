@@ -1,3 +1,4 @@
+import { collectFindings } from "./insights.js";
 import { bands, achievement } from "./bands.js";
 import { proposals } from "./brief.js";
 import { progress } from "./progress.js";
@@ -639,6 +640,14 @@ function criterion(c) {
     "<legend>Criterion</legend>" +
     field("criterion", "Criterion name", c.label, "text", "required") +
     field(
+      "concept",
+      "Assessed concept (optional)",
+      c.concept || "",
+      "text",
+      'maxlength="80" placeholder="e.g. Conservation of energy"',
+    ) +
+    "<small>Use the same concept name across assignments to compare awarded points in this class.</small>" +
+    field(
       "levels",
       "Performance levels and ranges",
       c.levels,
@@ -682,6 +691,7 @@ function criteria() {
     return {
       ...opts,
       label: v("criterion"),
+      ...(v("concept").trim() ? { concept: v("concept").trim() } : {}),
       levels: v("levels"),
       max: +v("weight"),
       score: +v("points"),
@@ -724,8 +734,14 @@ async function rubric() {
   on("#csv", () => {
     scoreRubric(criteria());
     csv("rubric", [
-      ["Criterion", "Levels", "Maximum", "Awarded"],
-      ...criteria().map((c) => [c.label, c.levels, c.max, c.score]),
+      ["Criterion", "Levels", "Maximum", "Awarded", "Concept"],
+      ...criteria().map((c) => [
+        c.label,
+        c.levels,
+        c.max,
+        c.score,
+        c.concept || "",
+      ]),
     ]);
   });
   on("#print", () => window.print());
@@ -793,7 +809,11 @@ function taskMarkup(c, t) {
     " marks</summary>" +
     table(
       ["Criterion", "Levels", "Points"],
-      t.rubric.map((x) => [x.label, x.levels, x.max]),
+      t.rubric.map((x) => [
+        x.concept ? x.label + " · " + x.concept : x.label,
+        x.levels,
+        x.max,
+      ]),
     ) +
     "</details>" +
     (teacher
@@ -985,7 +1005,8 @@ async function classroom() {
             simulation,
             resource,
             course: c.id,
-            rubric: criteria.map(({ label, max, levels, bands }) => ({
+            rubric: criteria.map(({ label, max, levels, bands, concept }) => ({
+              concept,
               label,
               max,
               levels,
@@ -1054,6 +1075,7 @@ async function classroom() {
             c.students.some((m) => m.id === s.uid),
           ),
           rows = [],
+          incidence = new Map(),
           pending = candidates.filter((s) => s.status === "submitted");
         modal(
           "Latest submissions",
@@ -1075,6 +1097,7 @@ async function classroom() {
             const body = work[s.id];
             if (!body) break;
             const { words, checks } = assess(body, t.rules);
+            collectFindings(incidence, checks);
             const list = (status) =>
               checks
                 .filter((x) => x.status === status)
@@ -1100,9 +1123,33 @@ async function classroom() {
           "Manual review",
           "Criteria scored",
         ];
+        const recurring = [...incidence.values()].sort(
+          (a, b) =>
+            b.count - a.count || a.requirement.localeCompare(b.requirement),
+        );
         modal(
           "Latest submissions",
           table(headings, rows) +
+            '<section id="recurring"><h3>Checks to revisit</h3><p>Each issue counts once per latest submission. Checks needing manual review are excluded.</p>' +
+            (recurring.length
+              ? "<ul>" +
+                recurring
+                  .map(
+                    (x) =>
+                      "<li><strong>" +
+                      x.count +
+                      " of " +
+                      rows.length +
+                      "</strong> · " +
+                      e(x.group) +
+                      " · " +
+                      e(x.requirement) +
+                      "</li>",
+                  )
+                  .join("") +
+                '</ul><button id="patternCSV">Download issue counts</button>'
+              : "<p>No automatic flags in this set.</p>") +
+            "</section>" +
             '<p>Review evidence and subject knowledge individually. These checks do not assign marks.</p><button id="reviewCSV">Export review CSV</button>' +
             (pending.length
               ? "<details><summary>Request revisions for selected submissions</summary>" +
@@ -1136,6 +1183,22 @@ async function classroom() {
                 ) +
                 "</details>"
               : ""),
+        );
+        on("#patternCSV", () =>
+          csv("assignment-issues", [
+            [
+              "Category",
+              "Requirement",
+              "Flagged submissions",
+              "Reviewed submissions",
+            ],
+            ...recurring.map((x) => [
+              x.group,
+              x.requirement,
+              x.count,
+              rows.length,
+            ]),
+          ]),
         );
         on("#reviewCSV", () => csv("submission-review", [headings, ...rows]));
         if (pending.length)

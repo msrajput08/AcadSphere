@@ -1747,3 +1747,64 @@ body.previewing #print {
 .learning [hidden] {
   display: none;
 }
+.versionCompare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  gap: 12px;
+}
+.versionCompare section {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.versionCompare small {
+  display: block;
+  margin-top: 8px;
+}
+.versionCompare mark {
+  background: var(--peach);
+  color: var(--ink);
+  text-decoration: underline;
+}
+.versionCompare ~ .actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--panel);
+  padding: 10px 0;
+  box-shadow: 0 -1px var(--line);
+}
+.versionCompare ~ p {
+  margin: 10px 0;
+  font-size: 14px;
+}
+.versionCompare p {
+  max-height: 14vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.classTrends {
+  margin-top: 8px;
+}
+.classTrends .trendRow {
+  padding: 14px 0;
+  border-block-start: 1px solid var(--line);
+}
+.trendRow dl {
+  display: flex;
+  gap: 10px 22px;
+  flex-wrap: wrap;
+  margin: 10px 0 0;
+}
+.trendRow dt {
+  font-size: 13px;
+  color: var(--soft);
+}
+.trendRow dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.classTrends h4 {
+  margin: 16px 0 0;
+}

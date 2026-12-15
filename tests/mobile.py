@@ -29,12 +29,21 @@ with sync_playwright() as w:
             },
         )
         c.send("Emulation.setCPUThrottlingRate", {"rate": 4})
-        p.add_init_script(
-            """window.m={lcp:0,cls:0,events:[]}
+        p.add_init_script("""window.m={lcp:0,cls:0,events:[],timings:[]}
         new PerformanceObserver(l=>l.getEntries().forEach(e=>m.lcp=e.startTime)).observe({type:'largest-contentful-paint',buffered:true})
         new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(!e.hadRecentInput)m.cls+=e.value})).observe({type:'layout-shift',buffered:true})
-        new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(e.interactionId)m.events.push(e.duration)})).observe({type:'event',durationThreshold:16,buffered:true})"""
-        )
+        new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(e.interactionId){
+          m.events.push(e.duration);
+          const ms=x=>Math.max(0,Math.round(x));
+          m.timings.push({
+           type:e.name,
+           target:e.target?.closest?.('button')?.id || (e.target?.closest?.('dialog')?'dialog':'page'),
+           duration:e.duration,
+           inputDelay:ms(e.processingStart-e.startTime),
+           handler:ms(e.processingEnd-e.processingStart),
+           presentation:ms(e.startTime+e.duration-e.processingEnd)
+          })
+        }})).observe({type:'event',durationThreshold:16,buffered:true})""")
         p.goto(base + "/", wait_until="networkidle", timeout=65000)
         p.wait_for_selector("#app[data-state=ready] #plot svg", timeout=45000)
         p.evaluate("document.fonts.ready")
@@ -48,6 +57,7 @@ with sync_playwright() as w:
         p.wait_for_timeout(430)
         sample = p.evaluate("window.m")
         assert sample["lcp"] > 0
+        assert len(sample["timings"]) == len(sample["events"])
         samples.append(sample)
         print(
             i + 1,

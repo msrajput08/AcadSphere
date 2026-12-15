@@ -120,3 +120,15 @@ mobile = json.loads((docs / "mobile-dec15.json").read_text())
 assert len(mobile["samples"]) == 3 and all(
     v["lcp"] > 0 and v["events"] for v in mobile["samples"]
 )
+
+# Keep slower repeats alongside the profiled run. The lab envelope is descriptive.
+runs = []
+for tag in ("dec15", "repeat", "palette", "search", "variance", "events"):
+    series = json.loads((docs / f"mobile-{tag}.json").read_text())["samples"]
+    assert len(series) == 3
+    runs.extend(series)
+assert (min(v["lcp"] for v in runs), max(v["lcp"] for v in runs)) == (1112, 1724)
+assert max(max(v["events"]) for v in runs) == 392
+assert max(v["cls"] for v in runs) < 0.002
+for v in runs[-3:]:
+    assert [entry["duration"] for entry in v["timings"]] == v["events"]

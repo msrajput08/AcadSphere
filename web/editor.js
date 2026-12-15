@@ -39,6 +39,7 @@ import {
   on,
   e,
   files,
+  openFile,
   api,
   download,
   query,
@@ -1115,36 +1116,188 @@ async function share() {
     $("#linkResult").innerHTML = display(x.link);
   });
 }
+function versionText(body) {
+  const fragment = document.createElement("template");
+  const pages = Array.isArray(body.slides) ? body.slides : [body];
+  const blocks = [];
+  let count = 0;
+  for (const item of pages) {
+    fragment.innerHTML = clean(item.html || "");
+    for (const el of fragment.content.querySelectorAll("img"))
+      el.replaceWith("[Figure: " + (el.alt || "no description") + "]");
+    for (const el of fragment.content.querySelectorAll(
+      "p,h1,h2,h3,h4,h5,h6,li,br,tr,td",
+    ))
+      el.append(" ");
+    const text = fragment.content.textContent.trim().replace(/\s+/gu, " ");
+    if (text) blocks.push(text);
+    if (item.notes) blocks.push("Notes · " + item.notes);
+    count += text ? text.split(/\s+/u).length : 0;
+  }
+  return {
+    text: blocks.join("\n"),
+    stats:
+      count +
+      " preview words · " +
+      (body.refs?.length || 0) +
+      " sources" +
+      (slides ? " · " + pages.length + " slides" : ""),
+  };
+}
+function comparison(current, previous) {
+  const a = versionText(current),
+    b = versionText(previous);
+  // Delimit the first changed span and stop before the common suffix.
+  // Multiple disjoint changes may include unchanged words inside the span.
+  let start = 0,
+    end = 0;
+  const limit = Math.min(a.text.length, b.text.length);
+  while (start < limit && a.text[start] === b.text[start]) start++;
+  while (end < limit - start && a.text.at(-1 - end) === b.text.at(-1 - end))
+    end++;
+  const different = a.text !== b.text;
+  function preview({ text, stats }) {
+    const offset = different ? Math.max(0, start - 45) : 0;
+    const last = different ? text.length - end : 0;
+    const span = text.slice(start, Math.min(start + 200, last));
+    const snippet = different
+      ? (offset ? "…" : "") +
+        e(text.slice(offset, start)) +
+        (span ? "<mark>" + e(span) + "</mark>" : "") +
+        (last - start > 200
+          ? "…"
+          : e(text.slice(last, last + 45)) +
+            (text.length > last + 45 ? "…" : ""))
+      : e(text.slice(0, 160)) + (text.length > 160 ? "…" : "");
+    return (
+      "<small>" +
+      stats +
+      "</small>" +
+      '<p tabindex="0">' +
+      (snippet || "No preview text.") +
+      "</p>"
+    );
+  }
+  return [
+    preview(a),
+    preview(b),
+    different
+      ? "Text around the first change. Layout and media are omitted."
+      : "Preview text matches. Layout, sources or media may differ.",
+  ];
+}
 async function historyList() {
   if (!id || shared) return toast("Save a version in your workspace first.");
-  let { items } = await files("history", { id });
+  const { items } = await files("history", { id });
   modal(
     "Version history",
-    items
-      .map(
-        (v) =>
+    "<p>Up to 20 previous saves. Review a version before restoring it.</p>" +
+      (items
+        .map(
+          (v) =>
+            '<div class="bar item"><div class="grow"><strong>' +
+            e(v.title) +
+            "</strong><br><small>" +
+            e(new Date(v.created).toLocaleString()) +
+            '</small></div><button data-version="' +
+            v.number +
+            '">Review v' +
+            v.number +
+            "</button></div>",
+        )
+        .join("") || "<p>Earlier versions appear after the next save.</p>"),
+  );
+  for (const button of all("[data-version]"))
+    on(button, async () => {
+      const number = Number(button.dataset.version);
+      const old = await files("version", { id, number });
+      if (!dialog.open || !button.isConnected) return;
+      const revision = file.revision;
+      const safe = !dirty && !busy && !live && !lostAccess;
+      const [currentPreview, oldPreview, note] = comparison(
+        snapshot(),
+        old.body,
+      );
+      modal(
+        "Review version " + number,
+        '<div class="versionCompare"><section><h3>Current · v' +
+          revision +
+          "</h3><strong>" +
+          e(title()) +
+          "</strong>" +
+          currentPreview +
+          "</section><section><h3>Saved · v" +
+          number +
+          "</h3><strong>" +
+          e(old.title) +
+          "</strong>" +
+          oldPreview +
+          "</section></div>" +
           "<p>" +
-          e(v.title) +
-          " · " +
-          new Date(v.created).toLocaleString() +
-          ' <button data-version="' +
-          v.number +
-          '">Restore v' +
-          v.number +
-          "</button></p>",
-      )
-      .join("") || "<p>Earlier versions appear after the next save.</p>",
-  );
-  all("[data-version]").forEach((b) =>
-    on(b, async () => {
-      let v = await files("version", { id, number: +b.dataset.version });
-      $("#title").value = v.title;
-      load(v.body);
-      changed();
-      dialog.close();
-    }),
-  );
+          note +
+          " Private copies exclude links and comments.</p>" +
+          (safe
+            ? "<p>Restoring keeps this draft in history and updates shared views.</p>"
+            : "<p>Save pending changes and end shared editing to restore in place. You can still make a private copy.</p>") +
+          '<div class="actions"><button id="backHistory">Back</button><button id="copyVersion">Private copy</button>' +
+          (safe
+            ? '<button class="primary" id="applyVersion">Restore v' +
+              number +
+              "</button>"
+            : "") +
+          "</div>",
+      );
+      dialog.scrollTop = 0;
+      on("#backHistory", historyList);
+      const execute = async (copy) => {
+        if (
+          !copy &&
+          (dirty || busy || live || lostAccess || file.revision !== revision)
+        )
+          throw Error("The draft changed. Save and review again.");
+        const controls = all("dialog button");
+        controls.forEach((b) => (b.disabled = true));
+        const prevent = (ev) => ev.preventDefault();
+        dialog.addEventListener("cancel", prevent);
+        try {
+          const saved = await files(copy ? "copy_version" : "restore_version", {
+            id,
+            number,
+            revision,
+            expectedTitle: file.title,
+          });
+          if (copy) {
+            modal(
+              "Private copy saved",
+              "<p>" +
+                e(saved.title) +
+                '</p><p>The current file is unchanged.</p><a class="btn primary" id="openRecovered" href="' +
+                e(openFile(saved)) +
+                '" target="_blank" rel="noopener">Open copy in a new tab</a>',
+            );
+            $("#openRecovered").focus();
+          } else {
+            Object.assign(file, saved);
+            $("#title").value = saved.title;
+            load(old.body);
+            $("#saved").textContent = "Restored · v" + saved.revision;
+            dialog.close();
+            toast(
+              "Restored v" +
+                number +
+                ". The previous draft is in version history.",
+            );
+          }
+        } finally {
+          controls.forEach((b) => (b.disabled = false));
+          dialog.removeEventListener("cancel", prevent);
+        }
+      };
+      on("#copyVersion", () => execute(true));
+      on("#applyVersion", () => execute(false));
+    });
 }
+
 async function comments() {
   if (!file) return toast("Save a document first.");
   let { comments } = await files("get", key());

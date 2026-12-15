@@ -180,3 +180,81 @@ import { bands, achievement } from "../web/bands.js";
     assert.throws(() => bands(text, 10));
   console.log("PASS whole-mark ranges, gaps, overlaps and endpoints");
 }
+
+import { classInsights, latestWork, collectFindings } from "../web/insights.js";
+{
+  const repeated = { requirement: "Heading: Results", status: "issue" };
+  const findings = new Map();
+  collectFindings(findings, [
+    repeated,
+    repeated,
+    { status: "manual", requirement: "Numeric references" },
+    { status: "pass", requirement: "Image descriptions" },
+  ]);
+  collectFindings(findings, [
+    repeated,
+    { status: "issue", requirement: "Default body font · Arial" },
+  ]);
+  assert.equal(findings.size, 2);
+  assert.equal(findings.get(repeated.requirement).count, 2);
+  assert.equal(findings.get("Default body font · Arial").group, "Formatting");
+  const final = { uid: 1, status: "graded", attempt: 2, scores: [4, 0] };
+  const t = {
+    id: "a",
+    rubric: [
+      { concept: "Energy", max: 5 },
+      { concept: " energy ", max: 1 },
+    ],
+    due: "2026-10-31T23:30:00Z",
+    submissions: [
+      final,
+      { ...final, uid: 2 },
+      { ...final, attempt: 1, scores: [5, 1] },
+    ],
+  };
+  const latest = latestWork(t, new Set([1]));
+  assert.deepEqual(latest, [final]);
+  const row = { t, latest, graded: latest, max: 6 };
+  const open = {
+    ...row,
+    t: { ...t, id: "b", due: "2026-11-01T00:30:00Z" },
+    graded: [],
+  };
+  const second = {
+    ...row,
+    t: { ...t, id: "c", rubric: [{ max: 4, concept: "ENERGY" }] },
+    graded: [{ ...final, scores: [4] }],
+    max: 4,
+  };
+  const result = classInsights([open, row, second], 2);
+  assert.deepEqual(result.periods, [
+    ["2026-10", 2, "2 / 4", 2, "83.3%"],
+    ["2026-11", 1, "1 / 2", 0, "—"],
+  ]);
+  assert.deepEqual(result.concepts, [["Energy", 2, 1, 8, 10, "80.0%"]]);
+  assert.deepEqual(
+    classInsights(
+      [
+        {
+          ...row,
+          graded: [
+            { ...final, scores: [42, 0] },
+            { ...final, status: "revision" },
+          ],
+        },
+      ],
+      2,
+    ).concepts,
+    [],
+  );
+  assert.deepEqual(
+    classInsights(
+      [{ ...row, t: { ...t, rubric: [{ max: 5 }, { max: 1 }] } }],
+      2,
+    ).concepts,
+    [],
+  );
+  console.log(
+    "PASS duplicate flags, manual exclusions, latest attempts, due-month cohorts and teacher-defined concepts",
+  );
+}

@@ -1,11 +1,7 @@
+import { latestWork, classInsights } from "./insights.js";
 import { api, e, on, csv, table, download } from "./ui.js";
 function summary(t, c) {
-  const active = t.submissions.filter((s) =>
-    c.students.some((m) => m.id === s.uid),
-  );
-  const latest = active.filter(
-    (s, i) => i === active.findIndex((x) => x.uid === s.uid),
-  );
+  const latest = latestWork(t, c);
   const graded = latest.filter((s) => s.status === "graded");
   const max = t.rubric.reduce((a, x) => a + x.max, 0);
   const mean = (i) =>
@@ -22,7 +18,8 @@ export function progress(section, c) {
   if (!c.owner || !c.tasks.length) return;
   const tasks = c.tasks.filter((t) => t.published);
   if (!tasks.length) return;
-  const rows = tasks.map((t) => ({ t, ...summary(t, c) }));
+  const roster = new Set(c.students.map((x) => x.id));
+  const rows = tasks.map((t) => ({ t, ...summary(t, roster) }));
   const complete = rows.reduce((n, r) => n + r.latest.length, 0),
     graded = rows.reduce((n, r) => n + r.graded.length, 0);
   const stats = document.createElement("section");
@@ -70,6 +67,56 @@ export function progress(section, c) {
           "</div>",
       )
       .join("");
+  const { periods, concepts } = classInsights(rows, roster.size);
+  const byMonth = [
+    "Due month (UTC)",
+    "Tasks",
+    "Received / expected",
+    "Graded",
+    "Mean mark",
+  ];
+  const byConcept = [
+    "Concept",
+    "Tasks",
+    "Learners",
+    "Points",
+    "Possible",
+    "Awarded",
+  ];
+  const view = document.createElement("details");
+  view.className = "classTrends";
+  const breakdown = (labels, records) =>
+    records
+      .map(
+        ([name, ...values]) =>
+          '<div class="trendRow"><strong>' +
+          e(name) +
+          "</strong><dl>" +
+          values
+            .map(
+              (x, i) =>
+                "<div><dt>" +
+                e(labels[i + 1]) +
+                "</dt><dd>" +
+                e(x) +
+                "</dd></div>",
+            )
+            .join("") +
+          "</dl></div>",
+      )
+      .join("");
+  view.innerHTML =
+    "<summary>Class trends and concepts</summary><p>Grouped by due month for the current roster. Each latest final mark has equal weight. Tasks and participants may differ by month.</p>" +
+    breakdown(byMonth, periods) +
+    "<h4>Assessed concepts</h4>" +
+    (concepts.length
+      ? "<p>Points awarded out of possible points for teacher-tagged criteria on graded work. These figures describe submitted work only.</p>" +
+        breakdown(byConcept, concepts)
+      : "<p>Tag rubric criteria with a concept and grade a submission to see its points here.</p>") +
+    '<button type="button">Download class trends</button>';
+  view.querySelector("button").onclick = () =>
+    csv("class-trends", [byMonth, ...periods, [], byConcept, ...concepts]);
+  stats.append(view);
   section.querySelector(".tasks").append(stats);
   const records = c.students.flatMap((m) =>
     rows.map(({ t, latest, max }) => {
