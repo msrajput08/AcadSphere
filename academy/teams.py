@@ -1,6 +1,6 @@
 from django.db import transaction
-from django.db.models import Prefetch
-from .models import Submission
+from collections import defaultdict
+from .models import Course, Submission, Task
 from django.core.exceptions import PermissionDenied
 from django.utils.timezone import now
 from datetime import timedelta
@@ -11,30 +11,55 @@ from .workspace import files
 from .billing import PLANS
 
 
+def summaries(courses):
+    """Load aggregate inputs in at most three queries for a set of visible courses."""
+    courses = list(courses)
+    if not courses:
+        return {}
+    ids = [course.pk for course in courses]
+    rosters = defaultdict(set)
+    for course_id, user_id in Course.students.through.objects.filter(
+        course_id__in=ids
+    ).values_list("course_id", "user_id"):
+        rosters[course_id].add(user_id)
+    tasks = list(Task.objects.filter(course_id__in=ids, published=True).only(
+        "pk", "course_id", "title", "due", "rubric"
+    ))
+    by_course = defaultdict(list)
+    for task in tasks:
+        by_course[task.course_id].append(task)
+    task_courses = {task.pk: task.course_id for task in tasks}
+    latest = defaultdict(dict)
+    for submission in Submission.objects.filter(
+        task_id__in=task_courses
+    ).only("task_id", "user_id", "attempt", "status", "scores", "created").iterator(
+        chunk_size=1000
+    ):
+        if submission.user_id not in rosters[task_courses[submission.task_id]]:
+            continue
+        group = latest[submission.task_id]
+        previous = group.get(submission.user_id)
+        if previous is None or previous.attempt < submission.attempt:
+            group[submission.user_id] = submission
+    return {
+        course.pk: _summarize(course, by_course[course.pk], rosters[course.pk], latest)
+        for course in courses
+    }
+
+
 def summary(course):
-    tasks = (
-        course.task_set.filter(published=True)
-        .only("pk", "course_id", "title", "due", "rubric")
-        .prefetch_related(
-            Prefetch(
-                "submission_set", queryset=Submission.objects.defer("body", "feedback")
-            )
-        )
-    )
-    roster = set(course.students.values_list("id", flat=True))
+    return summaries([course])[course.pk]
+
+
+def _summarize(course, tasks, roster, latest):
     complete = graded = 0
     marks = []
     assignments = []
     for t in tasks:
-        latest = {}
-        for s in t.submission_set.all():
-            if s.user_id in roster and (
-                s.user_id not in latest or latest[s.user_id].attempt < s.attempt
-            ):
-                latest[s.user_id] = s
-        complete += len(latest)
+        submissions = latest[t.pk]
+        complete += len(submissions)
         scores = []
-        for s in latest.values():
+        for s in submissions.values():
             if s.status == "graded":
                 graded += 1
                 scores.append(100 * sum(s.scores) / sum(x["max"] for x in t.rubric))
@@ -43,11 +68,11 @@ def summary(course):
             dict(
                 title=t.title,
                 due=t.due,
-                late=sum(s.created > t.due for s in latest.values()),
-                revising=sum(s.status == "revision" for s in latest.values()),
-                received=len(latest),
+                late=sum(s.created > t.due for s in submissions.values()),
+                revising=sum(s.status == "revision" for s in submissions.values()),
+                received=len(submissions),
                 graded=len(scores),
-                outstanding=len(roster) - len(latest),
+                outstanding=len(roster) - len(submissions),
                 mean=round(sum(scores) / len(scores), 1) if scores else None,
             )
         )
@@ -60,7 +85,6 @@ def summary(course):
         graded=graded,
         mean=round(sum(marks) / graded, 1) if graded else None,
     )
-
 
 @transaction.atomic
 def teams(u, d):
@@ -110,6 +134,11 @@ def teams(u, d):
         manager = seat.role in ("owner", "admin")
         educator = manager or seat.role == "educator"
         if op == "detail":
+            visible_classes = org.teamclass_set.select_related("course")
+            if not manager and seat.role != "analyst":
+                visible_classes = visible_classes.filter(course__user=u)
+            visible_classes = list(visible_classes)
+            class_summaries = summaries(c.course for c in visible_classes)
             return dict(
                 name=org.name,
                 role=seat.role,
@@ -136,9 +165,8 @@ def teams(u, d):
                     .select_related("file")
                 ],
                 classes=[
-                    dict(id=c.pk, **summary(c.course))
-                    for c in org.teamclass_set.select_related("course")
-                    if manager or seat.role == "analyst" or c.course.user_id == u.pk
+                    dict(id=c.pk, **class_summaries[c.course_id])
+                    for c in visible_classes
                 ],
                 invites=(
                     list(
