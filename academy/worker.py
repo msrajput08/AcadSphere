@@ -132,149 +132,213 @@ def unpack(ext, data):
             ):
                 kind = rel.reltype.rsplit("/", 1)[-1][:-1]
                 for note in fromstring(rel.target_part.blob):
-                    notes[kind, note.get(qn("w:id"))] = "".join(
-                        x.text or "" for x in note.iter(qn("w:t"))
-                    ).strip()
+                    lines = []
+                    for paragraph in note.iter(qn("w:p")):
+                        line = "".join(
+                            (
+                                t.text or ""
+                                if t.tag == qn("w:t")
+                                else (
+                                    "\n"
+                                    if t.tag == qn("w:br")
+                                    else "\t" if t.tag == qn("w:tab") else ""
+                                )
+                            )
+                            for t in paragraph.iter()
+                        )
+                        ind = paragraph.find(qn("w:pPr") + "/" + qn("w:ind"))
+                        if ind is not None:
+                            left = ind.get(qn("w:left"), "")
+                            if left in {"360", "720", "1080", "1440"}:
+                                line = "  " * (int(left) // 360) + line
+                        if (
+                            not lines
+                            and paragraph.find(".//" + qn("w:" + kind + "Ref"))
+                            is not None
+                        ):
+                            line = line.removeprefix(" ")
+                        lines.append(line)
+                    notes[kind, note.get(qn("w:id"))] = "\n".join(lines)
         noteNo = {"footnote": 0, "endnote": 0}
+
+        def read_paragraph(part):
+            out = []
+            level = re.fullmatch("Heading ([1-6])", part.style.name)
+            tag = "h" + level[1] if level else "p"
+            align = {0: "left", 1: "center", 2: "right", 3: "justify"}.get(
+                part.alignment, "left"
+            )
+            marker = ""
+            for bookmark in part._p.iter(qn("w:bookmarkStart")):
+                name = bookmark.get(qn("w:name"), "")
+                if re.fullmatch(r"SQ_[0-9]{1,8}", name):
+                    marker = f' data-anchor="{name}"'
+                    break
+            out.append(f'<{tag}{marker} style="text-align:{align}">')
+            media = []
+            from docx.text.run import Run
+            from docx.text.hyperlink import Hyperlink
+
+            for child in part._p:
+                if child.tag in (qn("m:oMath"), qn("m:oMathPara")):
+                    formula = read_math(child)
+                    out.append(
+                        f'<span data-type="inline-math" data-latex="{e(formula)}"></span>'
+                    )
+                    if "Check imported equations against the original." not in warnings:
+                        warnings.append(
+                            "Check imported equations against the original."
+                        )
+                    continue
+                if child.tag in (qn("w:ins"), qn("w:del")):
+                    text = "".join(
+                        t.text or ""
+                        for t in child.iter()
+                        if t.tag in (qn("w:t"), qn("w:delText"))
+                    )
+                    if text:
+                        old, new = (
+                            (text, "") if child.tag == qn("w:del") else ("", text)
+                        )
+                        out.append(
+                            f'<span data-academic="revision" data-target="{e(old)}" data-note="{e(new)}">{e(old)} → {e(new)}</span>'
+                        )
+                    continue
+                if child.tag == qn("w:r"):
+                    item = Run(child, part)
+                elif child.tag == qn("w:hyperlink"):
+                    item = Hyperlink(child, part)
+                elif child.tag == qn("w:fldSimple"):
+                    out.append(e("".join(t.text or "" for t in child.iter(qn("w:t")))))
+                    continue
+                else:
+                    continue
+                anchor = getattr(item, "fragment", "")
+                if re.fullmatch(r"SQ_[0-9]{1,8}", anchor) and not item.address:
+                    out.append(
+                        f'<span data-academic="reference" data-target="{anchor}">{e(item.text)}</span>'
+                    )
+                    continue
+                external = getattr(item, "address", "") or ""
+                safe_link = external.lower().startswith(
+                    ("https://", "http://", "mailto:")
+                )
+                if safe_link:
+                    out.append(f'<a href="{e(external)}">')
+                for run in getattr(item, "runs", [item]):
+                    fragment = e(run.text).replace("\n", "<br>")
+                    for flag, key in [
+                        (run.bold, "strong"),
+                        (run.italic, "em"),
+                        (run.underline, "u"),
+                        (run.font.superscript, "sup"),
+                        (run.font.subscript, "sub"),
+                    ]:
+                        if flag:
+                            fragment = f"<{key}>{fragment}</{key}>"
+                    if run.font.size and 8 <= run.font.size.pt <= 48:
+                        fragment = f'<span style="font-size:{round(run.font.size.pt)}pt">{fragment}</span>'
+                    if run.font.name in (
+                        "Arial",
+                        "Georgia",
+                        "Inter",
+                        "Times New Roman",
+                        "Calibri",
+                        "Cambria",
+                        "Garamond",
+                    ):
+                        fragment = f'<span style="font-family:{run.font.name}">{fragment}</span>'
+                    if not level and run.text.strip():
+                        if run.font.name:
+                            overrides.add(("font", run.font.name[:60]))
+                        if run.font.size:
+                            overrides.add(("size", run.font.size.pt))
+                    out.append(fragment)
+                    for kind in noteNo:
+                        for x in run._r.iter(qn("w:" + kind + "Reference")):
+                            noteNo[kind] += 1
+                            label = (
+                                str(noteNo[kind])
+                                if kind == "footnote"
+                                else f"[{noteNo[kind]}]"
+                            )
+                            value = e(notes.get((kind, x.get(qn("w:id"))), ""))
+                            out.append(
+                                f'<span data-academic="{kind}" data-note="{value}">{label}</span>'
+                            )
+                    for x in run._r.iter(qn("a:blip")):
+                        image = doc.part.related_parts.get(x.get(qn("r:embed")))
+                        if image and image.content_type in (
+                            "image/png",
+                            "image/jpeg",
+                        ):
+                            desc = next(
+                                (
+                                    y.get("descr", "")
+                                    for y in run._r.iter(qn("wp:docPr"))
+                                ),
+                                "",
+                            )
+                            media.append(
+                                f'<img alt="{e(desc)}" src="data:{image.content_type};base64,{base64.b64encode(image.blob).decode()}">'
+                            )
+                    for x in run._r.iter(qn("w:br")):
+                        if x.get(qn("w:type")) == "page":
+                            media.append("<hr>")
+                if safe_link:
+                    out.append("</a>")
+            out.append(f"</{tag}>")
+            if part._p.find("w:pPr/w:sectPr", part._p.nsmap) is not None:
+                media.append(
+                    '<p><span data-academic="section">Section break</span></p>'
+                )
+            out.extend(media)
+            return "".join(out)
+
+        def read_cell(cell):
+            if cell.tables and "Nested tables are flattened." not in warnings:
+                warnings.append("Nested tables are flattened.")
+            return "".join(
+                (
+                    read_paragraph(p)
+                    if hasattr(p, "_p")
+                    else "<p>"
+                    + e("\n".join(t.text or "" for t in p._tbl.iter(qn("w:t"))))
+                    + "</p>"
+                )
+                for p in cell.iter_inner_content()
+            )
+
+        # Preserve list structure for the built-in Word paragraph styles.
+        # Custom numbering definitions still need review.
+        opened = []
+
+        def close_to(level):
+            while len(opened) > level:
+                out.append("</li></" + opened.pop() + ">")
+
         for part in doc.iter_inner_content():
             if isinstance(part, Table):
-                out.append(office_table(part))
+                close_to(0)
+                out.append(office_table(part, render_cell=read_cell))
+                continue
+            style = re.fullmatch(r"List (Number|Bullet)(?: ([23]))?", part.style.name)
+            if not style:
+                close_to(0)
+                out.append(read_paragraph(part))
+                continue
+            tag = "ol" if style[1] == "Number" else "ul"
+            level = min(int(style[2] or 1), len(opened) + 1)
+            close_to(level)
+            if len(opened) == level and opened[-1] != tag:
+                close_to(level - 1)
+            if len(opened) < level:
+                opened.append(tag)
+                out.append("<" + tag + ">")
             else:
-                level = re.fullmatch("Heading ([1-6])", part.style.name)
-                tag = "h" + level[1] if level else "p"
-                align = {0: "left", 1: "center", 2: "right", 3: "justify"}.get(
-                    part.alignment, "left"
-                )
-                marker = ""
-                for bookmark in part._p.iter(qn("w:bookmarkStart")):
-                    name = bookmark.get(qn("w:name"), "")
-                    if re.fullmatch(r"SQ_[0-9]{1,8}", name):
-                        marker = f' data-anchor="{name}"'
-                        break
-                out.append(f'<{tag}{marker} style="text-align:{align}">')
-                media = []
-                from docx.text.run import Run
-                from docx.text.hyperlink import Hyperlink
-
-                for child in part._p:
-                    if child.tag in (qn("m:oMath"), qn("m:oMathPara")):
-                        formula = read_math(child)
-                        out.append(
-                            f'<span data-type="inline-math" data-latex="{e(formula)}"></span>'
-                        )
-                        if (
-                            "Check imported equations against the original."
-                            not in warnings
-                        ):
-                            warnings.append(
-                                "Check imported equations against the original."
-                            )
-                        continue
-                    if child.tag in (qn("w:ins"), qn("w:del")):
-                        text = "".join(
-                            t.text or ""
-                            for t in child.iter()
-                            if t.tag in (qn("w:t"), qn("w:delText"))
-                        )
-                        if text:
-                            old, new = (
-                                (text, "") if child.tag == qn("w:del") else ("", text)
-                            )
-                            out.append(
-                                f'<span data-academic="revision" data-target="{e(old)}" data-note="{e(new)}">{e(old)} → {e(new)}</span>'
-                            )
-                        continue
-                    if child.tag == qn("w:r"):
-                        item = Run(child, part)
-                    elif child.tag == qn("w:hyperlink"):
-                        item = Hyperlink(child, part)
-                    elif child.tag == qn("w:fldSimple"):
-                        out.append(
-                            e("".join(t.text or "" for t in child.iter(qn("w:t"))))
-                        )
-                        continue
-                    else:
-                        continue
-                    anchor = getattr(item, "fragment", "")
-                    if re.fullmatch(r"SQ_[0-9]{1,8}", anchor) and not item.address:
-                        out.append(
-                            f'<span data-academic="reference" data-target="{anchor}">{e(item.text)}</span>'
-                        )
-                        continue
-                    external = getattr(item, "address", "") or ""
-                    safe_link = external.lower().startswith(
-                        ("https://", "http://", "mailto:")
-                    )
-                    if safe_link:
-                        out.append(f'<a href="{e(external)}">')
-                    for run in getattr(item, "runs", [item]):
-                        fragment = e(run.text).replace("\n", "<br>")
-                        for flag, key in [
-                            (run.bold, "strong"),
-                            (run.italic, "em"),
-                            (run.underline, "u"),
-                            (run.font.superscript, "sup"),
-                            (run.font.subscript, "sub"),
-                        ]:
-                            if flag:
-                                fragment = f"<{key}>{fragment}</{key}>"
-                        if run.font.size and 8 <= run.font.size.pt <= 48:
-                            fragment = f'<span style="font-size:{round(run.font.size.pt)}pt">{fragment}</span>'
-                        if run.font.name in (
-                            "Arial",
-                            "Georgia",
-                            "Inter",
-                            "Times New Roman",
-                            "Calibri",
-                            "Cambria",
-                            "Garamond",
-                        ):
-                            fragment = f'<span style="font-family:{run.font.name}">{fragment}</span>'
-                        if not level and run.text.strip():
-                            if run.font.name:
-                                overrides.add(("font", run.font.name[:60]))
-                            if run.font.size:
-                                overrides.add(("size", run.font.size.pt))
-                        out.append(fragment)
-                        for kind in noteNo:
-                            for x in run._r.iter(qn("w:" + kind + "Reference")):
-                                noteNo[kind] += 1
-                                label = (
-                                    str(noteNo[kind])
-                                    if kind == "footnote"
-                                    else f"[{noteNo[kind]}]"
-                                )
-                                value = e(notes.get((kind, x.get(qn("w:id"))), ""))
-                                out.append(
-                                    f'<span data-academic="{kind}" data-note="{value}">{label}</span>'
-                                )
-                        for x in run._r.iter(qn("a:blip")):
-                            image = doc.part.related_parts.get(x.get(qn("r:embed")))
-                            if image and image.content_type in (
-                                "image/png",
-                                "image/jpeg",
-                            ):
-                                desc = next(
-                                    (
-                                        y.get("descr", "")
-                                        for y in run._r.iter(qn("wp:docPr"))
-                                    ),
-                                    "",
-                                )
-                                media.append(
-                                    f'<img alt="{e(desc)}" src="data:{image.content_type};base64,{base64.b64encode(image.blob).decode()}">'
-                                )
-                        for x in run._r.iter(qn("w:br")):
-                            if x.get(qn("w:type")) == "page":
-                                media.append("<hr>")
-                    if safe_link:
-                        out.append("</a>")
-                out.append(f"</{tag}>")
-                if part._p.find("w:pPr/w:sectPr", part._p.nsmap) is not None:
-                    media.append(
-                        '<p><span data-academic="section">Section break</span></p>'
-                    )
-                out.extend(media)
+                out.append("</li>")
+            out.append("<li>" + read_paragraph(part))
+        close_to(0)
         normal = doc.styles["Normal"] if "Normal" in doc.styles else None
         line = normal.paragraph_format.line_spacing if normal is not None else None
         return dict(
@@ -421,6 +485,8 @@ def export(d):
                 for ref in notes:
                     line = s.new_tag("p")
                     line.string = ref.get_text() + ". " + ref.get("data-note", "")
+                    if ext == "html":
+                        line["class"] = "annotation"
                     s.append(line)
     if ext == "md":
         from markdownify import markdownify
@@ -430,7 +496,7 @@ def export(d):
         return (
             '<!doctype html><meta charset="utf-8"><title>'
             + e(d["title"])
-            + "</title><style>body{max-width:48em;margin:auto;line-height:1.6}img{max-width:100%}td,th{border:1px solid;padding:6px}</style>"
+            + "</title><style>body{max-width:48em;margin:auto;line-height:1.6}img{max-width:100%}.annotation{white-space:pre-wrap}td,th{border:1px solid;padding:6px}</style>"
             + str(s)
         ).encode()
     if ext == "docx":
@@ -457,27 +523,39 @@ def export(d):
         normal.font.size = Pt(float(layout.get("size", 12)))
         normal.paragraph_format.line_spacing = float(layout.get("spacing", 1.5))
 
-        def running(para, template):
+        def running(para, template, index):
             fields = {"{page}": "PAGE", "{pages}": "NUMPAGES", "{section}": "SECTION"}
             for token in re.split(r"(\{(?:page|pages|section)\})", template):
                 if token in fields:
                     field = OxmlElement("w:fldSimple")
                     field.set(qn("w:instr"), fields[token])
                     field.set(qn("w:dirty"), "true")
+                    if token == "{section}":
+                        # Some renderers display the cached SECTION result
+                        # without evaluating that field.
+                        field.append(para.add_run(str(index))._r)
                     para._p.append(field)
                 elif token:
                     para.add_run(token)
 
         header = layout.get("header", "")
         footer = layout.get("footer", "")
-        running(section.header.paragraphs[0], header)
-        para = section.footer.paragraphs[0]
-        running(para, footer)
-        if "{page}" not in header + footer:
-            para.add_run(" ")
-            field = OxmlElement("w:fldSimple")
-            field.set(qn("w:instr"), "PAGE")
-            para._p.append(field)
+
+        def add_running_fields():
+            for index, section in enumerate(doc.sections, 1):
+                if index == 1 or "{section}" in header:
+                    section.header.is_linked_to_previous = False
+                    running(section.header.paragraphs[0], header, index)
+                if index == 1 or "{section}" in footer:
+                    section.footer.is_linked_to_previous = False
+                    para = section.footer.paragraphs[0]
+                    running(para, footer, index)
+                    if "{page}" not in header + footer:
+                        para.add_run(" ")
+                        field = OxmlElement("w:fldSimple")
+                        field.set(qn("w:instr"), "PAGE")
+                        para._p.append(field)
+
         annotations = {"footnote": [], "endnote": []}
 
         def note(paragraph, text, kind):
@@ -488,9 +566,18 @@ def export(d):
             run = paragraph.add_run()
             run.font.superscript = True
             run._r.append(ref)
-            footnotes.append(
-                f'<w:{kind} w:id="{n}"><w:p><w:r><w:{kind}Ref/></w:r><w:r><w:t xml:space="preserve"> {e(text)}</w:t></w:r></w:p></w:{kind}>'
-            )
+            # Represent subordinate paragraphs inside a single native note.
+            # A reference to another footnote inside this part is not portable.
+            parts = []
+            for index, line in enumerate(text.split("\n")):
+                depth = min(4, (len(line) - len(line.lstrip(" "))) // 2) if index else 0
+                props = f'<w:pPr><w:ind w:left="{depth*360}"/></w:pPr>' if depth else ""
+                marker = "" if index else f"<w:r><w:{kind}Ref/></w:r>"
+                value = ("" if index else " ") + line[depth * 2 :]
+                parts.append(
+                    f'<w:p>{props}{marker}<w:r><w:t xml:space="preserve">{e(value)}</w:t></w:r></w:p>'
+                )
+            footnotes.append(f'<w:{kind} w:id="{n}">' + "".join(parts) + f"</w:{kind}>")
 
         # Generate safe, unique Word identifiers. Never place document-supplied
         # text in a field instruction or an external hyperlink target.
@@ -538,16 +625,144 @@ def export(d):
             change.append(run._r)
             paragraph._p.append(change)
 
+        def write_text(p, x, in_cell=False):
+            for a in x.descendants:
+                if a.name and a.has_attr("data-latex"):
+                    equation(p, a["data-latex"])
+                elif a.name == "br":
+                    p.add_run().add_break()
+                elif not a.name:
+                    host = a.parent
+                    if host.get("data-academic") == "revision":
+                        revision(p, host.get("data-target", ""), True)
+                        revision(p, host.get("data-note", ""), False)
+                        continue
+                    if host.get("data-academic") == "section":
+                        if in_cell:
+                            p.add_run().add_break()
+                        else:
+                            doc.add_section()
+                            p = doc.add_paragraph()
+                        continue
+                    if host.get("data-academic") in annotations:
+                        note(p, host.get("data-note", ""), host.get("data-academic"))
+                        continue
+                    target = bookmarks.get(host.get("data-target"))
+                    if host.get("data-academic") == "reference" and target:
+                        from docx.shared import RGBColor
+
+                        link = OxmlElement("w:hyperlink")
+                        link.set(qn("w:anchor"), "SQ_" + str(target[0]))
+                        run = p.add_run(str(a))
+                        run.underline = True
+                        run.font.color.rgb = RGBColor(16, 90, 73)
+
+                        # A cached REF remains readable with field updates disabled.
+                        def control(kind):
+                            el = OxmlElement("w:fldChar")
+                            el.set(qn("w:fldCharType"), kind)
+                            holder = OxmlElement("w:r")
+                            holder.append(el)
+                            link.append(holder)
+
+                        control("begin")
+                        instr = OxmlElement("w:instrText")
+                        instr.text = " REF SQ_" + str(target[0]) + " "
+                        holder = OxmlElement("w:r")
+                        holder.append(instr)
+                        link.append(holder)
+                        control("separate")
+                        link.append(run._r)
+                        control("end")
+                        p._p.append(link)
+                        continue
+                    r = p.add_run(str(a))
+                    r.font.superscript = bool(a.find_parent("sup"))
+                    if a.find_parent("sub"):
+                        r.font.subscript = True
+                    for span in a.find_parents("span"):
+                        style = span.get("style", "")
+                        size = re.search(r"font-size:\s*(\d{1,2})pt", style)
+                        if size and 8 <= int(size[1]) <= 48:
+                            r.font.size = Pt(int(size[1]))
+                        font = re.search(
+                            r"font-family:\s*[^a-zA-Z]*(Arial|Georgia|Inter|Times New Roman)",
+                            style,
+                        )
+                        if font:
+                            r.font.name = font[1]
+                    if a.find_parent(["strong", "b"]):
+                        r.bold = True
+                    r.italic = bool(a.find_parent(["i", "em"]))
+                    r.underline = bool(a.find_parent("u"))
+                    anchor = a.find_parent("a")
+                    if anchor and anchor.get("href", "").startswith(
+                        ("https://", "http://")
+                    ):
+                        from docx.opc.constants import RELATIONSHIP_TYPE
+
+                        link = OxmlElement("w:hyperlink")
+                        link.set(
+                            qn("r:id"),
+                            doc.part.relate_to(
+                                anchor["href"],
+                                RELATIONSHIP_TYPE.HYPERLINK,
+                                is_external=True,
+                            ),
+                        )
+                        r.underline = True
+                        link.append(r._r)
+                        p._p.append(link)
+            for i, align in enumerate(("left", "center", "right", "justify")):
+                if align in x.get("style", ""):
+                    p.alignment = i
+
+        def write_list(group, depth=1):
+            style = "List Bullet" if group.name == "ul" else "List Number"
+            if depth > 1:
+                style += " " + str(min(depth, 3))
+            for li in group.find_all("li", recursive=False):
+                # Walk each child once. get_text() on the enclosing item
+                # repeats the descendants and drops equations and note bodies.
+                current = doc.add_paragraph(style=style)
+                for item in list(li.children):
+                    if item.name in ("ol", "ul"):
+                        write_list(item, depth + 1)
+                        current = None
+                        continue
+                    if not item.name and not str(item).strip() and current is None:
+                        continue
+                    if current is None:
+                        current = doc.add_paragraph()
+                    if item.name == "p":
+                        write_text(current, item)
+                        current = None
+                    else:
+                        wrapper = s.new_tag("span")
+                        wrapper.append(item)
+                        write_text(current, wrapper)
+
         for x in s.children:
             if x.name == "table":
-                rows, merges = table_grid(x)
+                rows, merges = table_grid(x, rich=True)
                 t = doc.add_table(rows=len(rows), cols=len(rows[0]))
                 t.style = "Table Grid"
                 cells = t._cells
                 for i, row in enumerate(rows):
                     for j, value in enumerate(row):
-                        if value:
-                            cells[i * len(row) + j].text = value
+                        if not value:
+                            continue
+                        cell = cells[i * len(row) + j]
+                        blocks = value.find_all("p", recursive=False)
+                        # Tiptap emits paragraphs. A raw cell may also mix text and blocks.
+                        if not blocks or any(
+                            child.name != "p" and str(child).strip()
+                            for child in value.children
+                        ):
+                            blocks = [value]
+                        for index, block in enumerate(blocks):
+                            dest = cell.add_paragraph() if index else cell.paragraphs[0]
+                            write_text(dest, block, in_cell=True)
                 for r, c, rr, cc in merges:
                     cells[r * len(rows[0]) + c].merge(cells[rr * len(rows[0]) + cc])
                 if t.rows:
@@ -568,105 +783,18 @@ def export(d):
             elif x.name and x.has_attr("data-latex"):
                 equation(doc.add_paragraph(), x["data-latex"])
             elif x.name in ("ul", "ol"):
-                for li in x.find_all("li"):
-                    doc.add_paragraph(
-                        li.get_text(" "),
-                        style="List Bullet" if x.name == "ul" else "List Number",
-                    )
-            elif x.name and re.fullmatch("h[1-6]", x.name):
-                mark(doc.add_heading(x.get_text(), int(x.name[1])), x)
+                write_list(x)
             elif x.name:
-                p = doc.add_paragraph()
-                for a in x.descendants:
-                    if a.name and a.has_attr("data-latex"):
-                        equation(p, a["data-latex"])
-                    elif a.name == "br":
-                        p.add_run().add_break()
-                    elif not a.name:
-                        host = a.parent
-                        if host.get("data-academic") == "revision":
-                            revision(p, host.get("data-target", ""), True)
-                            revision(p, host.get("data-note", ""), False)
-                            continue
-                        if host.get("data-academic") == "section":
-                            doc.add_section()
-                            continue
-                        if host.get("data-academic") in annotations:
-                            note(
-                                p, host.get("data-note", ""), host.get("data-academic")
-                            )
-                            continue
-                        target = bookmarks.get(host.get("data-target"))
-                        if host.get("data-academic") == "reference" and target:
-                            from docx.shared import RGBColor
-
-                            link = OxmlElement("w:hyperlink")
-                            link.set(qn("w:anchor"), "SQ_" + str(target[0]))
-                            run = p.add_run(str(a))
-                            run.underline = True
-                            run.font.color.rgb = RGBColor(16, 90, 73)
-
-                            # A cached REF remains readable with field updates disabled.
-                            def control(kind):
-                                el = OxmlElement("w:fldChar")
-                                el.set(qn("w:fldCharType"), kind)
-                                holder = OxmlElement("w:r")
-                                holder.append(el)
-                                link.append(holder)
-
-                            control("begin")
-                            instr = OxmlElement("w:instrText")
-                            instr.text = " REF SQ_" + str(target[0]) + " "
-                            holder = OxmlElement("w:r")
-                            holder.append(instr)
-                            link.append(holder)
-                            control("separate")
-                            link.append(run._r)
-                            control("end")
-                            p._p.append(link)
-                            continue
-                        r = p.add_run(str(a))
-                        r.font.superscript = bool(a.find_parent("sup"))
-                        if a.find_parent("sub"):
-                            r.font.subscript = True
-                        for span in a.find_parents("span"):
-                            style = span.get("style", "")
-                            size = re.search(r"font-size:\s*(\d{1,2})pt", style)
-                            if size and 8 <= int(size[1]) <= 48:
-                                r.font.size = Pt(int(size[1]))
-                            font = re.search(
-                                r"font-family:\s*[^a-zA-Z]*(Arial|Georgia|Inter|Times New Roman)",
-                                style,
-                            )
-                            if font:
-                                r.font.name = font[1]
-                        r.bold = bool(a.find_parent(["strong", "b"]))
-                        r.italic = bool(a.find_parent(["i", "em"]))
-                        r.underline = bool(a.find_parent("u"))
-                        anchor = a.find_parent("a")
-                        if anchor and anchor.get("href", "").startswith(
-                            ("https://", "http://")
-                        ):
-                            from docx.opc.constants import RELATIONSHIP_TYPE
-
-                            link = OxmlElement("w:hyperlink")
-                            link.set(
-                                qn("r:id"),
-                                doc.part.relate_to(
-                                    anchor["href"],
-                                    RELATIONSHIP_TYPE.HYPERLINK,
-                                    is_external=True,
-                                ),
-                            )
-                            r.underline = True
-                            link.append(r._r)
-                            p._p.append(link)
-                for i, align in enumerate(("left", "center", "right", "justify")):
-                    if align in x.get("style", ""):
-                        p.alignment = i
+                p = (
+                    doc.add_heading("", int(x.name[1]))
+                    if re.fullmatch("h[1-6]", x.name)
+                    else doc.add_paragraph()
+                )
+                write_text(p, x)
                 mark(p, x)
             elif str(x).strip():
                 doc.add_paragraph(str(x))
+        add_running_fields()
         for kind, footnotes in annotations.items():
             if not footnotes:
                 continue

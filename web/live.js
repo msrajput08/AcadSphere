@@ -22,9 +22,9 @@ function cursors() {
                 const span = document.createElement("span");
                 span.className = "peerCaret";
                 span.setAttribute("aria-hidden", "true");
-                const name = document.createElement("span");
-                name.dataset.peer = peer.name;
-                span.append(name);
+                // An absolutely positioned child inserts a newline into
+                // innerText at the cursor. Keep the name purely decorative.
+                span.dataset.peer = peer.name;
                 return span;
               },
               { key: peer.key, side: -1 },

@@ -139,3 +139,69 @@ class DocumentTests(SimpleTestCase):
         copy = load("docx", blob)["layout"]
         for name, value in layout.items():
             self.assertEqual(copy[name], value)
+
+    def test_annotations_in_heading_cells_and_split_sections(self):
+        from bs4 import BeautifulSoup
+        from docx import Document
+
+        study = """<h2 data-anchor="c">Calibration<span data-academic="endnote" data-note="Meter standard
+  Annual check
+    &lt;error&gt; ±0.1">[1]</span></h2>
+<p>BEFORE<span data-academic="section">Section break</span>AFTER</p>
+<table><tr><th>Reading</th><th>SI unit</th></tr>
+<tr><td rowspan="2"><p><strong>Baseline</strong><span data-academic="footnote" data-note="Lab 3
+  Calibration A
+  Calibration B">1</span></p><p><em>Adjusted</em> <span data-type="inline-math" data-latex="x^{2}"></span></p></td><td>m</td></tr>
+<tr><td>cm</td></tr></table>"""
+        for _ in range(2):
+            blob = write(
+                "docx",
+                study,
+                layout=dict(header="Part {section}", footer="Page {page} · {section}"),
+            )
+            doc = Document(io.BytesIO(blob))
+            self.assertEqual(len(doc.sections), 2)
+            with zipfile.ZipFile(io.BytesIO(blob)) as package:
+                xml = package.read("word/document.xml")
+                for section in (1, 2):
+                    for part in ("header", "footer"):
+                        markup = package.read(f"word/{part}{section}.xml")
+                        self.assertIn(b'w:instr="SECTION"', markup)
+                        self.assertIn(f"<w:t>{section}</w:t>".encode(), markup)
+                self.assertLess(xml.index(b"BEFORE"), xml.index(b"<w:sectPr"))
+                self.assertLess(xml.index(b"<w:sectPr"), xml.index(b"AFTER"))
+                self.assertIn(b'w:left="720"', package.read("word/endnotes.xml"))
+                self.assertIn(b"<m:sSup>", xml)
+                self.assertIn(b"<w:footnoteReference", xml.split(b"<w:tbl>")[1])
+            study = load("docx", blob)["html"]
+            tree = BeautifulSoup(study, "html.parser")
+            self.assertEqual(
+                tree.select_one("h2 [data-academic=endnote]")["data-note"],
+                "Meter standard\n  Annual check\n    <error> ±0.1",
+            )
+            self.assertIsNone(tree.find("error"))
+            self.assertEqual(len(tree.select("[data-academic=footnote]")), 1)
+            self.assertEqual(
+                tree.select_one('td[rowspan="2"] [data-academic=footnote]')[
+                    "data-note"
+                ],
+                "Lab 3\n  Calibration A\n  Calibration B",
+            )
+            self.assertEqual(tree.select_one("td strong").text, "Baseline")
+            self.assertEqual(tree.select_one("td em").text, "Adjusted")
+
+    def test_nested_list_content_and_notes_are_not_duplicated(self):
+        from bs4 import BeautifulSoup
+
+        source = """<ol><li><p><strong>Prepare</strong></p><ul><li>Weigh <em>sample</em><span data-academic="footnote" data-note="Dry basis">1</span></li><li>Record</li></ul></li><li><p>Measure</p></li></ol><p>Conclusion</p>"""
+        copy = load("docx", write("docx", source))["html"]
+        body = BeautifulSoup(copy, "html.parser")
+        self.assertEqual(len(body.select("ol > li")), 2)
+        self.assertEqual(len(body.select("ol > li > ul > li")), 2)
+        self.assertEqual(body.text.count("Weigh"), 1)
+        self.assertEqual(body.select_one("ol strong").text, "Prepare")
+        self.assertEqual(body.select_one("ul em").text, "sample")
+        self.assertEqual(
+            body.select_one("ul [data-academic=footnote]")["data-note"], "Dry basis"
+        )
+        self.assertEqual(body.find_all("p")[-1].text, "Conclusion")

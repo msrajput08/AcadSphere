@@ -78,7 +78,7 @@ python tests/concurrency.py
 
 **Optional sign-in** — see the [GitHub setup and isolated test](docs/deployment.md#optional-github-sign-in). Standard email sign-in and the rest of the test suite work without these credentials.
 
-For desktop rendering checks, run `python tests/office.py` after the browser and authoring tests in the same fresh local QA directory with LibreOffice, pdftotext and pdftoppm installed. Use only the generated synthetic fixtures. The script verifies text and page counts in two documents and a presentation. Keep desktop rendering outside the web service. See [export evidence](docs/release.md#desktop-rendering).
+For desktop rendering checks, run `python tests/office.py` after the browser and authoring tests in the same fresh local QA directory with LibreOffice, pdftotext and pdftoppm installed. Use only the generated synthetic fixtures. The script verifies text and page counts in three documents and a presentation. Set DJANGO_PYTHON to the interpreter with the project dependencies if it differs from the test interpreter. Keep desktop rendering outside the web service. See [export evidence](docs/release.md#desktop-rendering).
 
 CI uses PostgreSQL 17, attaches the public browser audit, builds the container, restores synthetic records and checks the image using the restored database. Local browser captures and exported fixtures are in the ignored qa-output directory. The [workflow](.github/workflows/ci.yml) builds and tests without deploying. The [run list](https://github.com/msrajput08/AcadSphere/actions/workflows/ci.yml) shows results by revision.
 

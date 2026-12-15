@@ -22,6 +22,15 @@ with sync_playwright() as w:
         page.wait_for_selector("#livePeers:has-text('" + peer + "')")
         page.locator(".peerCaret").first.wait_for(state="attached")
         page.locator(".tiptap").click()
+    a.locator(".tiptap").evaluate("el=>el.editor.commands.setTextSelection(5)")
+    c.wait_for_function(
+        """()=> [...document.querySelectorAll(".peerCaret")].some(el=>el.previousSibling?.textContent==="Find")"""
+    )
+    assert c.inner_text(".tiptap").strip() == "Findings"
+    assert c.locator(".peerCaret").first.evaluate(
+        "el=>getComputedStyle(el,'::after').content.includes('Sam')"
+    )
+    print("PASS remote caret within a word preserves visible text and displays author")
     # Prevent either client sending until both have unacknowledged changes.
     for page in [a, c]:
         page.evaluate(

@@ -69,6 +69,95 @@ with sync_playwright() as w:
     assert p.locator(".folio").last.inner_text() == f"Page {count} of {count}"
     p.keyboard.press("Escape")
     print("PASS marked paragraphs, mixed section content, Letter and page fields")
+    p.locator(".tiptap").evaluate(
+        """el=>el.editor.chain().setContent('<p>Calibration </p>').focus('end').run()"""
+    )
+    add(17)
+    p.fill("[name=note]", "Instrument check")
+    p.click("#subnote")
+    p.keyboard.insert_text("Second reading")
+    p.click("#subnote")
+    p.keyboard.insert_text("Uncertainty <0.3 mm")
+    p.click("#promptForm .primary")
+    detail = "#bottomNotes .subnotes .subnotes li"
+    assert p.inner_text(detail) == "Uncertainty <0.3 mm"
+    edit = p.get_by_role("button", name="Edit footnote 1")
+    edit.click()
+    assert (
+        p.input_value("[name=note]")
+        == "Instrument check\n  Second reading\n    Uncertainty <0.3 mm"
+    )
+    p.fill("[name=note]", "Rechecked\n  Correction applied")
+    p.click("#promptForm .primary")
+    assert "Correction applied" in p.inner_text("#bottomNotes")
+    edit.click()
+    p.click("#deleteNote")
+    assert p.locator("#bottomNotes li").count() == 0
+    p.click("#Undo2")
+    edit.wait_for()
+    assert "Correction applied" in p.inner_text("#bottomNotes")
+    p.click("#Redo2")
+    assert not p.locator("#bottomNotes li").count()
+    p.click("#Undo2")
+    assert "Correction applied" in p.inner_text("#bottomNotes")
+    p.locator(".tiptap").evaluate(
+        "el=>el.editor.commands.setTextSelection({from:1,to:12})"
+    )
+    p.keyboard.press("Control+b")
+    assert "Calibration" in p.inner_text(".tiptap strong")
+    p.keyboard.press("Control+z")
+    assert not p.locator(".tiptap strong").count()
+    assert "Correction applied" in p.inner_text("#bottomNotes")
+    p.keyboard.press("Control+Shift+z")
+    assert "Calibration" in p.inner_text(".tiptap strong")
+    print(
+        "PASS nested note authoring, correction, removal, toolbar and keyboard undo and redo"
+    )
+
+    rows = "".join(
+        f'<tr><td rowspan="2"><p>Sample {i}</p></td><td><p>Top {i}</p></td></tr><tr><td><p>Bottom {i}<span data-academic="footnote" data-note="Group {i}&#10;  Check {i}">{i+2}</span></p></td></tr>'
+        for i in range(24)
+    )
+    rich = (
+        "<p><strong>"
+        + "reading " * 710
+        + '</strong><span data-academic="footnote" data-note="Tolerance">1</span><em>'
+        + "measurement " * 645
+        + "</em></p><table><tr><th>Sample</th><th>Value</th></tr>"
+        + rows
+        + "</table>"
+    )
+    p.locator(".tiptap").evaluate(
+        "(el,html)=>el.editor.commands.setContent(html)", rich
+    )
+    p.click("#previewPages")
+    p.wait_for_selector("#pageTotal:has-text('Letter')")
+    assert not p.locator(".oversize").count()
+    sheets = p.locator(".printPage").evaluate_all("""pages=>pages.map(page=>({
+          text:page.querySelector('.reading').textContent,
+          markers:[...page.querySelectorAll('.reading [data-academic=footnote]')].map(x=>x.dataset.note.split('\\n')[0]),
+          notes:[...page.querySelectorAll('.pageNotes>li')].map(li=>li.firstChild.textContent),
+          rows:[...page.querySelectorAll('td[rowspan]')].map(cell=>[cell.textContent,cell.parentElement.nextElementSibling?.textContent]),
+          header:page.querySelector("th")?.textContent
+    }))""")
+    assert len(sheets) >= 4
+    content = "".join(sheet["text"] for sheet in sheets)
+    assert content.count("reading") == 710 and content.count("measurement") == 645
+    assert sum(len(sheet["notes"]) for sheet in sheets) == 25
+    for sheet in sheets:
+        assert sheet["notes"] == sheet["markers"], sheet
+        if sheet["rows"]:
+            assert sheet["header"] == "Sample"
+            for title, other in sheet["rows"]:
+                assert other and other.startswith("Bottom " + title.split()[1]), sheet
+    assert sum(len(sheet["rows"]) for sheet in sheets) == 24
+    assert p.locator(".printPage .subnotes").count() == 24
+    p.keyboard.press("Escape")
+    print(
+        "PASS annotated paragraph and merged table pagination",
+        len(sheets),
+        "pages with 25 matching notes",
+    )
     go(p, "/tools/assignment-requirement-checker/")
     scan = Image.new("RGB", (1200, 800), "white")
     ImageDraw.Draw(scan).text(

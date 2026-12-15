@@ -1,3 +1,4 @@
+import { closeHistory } from "@tiptap/pm/history";
 import {
   Field,
   Anchor,
@@ -5,9 +6,8 @@ import {
   insertField,
   refer,
   jump,
-  pageNotes,
+  noteList,
   indexLabels,
-  endNotes,
 } from "./fields.js";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -564,14 +564,14 @@ function sourceShelf() {
 }
 function update() {
   sourceShelf();
-  if ($("#bottomNotes")) $("#bottomNotes").innerHTML = pageNotes();
+  if ($("#bottomNotes"))
+    $("#bottomNotes").replaceChildren(noteList(editor, "footnote", editNote));
   if ($("#endNotes")) {
-    const lines = endNotes();
-    $("#endNotes").innerHTML = lines.length
-      ? "<strong>Endnotes</strong><ol>" +
-        lines.map((line) => "<li>" + e(line) + "</li>").join("") +
-        "</ol>"
+    const rows = noteList(editor, "endnote", editNote);
+    $("#endNotes").innerHTML = rows.childElementCount
+      ? "<strong>Endnotes</strong><ol></ol>"
       : "";
+    $("#endNotes ol")?.append(rows);
   }
   const headings = all(".tiptap h1,.tiptap h2,.tiptap h3");
   if (
@@ -608,6 +608,83 @@ function ask(label, body, fn, button = "Insert") {
   submit("#promptForm", async (d, f) => {
     await fn(d, f);
     dialog.close();
+  });
+}
+function editNote(kind, current) {
+  const name = kind === "footnote" ? "Footnote" : "Endnote";
+  const check = () => {
+    if (!editor.isEditable || lostAccess)
+      throw Error("Editing permission changed.");
+    if (current && editor.state.doc.nodeAt(current.pos) !== current.node)
+      throw Error("The document changed. Open this note again.");
+  };
+  ask(
+    current ? "Edit " + kind : name,
+    field(
+      "note",
+      name + " text",
+      current?.node.attrs.note ?? "",
+      "area",
+      'required maxlength="1500" aria-describedby="noteGuide"',
+    ) +
+      '<small id="noteGuide">Start a new line with two spaces per level for a subnote. Word uses indented paragraphs within the same note.</small>',
+    ({ note }) => {
+      check();
+      if (!note.trim()) throw Error("Enter some note text.");
+      if (!current)
+        return insertField(
+          editor,
+          kind,
+          kind === "footnote" ? "1" : "[1]",
+          "",
+          note,
+        );
+      editor.view.dispatch(
+        closeHistory(editor.state.tr).setNodeMarkup(current.pos, null, {
+          ...current.node.attrs,
+          note,
+        }),
+      );
+    },
+    current ? "Save changes" : "Insert",
+  );
+  const area = $("#promptForm textarea");
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  actions.innerHTML =
+    '<button type="button" id="subnote">Add subnote</button>' +
+    (current
+      ? '<button type="button" id="deleteNote">Remove note</button>'
+      : "");
+  $("#promptForm .primary").after(actions);
+  on("#subnote", () => {
+    const end = area.value.indexOf("\n", area.selectionEnd);
+    const pos = end < 0 ? area.value.length : end;
+    const line = area.value.slice(0, pos).split("\n").at(-1);
+    if (!line.trim()) throw Error("Write the parent note first.");
+    const depth = Math.floor(line.match(/^ */)[0].length / 2) + 1;
+    if (depth > 4) throw Error("Use up to four levels of subnotes.");
+    if (
+      pos < area.value.length &&
+      area.value.slice(pos + 1).startsWith(" ".repeat(2 * depth))
+    )
+      throw Error("Use the last subnote in this group to add more detail.");
+    const suffix = "\n" + "  ".repeat(depth);
+    if (area.value.length + suffix.length >= area.maxLength)
+      throw Error("Shorten the note before adding detail.");
+    area.setRangeText(suffix, pos, pos, "end");
+    area.focus();
+  });
+  on("#deleteNote", () => {
+    check();
+    editor.view.dispatch(
+      closeHistory(editor.state.tr).delete(
+        current.pos,
+        current.pos + current.node.nodeSize,
+      ),
+    );
+    dialog.close();
+    toast("Note removed. Use Undo to restore it.");
   });
 }
 function reviewChanges() {
@@ -759,18 +836,7 @@ function insertMenu() {
         );
       }
       if (i === 24) reviewChanges();
-      if (i === 17)
-        ask(
-          "Footnote",
-          field(
-            "note",
-            "Footnote text",
-            "",
-            "area",
-            'required maxlength="1500"',
-          ),
-          ({ note }) => insertField(editor, "footnote", "1", "", note),
-        );
+      if (i === 17) editNote("footnote");
       if (i === 18) refer(editor, ask);
       if (i === 19)
         ask(
@@ -893,14 +959,7 @@ function insertMenu() {
           ])
           .run();
       }
-      if (i === 13)
-        ask(
-          "Endnote",
-          field("note", "Note", "", "area", "required maxlength=1500"),
-          (d) => {
-            insertField(editor, "endnote", "[1]", "", d.note);
-          },
-        );
+      if (i === 13) editNote("endnote");
       if (i === 14)
         ask(
           "Special symbol",

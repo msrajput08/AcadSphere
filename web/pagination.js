@@ -1,3 +1,4 @@
+import { noteBody } from "./fields.js";
 import { $, toast } from "./ui.js";
 // Preview the same A4 or Letter sheets sent to the browser's print engine.
 export async function paginate(layout) {
@@ -71,7 +72,22 @@ export async function paginate(layout) {
     host.append(sheet);
   };
   const overflow = () => sheet.scrollHeight > sheet.clientHeight + 1;
+  // A split can move a note to the next page. Account for the space used
+  // by its text at every candidate cut, keeping each note with its marker.
+  function addNotes(block) {
+    const created = [];
+    for (const marker of block.querySelectorAll('[data-academic="footnote"]')) {
+      const li = document.createElement("li");
+      li.value = Number(marker.textContent);
+      li.innerHTML = noteBody(marker.dataset.note);
+      notes.append(li);
+      created.push(li);
+    }
+    return created;
+  }
   function append(block) {
+    if (sheet.classList.contains("oversize") && block.tagName !== "HR")
+      newPage();
     if (block.tagName === "HR") {
       newPage();
       return;
@@ -96,28 +112,24 @@ export async function paginate(layout) {
     }
     let count = flow.children.length;
     flow.append(block);
-    const refs = [...block.querySelectorAll('[data-academic="footnote"]')].map(
-      (x) => {
-        let li = document.createElement("li");
-        li.value = Number(x.textContent);
-        li.textContent = x.dataset.note;
-        notes.append(li);
-        return li;
-      },
-    );
+    let refs = addNotes(block);
+    const replace = (content) => {
+      refs.forEach((el) => el.remove());
+      block.replaceChildren(content);
+      refs = addNotes(block);
+    };
     if (!overflow()) return;
-    // Keep all inline marks and links by splitting ranges, never flattening HTML.
-    if (
-      !refs.length &&
-      block.tagName === "P" &&
-      block.textContent.length > 100 &&
-      !block.querySelector("[data-academic],img,br,[data-latex],code")
-    ) {
+    // Split text at word boundaries only, never inside a field or math atom.
+    if (block.tagName === "P" && block.textContent.length > 100) {
       const original = block.cloneNode(true),
         walker = document.createTreeWalker(original, NodeFilter.SHOW_TEXT);
       let node,
         words = [];
       while ((node = walker.nextNode())) {
+        if (
+          node.parentElement.closest("[data-academic],[data-latex],.katex,code")
+        )
+          continue;
         for (const space of node.data.matchAll(/\s+/gu))
           words.push([node, space.index + space[0].length]);
       }
@@ -133,27 +145,37 @@ export async function paginate(layout) {
         hi = words.length - 1;
       while (hi - lo > 1) {
         const mid = Math.floor((lo + hi) / 2);
-        block.replaceChildren(split(mid, true));
+        replace(split(mid, true));
         if (overflow()) hi = mid;
         else lo = mid;
       }
       if (lo >= 2) {
-        block.replaceChildren(split(lo, true));
+        replace(split(lo, true));
         const rest = block.cloneNode(false);
         rest.append(split(lo, false));
         newPage();
         append(rest);
         return;
       }
-      block.replaceChildren(...original.childNodes);
+      const fragment = document.createDocumentFragment();
+      fragment.append(...original.childNodes);
+      replace(fragment);
     }
     if (count) {
       block.remove();
       refs.forEach((x) => x.remove());
       const prior = flow.lastElementChild,
         keep = prior && /^H[1-6]$/.test(prior.tagName) && count > 1;
+      if (keep) {
+        prior.remove();
+        notes.replaceChildren();
+        addNotes(flow);
+      }
       newPage();
-      if (keep) flow.append(prior);
+      if (keep) {
+        flow.append(prior);
+        addNotes(prior);
+      }
       append(block);
       return;
     }
@@ -169,32 +191,43 @@ export async function paginate(layout) {
     block
       .querySelectorAll(".peerCaret,.ProseMirror-widget")
       .forEach((x) => x.remove());
-    let table = block.matches("table") ? block : block.querySelector("table");
-    if (
-      !table ||
-      table.rows.length < 2 ||
-      table.querySelector('[rowspan]:not([rowspan="1"])')
-    ) {
+    const table = block.matches("table")
+      ? block
+      : block.querySelector(":scope > table");
+    if (!table || table.rows.length < 2 || table.querySelector("table")) {
       append(block);
       continue;
     }
-    let rows = [...table.rows],
-      head = rows.shift(),
-      part;
-    for (let row of rows) {
-      if (!part) {
-        part = document.createElement("table");
-        part.append(head.cloneNode(true), row);
-        append(part);
-        continue;
+
+    // Never cut a vertically merged cell. Compute the transitive group
+    // when another span starts inside one already in progress.
+    const rows = [...table.rows];
+    const header =
+      rows[0].querySelector("th") &&
+      [...rows[0].cells].every((cell) => cell.rowSpan === 1)
+        ? rows.shift()
+        : null;
+    let part;
+    for (let i = 0; i < rows.length;) {
+      const group = [];
+      let end = i + 1;
+      while (i < Math.min(rows.length, end)) {
+        const row = rows[i];
+        for (const cell of row.cells) end = Math.max(end, i + cell.rowSpan);
+        group.push(row);
+        i++;
       }
-      part.append(row);
-      if (overflow()) {
+      if (part && !sheet.classList.contains("oversize")) {
+        part.append(...group);
+        const added = group.flatMap(addNotes);
+        if (!overflow()) continue;
+        added.forEach((li) => li.remove());
         newPage();
-        part = document.createElement("table");
-        part.append(head.cloneNode(true), row);
-        append(part);
       }
+      part = document.createElement("table");
+      if (header) part.append(header.cloneNode(true));
+      part.append(...group);
+      append(part);
     }
   }
   const endNotes = [
@@ -205,8 +238,10 @@ export async function paginate(layout) {
     title.textContent = "Endnotes";
     append(title);
     endNotes.forEach((node, i) => {
-      const line = document.createElement("p");
-      line.textContent = "[" + (i + 1) + "] " + node.dataset.note;
+      const line = document.createElement(
+        node.dataset.note?.includes("\n") ? "div" : "p",
+      );
+      line.innerHTML = "[" + (i + 1) + "] " + noteBody(node.dataset.note);
       append(line);
     });
   }

@@ -193,7 +193,7 @@ def read_pdf(data):
     )
 
 
-def office_table(table, slides=False):
+def office_table(table, slides=False, render_cell=None):
     rows = table.rows
     if (
         len(rows) > 500
@@ -222,14 +222,18 @@ def office_table(table, slides=False):
             tag = "th" if y == 0 else "td"
             html.append(
                 f"<{tag}{attrs}>"
-                + escape(cell.text).replace("\n", "<br>")
+                + (
+                    render_cell(cell)
+                    if render_cell
+                    else escape(cell.text).replace("\n", "<br>")
+                )
                 + f"</{tag}>"
             )
         html.append("</tr>")
     return "<table>" + "".join(html) + "</table>"
 
 
-def table_grid(obj):
+def table_grid(obj, rich=False):
     rows = obj.find_all("tr")
     if obj.find("table") or not 1 <= len(rows) <= 500:
         raise ValueError
@@ -250,6 +254,10 @@ def table_grid(obj):
                     placed[y, x] = ""
             if w * h > 1:
                 merges.append((i, j, i + h - 1, j + w - 1))
+            if rich:
+                placed[i, j] = cell
+                j += w
+                continue
             for br in cell.find_all("br"):
                 br.replace_with("\n")
             placed[i, j] = cell.get_text(" ", strip=True)

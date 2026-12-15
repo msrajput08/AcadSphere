@@ -158,14 +158,64 @@ export function jump(editor, event) {
   if (t) editor.commands.focus(t.pos + 1, { scrollIntoView: true });
   else toast("The original heading or caption is missing.");
 }
-export function pageNotes() {
-  return [...document.querySelectorAll('.tiptap [data-academic="footnote"]')]
-    .map((x, i) => "<li>" + e(x.dataset.note) + "</li>")
-    .join("");
+// Indent child paragraphs by two spaces per level. Keep existing plain notes
+// readable in old files and in text-only exports. No HTML from the author.
+export function noteBody(text = "") {
+  const root = [],
+    stack = [root];
+  for (const line of text.split("\n")) {
+    const depth = Math.min(
+      4,
+      Math.floor(line.match(/^ */)[0].length / 2),
+      root.length ? stack.length : 0,
+    );
+    if (!depth) {
+      stack.length = 1;
+      root.push(line);
+      continue;
+    }
+    stack.length = depth;
+    const item = [line.slice(depth * 2)];
+    stack.at(-1).push(item);
+    stack.push(item);
+  }
+  function render(items) {
+    let html = "",
+      list = false;
+    for (const item of items) {
+      if (Array.isArray(item)) {
+        if (!list) html += '<ol class="subnotes">';
+        html += "<li>" + render(item) + "</li>";
+        list = true;
+      } else {
+        if (list) html += "</ol>";
+        else if (html) html += "<br>";
+        html += e(item);
+        list = false;
+      }
+    }
+    return html + (list ? "</ol>" : "");
+  }
+  return render(root);
 }
-
-export function endNotes() {
-  return [
-    ...document.querySelectorAll('.tiptap [data-academic="endnote"]'),
-  ].map((x) => x.dataset.note || "");
+export function noteList(editor, kind, edit) {
+  let number = 0;
+  const rows = document.createDocumentFragment();
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name !== "academic" || node.attrs.academic !== kind) return;
+    number++;
+    const row = document.createElement("li");
+    row.innerHTML = noteBody(node.attrs.note);
+    if (editor.isEditable && edit) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "editNote noprint";
+      button.textContent = "Edit";
+      button.setAttribute("aria-label", "Edit " + kind + " " + number);
+      button.onclick = () => edit(kind, { node, pos });
+      row.append(button);
+    }
+    rows.append(row);
+  });
+  return rows;
 }

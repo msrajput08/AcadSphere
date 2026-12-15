@@ -1338,7 +1338,8 @@ li a:not(.btn) {
   margin-left: -1px;
   margin-right: -1px;
 }
-.peerCaret > span {
+.peerCaret::after {
+  content: attr(data-peer);
   position: absolute;
   z-index: 3;
   left: -2px;
@@ -1356,9 +1357,6 @@ li a:not(.btn) {
 #livePeers {
   color: var(--accent);
   overflow-wrap: anywhere;
-}
-.peerCaret > span::after {
-  content: attr(data-peer);
 }
 [data-academic] {
   background: var(--wash);
@@ -1807,4 +1805,18 @@ body.previewing #print {
 }
 .classTrends h4 {
   margin: 16px 0 0;
+}
+.subnotes {
+  margin: 0.25em 0;
+  padding-inline-start: 1.6em;
+  list-style: lower-alpha;
+}
+.subnotes .subnotes {
+  list-style: lower-roman;
+}
+.editNote {
+  min-height: 32px;
+  margin-inline-start: 0.5rem;
+  padding: 0.2rem 0.6rem;
+  font: 500 0.8rem Inter, sans-serif;
 }
