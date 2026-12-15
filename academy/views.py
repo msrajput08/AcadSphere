@@ -277,11 +277,17 @@ def api(r, op):
                 re.fullmatch(r"10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+", doi),
                 "Enter the DOI only.",
             )
-            with urllib.request.urlopen(
+            from .billing import RejectRedirect
+
+            # Keep the outbound request on the fixed Crossref origin.
+            # Refuse redirects and oversized responses before JSON parsing.
+            with urllib.request.build_opener(RejectRedirect).open(
                 "https://api.crossref.org/works/" + urllib.parse.quote(doi, safe=""),
                 timeout=7,
             ) as res:
-                item = json.loads(res.read(2000000))["message"]
+                raw = res.read(2000001)
+                require(len(raw) <= 2000000, "Reference response is too large.")
+                item = json.loads(raw)["message"]
                 require(item["DOI"].lower() == doi.lower())
                 out = {
                     k: item[k]
