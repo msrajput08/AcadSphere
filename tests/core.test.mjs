@@ -121,6 +121,22 @@ assert.deepEqual(
 );
 assert.deepEqual(proposals("At least 500 words. At most 250 words."), []);
 assert.deepEqual(proposals("Maximum 100 words. Maximum 300 words."), []);
+
+{
+  const entries = proposals(
+    "The report must not exceed 1,500 words. Abstract: maximum 250 words. " +
+    "Each answer must be at least 100 words. The document must not be less than 800 words. " +
+    "Never include 2 figures. The report must not exceed 8 pages."
+  );
+  assert.deepEqual(Object.fromEntries(entries.map(({key, value}) => [key, value])), {
+    max: 1500, min: 800, pages: 8,
+  });
+  assert.deepEqual(proposals("Do not use Arial. Avoid 2 tables. Without 3 figures."), []);
+  assert.deepEqual(proposals("Write 2 pages per chapter. Abstract: 150–200 words."), []);
+  assert.equal(proposals("Not to exceed 500 words.")[0].value, 500);
+  console.log("PASS explicit negative bounds and section-scoped requirement filtering");
+}
+
 import { mergeMetadata } from "../web/merge.js";
 {
   const start = {
