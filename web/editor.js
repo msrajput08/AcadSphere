@@ -1515,7 +1515,13 @@ export async function start() {
     Italic: "toggleItalic",
     Underline: "toggleUnderline",
   }))
-    on("#" + id, () => editor.chain().focus()[command]().run());
+    on("#" + id, () => {
+      // Return focus before the click finishes. Deferring it to the next
+      // frame can send the first keystroke after undo to the toolbar.
+      if (!editor.isEditable) return;
+      editor.view.focus();
+      editor.commands[command]();
+    });
   on(
     "#heading",
     (ev) => {

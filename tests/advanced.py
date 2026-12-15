@@ -158,6 +158,19 @@ with sync_playwright() as w:
         len(sheets),
         "pages with 25 matching notes",
     )
+    # No Playwright round trip between click and inspection. A wait until
+    # the following frame would hide a lost first keystroke.
+    focus = p.evaluate(
+        """() => ["Undo2","Redo2","Bold","Italic","Underline"].map(id => {
+        const control=document.getElementById(id)
+        control.focus()
+        if(document.activeElement!==control) throw Error("Unfocusable button "+id)
+        control.click()
+        return [id, document.activeElement.matches(".tiptap")]
+    })"""
+    )
+    assert all(focused for _, focused in focus), focus
+    print("PASS all five toolbar controls return focus in the same event")
     go(p, "/tools/assignment-requirement-checker/")
     scan = Image.new("RGB", (1200, 800), "white")
     ImageDraw.Draw(scan).text(
