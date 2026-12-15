@@ -114,10 +114,17 @@ def teams(u, d):
         )
         Seat.objects.create(user=u, institution=org, role="owner")
     elif op == "accept":
-        invitation = Invitation.objects.select_for_update().get(
-            digest=sha256(field(d, "code").encode()).hexdigest(), expires__gt=now()
+        digest = sha256(field(d, "code").encode()).hexdigest()
+        # All team mutations lock the institution before its invitations.
+        # Resolve the parent without locking, then revalidate after obtaining
+        # the parent lock: a manager may have revoked the invitation meanwhile.
+        institution_id = Invitation.objects.values_list(
+            "institution_id", flat=True
+        ).get(digest=digest, expires__gt=now())
+        org = Institution.objects.select_for_update().get(pk=institution_id)
+        invitation = org.invitation_set.select_for_update().get(
+            digest=digest, expires__gt=now()
         )
-        org = Institution.objects.select_for_update().get(pk=invitation.institution_id)
         require(
             org.seat_set.count()
             < min(org.limit, PLANS[org.user.member.plan].get("seats", 20)),
