@@ -159,3 +159,19 @@ for group, count in (("simulation", 87), ("template", 19)):
     if group == "simulation":
         assert sum(r[2] for r in rows) == 7195
         assert all(r[1].startswith("Simulated") for r in rows)
+
+measurement = json.loads((docs / "performance-dec16.json").read_text())
+assert (
+    measurement["paragraphs"] == 360
+    and measurement["files"] == 24
+    and measurement["storage_delta"] > 0
+)
+from statistics import median
+
+for key, n in (("file_list_ms", 30), ("bridge_redraw_ms", 25), ("editor_input_ms", 25)):
+    assert len(measurement[key]) == n and min(measurement[key]) > 0
+    assert median(measurement[key]) == measurement[key + "_median"]
+assert len(measurement["docx"]) == 3 and all(
+    t["wall_ms"] > 0 and t["cpu_ms"] > 0 and t["rss_kib"] > 0
+    for t in measurement["docx"]
+)

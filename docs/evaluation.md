@@ -87,3 +87,9 @@ Open with the missing angle in a copied graph. Demonstrate the original model, t
 * Ask an instructor to set score bands with one missing value, correct the gap, request a revision from two synthetic learners and inspect the latest submission. Check that the instructor still decides the grade. Compare the anonymized rollup with the [role settings](screenshots/institution-roles.webp).
 
 Collect individual task completion and observed failures separately from automated timings. Do not treat these prompts as completed participant studies.
+
+## Additional walkthrough · 16 December 2026
+
+Use a synthetic instructor account. Connect the example course, open Academic departments and create Physics. Use Assign classes to link the course. Compare the received and graded counts while the existing attempt awaits revision. Download the totals and confirm the roster is absent. Use the [mobile view](screenshots/department-mobile.webp) for the same check.
+
+In the report editor, add a section break before an appendix. Under Layout, give the appendix a separate left margin, Letter paper and a header containing {title}. Preview both sizes. In a locally entitled test account, export a [research bundle](screenshots/research-bundle.webp). Compare its table data with the report. On the checker, import a labeled rubric and choose its review phrases. Follow the evidence link for a first-author/year citation, then compare the original publication before accepting a reference. The demonstration has no payment step.

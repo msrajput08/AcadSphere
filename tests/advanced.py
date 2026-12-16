@@ -139,7 +139,7 @@ with sync_playwright() as w:
         "el=>el.style.paddingLeft==='31mm'&&el.style.paddingRight==='17.5mm'"
     )
     p.locator(".printPage").last.scroll_into_view_if_needed()
-    shot(p, "section-geometry")
+    shot(p, "mixed-page-boundary")
     p.pdf(path=out / "sections.pdf", prefer_css_page_size=True, print_background=True)
     import sys, subprocess
 
