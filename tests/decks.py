@@ -102,7 +102,26 @@ def exercise(browser, a, c):
     )
     c.context.set_offline(True)
     c.fill("#notes", "Pending after access change")
+    # Simulate the owner's response arriving later than a whole poll interval.
+    # A collaborator sees the revocation while the owner must keep control.
+    a.evaluate("""()=>{
+      const original=window.fetch;
+      window.afterRotation=0;
+      window.fetch=async(...args)=>{
+        const route=String(args[0]);
+        if(window.rotating && route.includes('/api/sync')) window.afterRotation++;
+        const result=await original(...args);
+        if(route.includes('/api/files') && JSON.parse(args[1].body).action==='share'){
+          window.rotating=true;
+          await new Promise(resolve=>setTimeout(resolve,1450));
+          window.rotating=false;
+        }
+        return result;
+      };
+    }""")
     share("private")
+    assert a.evaluate("window.afterRotation===0")
+    assert a.is_visible("#Share2") and a.locator(".stage .tiptap").is_editable()
     c.context.set_offline(False)
     c.wait_for_selector("#keepLocal")
     assert c.locator("#notes").evaluate("n=>n.readOnly")

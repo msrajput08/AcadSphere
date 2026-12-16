@@ -1530,8 +1530,18 @@ async function share() {
       throw Error(
         "Save your changes or reopen the shared document before changing access.",
       );
-    let x = await files("share", { id, ...d });
+    // A slow permission response can arrive after an old poll observes the
+    // newly private file. Drain writes and stop polling before rotating.
     live?.stop();
+    let x;
+    try {
+      x = await files("share", { id, ...d, revision: file.revision });
+    } catch (error) {
+      pauseSharedDraft(
+        "Could not confirm sharing permissions. Reopen this file to check its access.",
+      );
+      throw error;
+    }
     file.link = x.link;
     file.mode = d.access;
     await beginLive();
