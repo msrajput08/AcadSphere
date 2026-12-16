@@ -384,3 +384,41 @@ import { citationChecks, rubricEvidence } from "../web/evidence.js";
     "PASS all-side and individual margin evidence, conflicting values withheld",
   );
 }
+
+import { compareBriefs } from "../web/brief.js";
+{
+  const a = {
+    name: "rubric.pdf",
+    text: "At least 1,200 words. Submit as PDF. All margins: 25 mm. Include 2 figures.",
+  };
+  const b = {
+    name: "school.txt",
+    text: "At most 850 words. Submit as DOCX. Right margin: 2 cm. Include 2 figures.",
+  };
+  const result = compareBriefs([a, b]);
+  assert.deepEqual(
+    result.list.map((x) => x.key),
+    ["figures"],
+  );
+  assert.match(result.list[0].source, /rubric\.pdf.*school\.txt/);
+  assert.deepEqual(result.conflicts.sort(), [
+    "format",
+    "margin",
+    "max",
+    "min",
+    "rightMargin",
+  ]);
+  assert.deepEqual(
+    compareBriefs([
+      { text: "At most 50 words. At most 70 words." },
+      { text: "At most 50 words." },
+    ]).list,
+    [],
+  );
+  assert.throws(() => compareBriefs(Array(6).fill(a)));
+  assert.equal(compareBriefs([a, { text: "x".repeat(50001) }]).limited, true);
+  assert.deepEqual(compareBriefs([a, { text: "row\n".repeat(601) }]).list, []);
+  console.log(
+    "PASS combined brief provenance, overlapping guidance, size and conflict boundaries",
+  );
+}

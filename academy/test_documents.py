@@ -205,3 +205,14 @@ class DocumentTests(SimpleTestCase):
             body.select_one("ul [data-academic=footnote]")["data-note"], "Dry basis"
         )
         self.assertEqual(body.find_all("p")[-1].text, "Conclusion")
+
+
+class LanguageBounds(SimpleTestCase):
+    def test_reject_unsupported_languages_before_recognition(self):
+        from .documents import read_pdf, ScanOCR
+
+        for code in ("eng+fra", "../eng", "  eng", 1, [], None, "en"):
+            with self.assertRaises(ValueError):
+                read_pdf(b"", code)
+            with self.assertRaises(ValueError):
+                ScanOCR(code)

@@ -231,9 +231,22 @@ export const readFile = (file) =>
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
-export async function convert(file) {
+export const scanLanguages = [
+  ["eng", "English"],
+  ["hin", "Hindi · हिन्दी"],
+  ["mar", "Marathi · मराठी"],
+  ["deu", "German · Deutsch"],
+  ["fra", "French · Français"],
+  ["spa", "Spanish · Español"],
+];
+export const scanField = (key) =>
+  select(key, "Language for scanned PDF pages", scanLanguages, "eng");
+export const scanLabel = (body) =>
+  scanLanguages.find(([code]) => code === body.ocrLanguage)?.[1] || "English";
+export async function convert(file, ocrLanguage = "eng") {
   return api("convert", {
     action: "import",
+    ocrLanguage,
     ext: file.name.split(".").pop().toLowerCase(),
     data: (await readFile(file)).split(",")[1],
   });

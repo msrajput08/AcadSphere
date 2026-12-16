@@ -1,7 +1,7 @@
 import { citationChecks, rubricEvidence, lineLocator } from "./evidence.js";
 import { collectFindings } from "./insights.js";
 import { bands, achievement } from "./bands.js";
-import { proposals } from "./brief.js";
+import { compareBriefs } from "./brief.js";
 import { progress } from "./progress.js";
 import {
   $,
@@ -29,6 +29,8 @@ import {
   catalog,
   query,
   convert,
+  scanField,
+  scanLabel,
   icon,
   icons,
 } from "./ui.js";
@@ -103,7 +105,8 @@ const rules = (r = {}) =>
   "</div>";
 function scanNotice(body) {
   return (
-    "English OCR · " +
+    scanLabel(body) +
+    " OCR · " +
     body.ocr
       .map(
         ({ page, confidence, recognized }) =>
@@ -531,8 +534,15 @@ function checker() {
     form(
       "rules",
       "<details><summary>Read instructions or rubric</summary>" +
-        field("brief", "Upload a brief (text, Word or PDF)", "", "file") +
-        '<p>Review the extracted text and enter explicit requirements below. Choose only suggestions that match the brief. Check for exceptions, conflicting limits and optional sections.</p><div id="candidates" class="stack"></div><div class="scroll" id="brief"></div></details>' +
+        scanField("briefLanguage") +
+        field(
+          "brief",
+          "Choose up to five briefs or rubrics",
+          "",
+          "file",
+          'multiple accept=".txt,.docx,.pdf,.md"',
+        ) +
+        '<p>Review the extracted text and enter explicit requirements below. Choose only suggestions that match the brief. Check for exceptions, conflicting limits and optional sections.</p><div role="status" id="briefStatus"></div><div id="candidates" class="stack"></div><details><summary>Extracted source text</summary><div class="scroll" id="brief"></div></details></details>' +
         rules(r) +
         "<details><summary>Locate rubric evidence</summary><small>List up to 60 criterion names or key phrases. Matches point to text for your review. They never award marks.</small>" +
         field(
@@ -548,6 +558,7 @@ function checker() {
     '</div><div class="panel stack"><h2>' +
     e(body.title || "Your work") +
     "</h2>" +
+    scanField("draftLanguage") +
     field(
       "file",
       "Import a copy",
@@ -584,63 +595,123 @@ function checker() {
       $("[name=work]").value,
     );
   };
-  on(
-    "[name=brief]",
-    async (ev) => {
-      const selected = ev.target.files[0];
-      if (!selected) return;
-      $("#brief").textContent = "Reading instructions…";
-      $("#candidates").replaceChildren();
-      const imported = await convert(selected).catch((err) => {
-        if (selected !== ev.target.files[0]) return;
-        $("#brief").textContent = err.message;
-        throw err;
+  let generation = 0;
+  const readBriefs = async () => {
+    const tag = ++generation,
+      selected = Array.from($("[name=brief]").files);
+    const status = $("#briefStatus"),
+      extracted = $("#brief"),
+      candidates = $("#candidates");
+    const language = $("[name=briefLanguage]").value;
+    status.textContent = "";
+    extracted.replaceChildren();
+    candidates.replaceChildren();
+    candidates.onclick = null;
+    if (!selected.length) return;
+    if (selected.length > 5) {
+      status.textContent = "Choose at most five documents together.";
+      return;
+    }
+    const documents = [];
+    for (const [index, file] of selected.entries()) {
+      status.textContent =
+        "Reading " + (index + 1) + " of " + selected.length + "…";
+      let imported;
+      try {
+        imported = await convert(file, language);
+      } catch (error) {
+        if (tag === generation)
+          status.textContent =
+            "Could not read " +
+            file.name +
+            ". No suggestions applied. " +
+            error.message;
+        return;
+      }
+      if (tag !== generation || !status.isConnected) return;
+      const text = textOf(imported.html);
+      documents.push({
+        text,
+        name: index + 1 + ". " + file.name,
+        notice: imported.ocr?.length ? scanNotice(imported) : "",
       });
-      if (!imported || selected !== ev.target.files[0]) return;
-      $("#brief").textContent = textOf(imported.html);
-      let list = proposals($("#brief").textContent);
-      $("#candidates").innerHTML =
-        list
-          .map(
-            (x, i) =>
-              '<div class="item"><small>' +
-              e(x.source) +
-              '</small><br><button type="button" data-proposal="' +
-              i +
-              '">Apply ' +
-              e(
-                x.allSides
-                  ? "all margins (mm)"
-                  : x.key.replace(/Margin$/, " margin (mm)"),
-              ) +
-              " · " +
-              e(String(x.value)) +
-              "</button></div>",
-          )
-          .join("") || "<small>No clear rules found. Enter them below.</small>";
-      if (imported.ocr?.length)
-        $("#brief").textContent =
-          scanNotice(imported) + "\n" + $("#brief").textContent;
-      $("#candidates").onclick = (event) => {
-        const btn = event.target.closest("[data-proposal]");
-        if (!btn) return;
-        let x = list[+btn.dataset.proposal];
-        $("#rules").elements[x.key].value = x.value;
-        if (x.allSides)
-          for (const side of ["top", "right", "bottom"])
-            $("#rules").elements[side + "Margin"].value = x.value;
-        for (let b of $("#candidates").querySelectorAll("button"))
-          if (list[+b.dataset.proposal].key === x.key) b.disabled = false;
-        btn.disabled = true;
-        try {
-          run();
-        } catch (error) {
-          toast(error.message);
-        }
-      };
+    }
+    extracted.textContent = documents
+      .map((d) => [d.name, d.notice, d.text].filter(Boolean).join("\n"))
+      .join("\n\n");
+    const { list, conflicts, limited } = compareBriefs(documents);
+    status.textContent = [
+      documents.length +
+        " source" +
+        (documents.length === 1 ? "" : "s") +
+        " read.",
+      ...documents
+        .filter((d) => d.notice)
+        .map((d) => d.name + " · " + d.notice),
+      limited
+        ? "Extraction exceeds the review limit. Check the full text manually."
+        : "",
+      conflicts.length
+        ? "Conflicting instructions withheld. Review " +
+          conflicts.join(", ") +
+          "."
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    $("#candidates").innerHTML =
+      list
+        .map(
+          (x, i) =>
+            '<div class="item"><small>' +
+            e(x.source) +
+            '</small><br><button type="button" data-proposal="' +
+            i +
+            '">Apply ' +
+            e(
+              x.allSides
+                ? "all margins (mm)"
+                : x.key.replace(/Margin$/, " margin (mm)"),
+            ) +
+            " · " +
+            e(String(x.value)) +
+            "</button></div>",
+        )
+        .join("") || "<small>No clear rules found. Enter them below.</small>";
+    $("#candidates").onclick = (event) => {
+      const btn = event.target.closest("[data-proposal]");
+      if (!btn) return;
+      let x = list[+btn.dataset.proposal];
+      $("#rules").elements[x.key].value = x.value;
+      if (x.allSides)
+        for (const side of ["top", "right", "bottom"])
+          $("#rules").elements[side + "Margin"].value = x.value;
+      for (let b of $("#candidates").querySelectorAll("button"))
+        if (list[+b.dataset.proposal].key === x.key) b.disabled = false;
+      btn.disabled = true;
+      try {
+        run();
+      } catch (error) {
+        toast(error.message);
+      }
+    };
+  };
+  on("[name=brief]", readBriefs, "change");
+  on(
+    "[name=briefLanguage]",
+    () => {
+      if ($("[name=brief]").files.length) {
+        generation++;
+        $("[name=brief]").value = "";
+        $("#brief").replaceChildren();
+        $("#candidates").replaceChildren();
+        $("#briefStatus").textContent =
+          "Select the documents again to use this language.";
+      }
     },
     "change",
   );
+
   on(
     "[name=file]",
     async (ev) => {
@@ -648,11 +719,13 @@ function checker() {
       if (!f) return;
       $("#findings").textContent = "Reading your document…";
       const original = $("[name=work]").value;
-      const imported = await convert(f).catch((err) => {
-        $("#findings").textContent =
-          "Import failed. Your previous text is unchanged. " + err.message;
-        throw err;
-      });
+      const imported = await convert(f, $("[name=draftLanguage]").value).catch(
+        (err) => {
+          $("#findings").textContent =
+            "Import failed. Your previous text is unchanged. " + err.message;
+          throw err;
+        },
+      );
       if (f !== ev.target.files[0] || original !== $("[name=work]").value)
         return;
       body = {

@@ -45,6 +45,8 @@ import {
   query,
   readFile,
   convert,
+  scanField,
+  scanLabel,
   transfer,
   take,
   options,
@@ -1061,7 +1063,7 @@ function insertMenu() {
 async function loadImport() {
   ask(
     "Import a working copy",
-    "<p>Extract text and simple tables. Layout, equations, media and comments can be lost. English OCR runs for up to eight scanned pages. Check symbols and numbers. Keep your original.</p>" +
+    "<p>Extract text and simple tables. Layout, equations, media and comments can be lost. Select a language for up to eight scanned pages per PDF. Check symbols and numbers. Keep your original.</p>" +
       field(
         "file",
         "File up to 4.5 MB",
@@ -1069,9 +1071,10 @@ async function loadImport() {
         "file",
         'required accept=".docx,.pdf,.pptx,.md,.html,.txt,.csv,.xlsx"',
       ) +
+      scanField("scanLanguage") +
       select("mode", "Placement", ["Append", "Replace"]),
     async (d, f) => {
-      const a = await convert(f.elements.file.files[0]);
+      const a = await convert(f.elements.file.files[0], d.scanLanguage);
       let report = $("#importNotice");
       if (!report) {
         report = document.createElement("p");
@@ -1082,7 +1085,8 @@ async function loadImport() {
       }
       report.textContent = [
         a.ocr?.length
-          ? "English OCR on pages " +
+          ? scanLabel(a) +
+            " OCR on pages " +
             a.ocr
               .map(
                 (x) =>

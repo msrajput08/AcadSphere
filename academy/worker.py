@@ -78,7 +78,7 @@ def para(text, tag="p"):
     return f"<{tag}>" + e(text) + f"</{tag}>"
 
 
-def unpack(ext, data):
+def unpack(ext, data, language="eng"):
     if len(data) > 4500000:
         raise ValueError
     stream = io.BytesIO(data)
@@ -417,7 +417,7 @@ def unpack(ext, data):
             html="<hr>".join(x["html"] for x in slides),
         )
     if ext == "pdf":
-        return read_pdf(data)
+        return read_pdf(data, language)
     if ext in ("csv", "xlsx"):
         if ext == "csv":
             rows = csv.reader(io.StringIO(data.decode("utf-8-sig")))
@@ -1011,7 +1011,11 @@ if __name__ == "__main__":
     args = json.load(sys.stdin)
     if sys.argv[1] == "import":
         out = json.dumps(
-            unpack(args["ext"], base64.b64decode(args["data"], validate=True)),
+            unpack(
+                args["ext"],
+                base64.b64decode(args["data"], validate=True),
+                args.get("ocrLanguage", "eng"),
+            ),
             allow_nan=False,
         ).encode()
     elif sys.argv[1] == "chem":

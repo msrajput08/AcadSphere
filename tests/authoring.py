@@ -327,3 +327,32 @@ print(" ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(sys.stdin
     print(
         "PASS rubric CSV, spreadsheet-safe text, complete A4 PDF and invalid score rejection"
     )
+    go(p, "/tools/assignment-requirement-checker/")
+    p.locator("#rules summary").first.click()
+    p.select_option("[name=briefLanguage]", "hin")
+    documents = [
+        {
+            "name": "rubric.txt",
+            "mimeType": "text/plain",
+            "buffer": b"At least 900 words. Submit as DOCX. Include 2 figures.",
+        },
+        {
+            "name": "policy.txt",
+            "mimeType": "text/plain",
+            "buffer": b"Maximum 700 words. Submit as PDF. Include 2 figures.",
+        },
+    ]
+    p.set_input_files("[name=brief]", documents)
+    expect(p.locator("#briefStatus")).to_contain_text("Conflicting instructions")
+    assert p.locator("[data-proposal]").count() == 1
+    assert all(d["name"] in p.inner_text("#candidates") for d in documents)
+    p.click("[data-proposal]")
+    assert p.input_value("[name=figures]") == "2" and p.input_value("[name=min]") == "0"
+    shot(p, "multiple-guidelines")
+    p.set_input_files("[name=brief]", documents * 3)
+    expect(p.locator("#briefStatus")).to_contain_text("at most five")
+    assert not p.locator("[data-proposal]").count()
+    assert not errors, errors
+    print(
+        "PASS two-source conflicts, provenance, opt-in controls and five-document boundary"
+    )

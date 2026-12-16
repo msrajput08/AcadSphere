@@ -74,3 +74,6 @@ for attempt in {1..10}; do
 done
 docker exec -e CONVERT_SOCKET=/srv/convert/study.sock "$converter" python -c 'from academy.convert_service import dispatch; import json; assert b"Hello" in dispatch("import",json.dumps(dict(ext="txt",data="SGVsbG8=")).encode())'
 echo "Isolated converter round trip passed"
+
+# The short-lived worker must find every language in the offline image.
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m --cap-drop ALL --security-opt no-new-privileges --entrypoint python studyquire:ci -c "import runpy;runpy.run_path('tests/scan_languages.py')"

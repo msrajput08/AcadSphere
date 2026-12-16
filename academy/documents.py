@@ -62,9 +62,14 @@ def inspect_office(archive):
                 raise ValueError
 
 
-class EnglishOCR:
-    # One API object per short-lived worker. No caller-selected models or command execution.
-    def __init__(self):
+OCR_LANGUAGES = ("eng", "hin", "mar", "fra", "spa", "deu")
+
+
+class ScanOCR:
+    # Allow a single packaged recognition model per short-lived conversion.
+    def __init__(self, language):
+        if language not in OCR_LANGUAGES:
+            raise ValueError
         lib = c.CDLL("libtesseract.so.5")
         ptr = c.c_void_p
 
@@ -84,8 +89,10 @@ class EnglishOCR:
         self.confidence = fn("BaseAPIMeanTextConf", c.c_int, ptr)
         self.clear = fn("BaseAPIClear", None, ptr)
         if not self.handle or fn("BaseAPIInit3", c.c_int, ptr, c.c_char_p, c.c_char_p)(
-            self.handle, None, b"eng"
+            self.handle, None, language.encode("ascii")
         ):
+            if self.handle:
+                self.delete(self.handle)
             raise ValueError
 
     def read(self, page):
@@ -117,7 +124,9 @@ class EnglishOCR:
             bitmap.close()
 
 
-def read_pdf(data):
+def read_pdf(data, language="eng"):
+    if language not in OCR_LANGUAGES:
+        raise ValueError
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(data))
@@ -162,7 +171,7 @@ def read_pdf(data):
     if blank:
         import pypdfium2 as pdfium
 
-        ocr = EnglishOCR()
+        ocr = ScanOCR(language)
         try:
             with pdfium.PdfDocument(data) as doc:
                 if len(doc) != len(pages):
@@ -190,6 +199,7 @@ def read_pdf(data):
         ),
         pages=len(pages),
         ocr=report,
+        ocrLanguage=language if blank else None,
     )
 
 

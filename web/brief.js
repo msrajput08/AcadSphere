@@ -1,17 +1,11 @@
 // Deliberately conservative. Never silently convert ambiguous prose into a grade.
-export function proposals(input) {
+function candidates(input) {
   const values = [],
     add = (key, value, source) => {
-      if (
-        value !== undefined &&
-        !values.some((x) => x.key === key && x.value === value)
-      )
+      if (value !== undefined && values.length < 5000)
         values.push({ key, value, source: source.slice(0, 320) });
     };
-  for (const line of input
-    .slice(0, 50000)
-    .split(/[\n;]+|(?<=\.)\s+/)
-    .slice(0, 600)) {
+  for (const line of input.slice(0, 50000).split(lines).slice(0, 600)) {
     if (
       /\b(optional|examples?|recommended|need not|not required|do not|may|can use|no need)\b/i.test(
         line,
@@ -185,19 +179,47 @@ export function proposals(input) {
       add(m[2].toLowerCase().replace(/s?$/, "s"), +m[1], line);
     }
   }
+  return values;
+}
+
+const lines = /[\n;]+|(?<=\.)\s+/;
+export function compareBriefs(documents) {
+  if (!Array.isArray(documents) || documents.length > 5)
+    throw Error("Choose at most five documents.");
+  const merged = new Map();
+  for (const doc of documents) {
+    if (doc.text.length > 50000 || doc.text.split(lines, 601).length > 600)
+      return { list: [], conflicts: [], limited: true };
+    for (const item of candidates(doc.text)) {
+      const id = JSON.stringify([item.key, item.value, !!item.allSides]);
+      const label = doc.name ? doc.name + " · " + item.source : item.source;
+      if (merged.has(id)) merged.get(id).source += " / " + label;
+      else merged.set(id, { ...item, source: label });
+    }
+  }
+  const values = Array.from(merged.values());
+  const conflicts = new Set();
   const mixedMargin =
     values.some((x) => x.allSides) &&
     values.filter((x) => /margin$/i.test(x.key)).length > 1;
-  const keys = new Map();
-  for (const item of values) keys.set(item.key, (keys.get(item.key) || 0) + 1);
-  const low = values.find((x) => x.key === "min"),
-    high = values.find((x) => x.key === "max");
-  return values
-    .filter(
-      (item) =>
-        keys.get(item.key) === 1 &&
-        !(mixedMargin && /margin$/i.test(item.key)) &&
-        !(["min", "max"].includes(item.key) && low?.value > high?.value),
-    )
-    .slice(0, 40);
+  const seen = new Set();
+  for (const item of values) {
+    if (seen.has(item.key) || (mixedMargin && /margin$/i.test(item.key)))
+      conflicts.add(item.key);
+    seen.add(item.key);
+  }
+  const lows = values.filter((x) => x.key === "min"),
+    highs = values.filter((x) => x.key === "max");
+  if (lows.some((x) => highs.some((y) => x.value > y.value))) {
+    conflicts.add("min");
+    conflicts.add("max");
+  }
+  return {
+    list: values.filter((item) => !conflicts.has(item.key)).slice(0, 40),
+    conflicts: Array.from(conflicts),
+    limited: false,
+  };
+}
+export function proposals(input) {
+  return compareBriefs([{ text: input }]).list;
 }
