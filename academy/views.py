@@ -244,7 +244,7 @@ def worker(op, d):
     ext = d.get("format")
     require(op in ["chem", "import", "export"])
     if op == "export":
-        require(ext in ("docx", "pptx", "html", "md"))
+        require(ext in ("docx", "pptx", "html", "md", "zip"))
     from .convert_service import dispatch
     from .scan import Rejected
 
@@ -351,6 +351,17 @@ def api(r, op):
 
             require(d["action"] in ("import", "export"))
             plan = licensed(r.user.member) if r.user.is_authenticated else "free"
+            if d["action"] == "export" and d.get("format") == "zip":
+                if (
+                    not r.user.is_authenticated
+                    or not catalog_plans()[plan]["research_export"]
+                ):
+                    return JsonResponse(
+                        {
+                            "error": "Research bundles are unavailable with this account. You can still export individual formats."
+                        },
+                        status=403,
+                    )
             if not budget(r.quota_identity, plan, reserve=True):
                 return JsonResponse(
                     {

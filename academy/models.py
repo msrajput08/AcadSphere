@@ -311,6 +311,7 @@ class PlanPolicy(m.Model):
         validators=[MinValueValidator(1), MaxValueValidator(50)],
     )
     progress = m.BooleanField("Progress analytics", null=True, blank=True)
+    research_export = m.BooleanField("Research export bundle", null=True, blank=True)
     organizations = m.PositiveIntegerField(
         blank=True, null=True, validators=[MaxValueValidator(100)]
     )
@@ -347,6 +348,7 @@ class PlanPolicy(m.Model):
                 "profiles",
                 "return_batch",
                 "progress",
+                "research_export",
                 "organizations",
                 "seats",
                 "usd",

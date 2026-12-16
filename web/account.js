@@ -378,6 +378,10 @@ export async function start() {
             ["File storage", p.storage + " MB"],
             ["Classes", p.classes],
             ["Account styles", p.profiles],
+            [
+              "Research bundle",
+              p.research_export ? "Included" : "Individual exports",
+            ],
             ["Personal progress", p.progress ? "Included" : "Class view only"],
             ["Returns per batch", p.return_batch],
             ["Daily conversion attempts", p.conversions],

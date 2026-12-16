@@ -28,6 +28,7 @@ for name, default in {
 }.items():
     PLANS[name].setdefault("conversions", default)
     PLANS[name].setdefault("progress", name != "free")
+    PLANS[name].setdefault("research_export", name != "free")
     PLANS[name].setdefault(
         "profiles", {"free": 0, "student": 10, "teacher": 25, "institution": 40}[name]
     )

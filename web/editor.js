@@ -1234,16 +1234,27 @@ async function loadImport() {
 }
 async function exportFile() {
   let body = snapshot();
+  const bundle = !slides && user && plans[user.benefit]?.research_export;
   modal(
     "Export a copy",
     '<p>Use print preview to save a PDF. Word supports basic fractions, roots and scripts. Complex TeX and slide equations export as source text. Review layout before submitting. PowerPoint splits long slides, images and tables across slides. Notes stay on the first part. The exported deck can have up to 120 slides.</p><div class="actions">' +
-      (slides ? ["pptx", "pdf"] : ["docx", "pdf", "md", "txt", "html"])
+      (slides
+        ? ["pptx", "pdf"]
+        : ["docx", "pdf", "md", "txt", "html", ...(bundle ? ["zip"] : [])]
+      )
         .map(
           (v) =>
-            '<button data-export="' + v + '">' + v.toUpperCase() + "</button>",
+            '<button data-export="' +
+            v +
+            '">' +
+            (v === "zip" ? "Research bundle (ZIP)" : v.toUpperCase()) +
+            "</button>",
         )
         .join("") +
-      "</div>",
+      "</div>" +
+      (bundle
+        ? "<p>One conversion creates an editable Word report, Markdown copy, linked sources, extracted tables and a checksum manifest. Review sensitive data before sharing.</p>"
+        : ""),
   );
   all("[data-export]").forEach((b) =>
     on(b, async () => {

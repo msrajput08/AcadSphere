@@ -61,6 +61,20 @@ with sync_playwright() as w:
         assert p.input_value("[name=margin]") == "23"
         assert p.input_value("[name=paper]") == "Letter"
         shot(p, "academic-format-profiles")
+        p.keyboard.press("Escape")
+        p.locator(".tiptap").evaluate(
+            """el=>el.editor.commands.setContent('<h2>Results</h2><p>Thermal measurements</p><table><tr><th>Trial</th><th>Temperature</th></tr><tr><td>1</td><td>301 K</td></tr></table>')"""
+        )
+        p.click("#export")
+        shot(p, "research-bundle")
+        with p.expect_download() as download:
+            p.click("[data-export=zip]")
+        path = out / "research-example.zip"
+        download.value.save_as(path)
+        with zipfile.ZipFile(path) as study:
+            assert b"Thermal measurements" in study.read("report.md")
+            assert json.loads(study.read("tables.json"))[0]["rows"][1][1] == "301 K"
+        print("PASS entitled Word, Markdown, reference and data bundle")
     finally:
         set_plan("free", "canceled")
     open_styles()

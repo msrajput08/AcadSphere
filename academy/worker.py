@@ -578,8 +578,71 @@ def picture(x):
     return buf
 
 
+def research_bundle(d):
+    """One bounded conversion. Never include credentials, draft history or share links."""
+    import hashlib
+
+    if d.get("slides") or not isinstance(d.get("html"), str):
+        raise ValueError
+    refs = d.get("refs", [])
+    if (
+        not isinstance(refs, list)
+        or len(refs) > 1000
+        or not all(isinstance(entry, dict) for entry in refs)
+    ):
+        raise ValueError
+    contents = {}
+    # Do not serialize application-only source fields or file metadata.
+    keys = set(
+        "id type title author editor issued DOI ISBN ISSN URL publisher container-title volume issue page publisher-place accessed language edition".split()
+    )
+    contents["references.json"] = json.dumps(
+        [{k: v for k, v in entry.items() if k in keys} for entry in refs],
+        ensure_ascii=False,
+        allow_nan=False,
+        indent=2,
+    ).encode()
+    document = soup(d["html"])
+    tables = []
+    for obj in document.find_all("table"):
+        if len(tables) >= 100:
+            raise ValueError
+        rows, merges = table_grid(obj)
+        tables.append({"rows": rows, "merged_cells": merges})
+    contents["tables.json"] = json.dumps(
+        tables, ensure_ascii=False, allow_nan=False, indent=2
+    ).encode()
+    contents["report.docx"] = export(dict(d, format="docx"))
+    contents["report.md"] = export(dict(d, format="md"))
+    if sum(map(len, contents.values())) > 12000000:
+        raise ValueError
+    manifest = {
+        "schema": 1,
+        "title": str(d["title"])[:255],
+        "linkedSources": len(refs),
+        "tables": len(tables),
+        "scope": "Tables are extracted cell text. Merged rectangles use zero-based row and column indices. References include linked records only. Review equations, fields and layout against the original.",
+        "files": {
+            k: {"bytes": len(v), "sha256": hashlib.sha256(v).hexdigest()}
+            for k, v in contents.items()
+        },
+    }
+    contents["manifest.json"] = json.dumps(
+        manifest, ensure_ascii=False, indent=2
+    ).encode()
+    output = io.BytesIO()
+    with zipfile.ZipFile(
+        output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=4
+    ) as archive:
+        for key, body in contents.items():
+            archive.writestr(key, body)
+    return output.getvalue()
+
+
 def export(d):
     ext = d["format"]
+    if ext == "zip":
+        return research_bundle(d)
     buf = io.BytesIO()
     layout = d.get("layout", {})
     s = (

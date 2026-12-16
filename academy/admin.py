@@ -269,6 +269,7 @@ class Plans(admin.ModelAdmin):
         "progress",
         "profiles",
         "return_batch",
+        "research_export",
         "usd",
         "inr",
     )
