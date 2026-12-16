@@ -44,6 +44,10 @@ for n, count in enumerate(expected, 1):
     assert len(rows) == count, path
     for i, line in enumerate(rows, 1):
         fields = [s.strip() for s in line.strip("|").split("|")]
+        assert len(fields) == 7 and all(fields), line
+        dependency = fields.pop()
+        if fields[2] == "External":
+            assert dependency != "None for local verification", line
         assert len(fields) == 6 and all(fields), line
         key, requirement, status, source, evidence, limits = fields
         assert key == f"{n:02}.{i:03}", line
@@ -132,3 +136,26 @@ assert max(max(v["events"]) for v in runs) == 392
 assert max(v["cls"] for v in runs) < 0.002
 for v in runs[-3:]:
     assert [entry["duration"] for entry in v["timings"]] == v["events"]
+
+current = json.loads((docs / "browser-dec16.json").read_text())
+views = current["checks"]
+assert len(views) == 210 and not current["errors"]
+assert len({(v["path"], v["width"], v["theme"]) for v in views}) == len(views)
+assert sum("axe" in v for v in views) == 140
+assert sum("themeRoundTripChange" in v for v in views) == 39
+assert all(
+    v["overflow"] == 0 and not v.get("axe") and v.get("themeRoundTripChange", 0) < 0.02
+    for v in views
+)
+for group, count in (("simulation", 87), ("template", 19)):
+    rows = json.loads((docs / (group + "-exports.json")).read_text())
+    expected_paths = {
+        x["slug"]
+        for x in urls
+        if x["slug"].startswith("/" + group + "s/") and x["slug"].count("/") > 2
+    }
+    assert {r[0] for r in rows} == expected_paths and len(rows) == count
+    assert all(all(n > 0 for n in r[2:]) for r in rows)
+    if group == "simulation":
+        assert sum(r[2] for r in rows) == 7195
+        assert all(r[1].startswith("Simulated") for r in rows)
