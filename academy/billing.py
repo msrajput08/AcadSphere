@@ -372,6 +372,42 @@ def apply_event(obj):
     )
 
 
+def signature_matches(header, body, current, instant):
+    # Accept several signatures during rotation, never multiple timestamps.
+    if not current or len(header) > 2048:
+        return False
+    parts = [v.strip() for v in header.split(";")]
+    stamps = [v[3:] for v in parts if v.startswith("ts=")]
+    signatures = [v[3:] for v in parts if v.startswith("h1=")]
+    if (
+        len(stamps) != 1
+        or not stamps[0].isascii()
+        or not stamps[0].isdigit()
+        or abs(instant - int(stamps[0])) > 60
+    ):
+        return False
+    keys = [current]
+    prior = os.getenv("PADDLE_WEBHOOK_PREVIOUS_SECRET")
+    deadline = os.getenv("PADDLE_WEBHOOK_PREVIOUS_UNTIL", "")
+    if (
+        prior
+        and deadline.isascii()
+        and deadline.isdigit()
+        and len(deadline) <= 12
+        and instant < int(deadline) <= instant + 86400
+    ):
+        keys.append(prior)
+    signed = stamps[0].encode() + b":" + body
+    return any(
+        token.isascii()
+        and hmac.compare_digest(
+            token, hmac.digest(key.encode(), signed, "sha256").hex()
+        )
+        for key in keys
+        for token in signatures
+    )
+
+
 @csrf_exempt
 @transaction.atomic
 def webhook(r):
@@ -383,13 +419,8 @@ def webhook(r):
     if not key or r.method != "POST":
         return HttpResponse(status=403)
     try:
-        parts = r.headers["Paddle-Signature"].split(";")
-        ts = next(x[3:] for x in parts if x.startswith("ts="))
-        signature = hmac.digest(
-            key.encode(), ts.encode() + b":" + r.body, "sha256"
-        ).hex()
-        if abs(time.time() - int(ts)) > 60 or not any(
-            hmac.compare_digest(x, "h1=" + signature) for x in parts
+        if not signature_matches(
+            r.headers.get("Paddle-Signature", ""), r.body, key, time.time()
         ):
             return HttpResponse(status=403)
         obj = json.loads(r.body)

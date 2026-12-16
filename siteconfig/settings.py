@@ -20,6 +20,16 @@ import os, secrets
 
 env = os.environ.get
 DEBUG = env("APP_ENV", "local") == "local"
+# Preview environments are private by default. No wildcard signup.
+EVALUATION_USERS = (
+    None
+    if DEBUG
+    else frozenset(
+        x.strip().casefold()
+        for x in env("EVALUATION_USERS", "").split(",")
+        if x.strip() and "@" in x
+    )
+)
 ORIGIN = env("ORIGIN", "http://127.0.0.1:8000").rstrip("/")
 from urllib.parse import urlsplit
 

@@ -45,7 +45,16 @@ def profile(u):
     )
 
 
+def check_evaluator(email):
+    if settings.EVALUATION_USERS is not None:
+        require(
+            email.casefold() in settings.EVALUATION_USERS,
+            "Private evaluation. Use an approved test account.",
+        )
+
+
 def sign_in(r, u):
+    check_evaluator(u.email)
     require(u.is_active and not u.is_staff and not u.is_superuser)
     login(r, u)
     if not r.session.session_key:
@@ -72,6 +81,7 @@ def auth(r, d):
     if op == "verify" or op == "reset":
         u = User.objects.select_for_update().get(id=int(d["uid"]))
         require(not u.is_staff and not u.is_superuser)
+        check_evaluator(u.email)
         require(tokens.check_token(u, d["token"]), "Link expired or already used.")
         if op == "reset":
             require(u.is_active)
@@ -93,6 +103,7 @@ def auth(r, d):
     if op in ("register", "login", "forgot"):
         email = field(d, "email", 150).lower()
         validate_email(email)
+        check_evaluator(email)
         if op == "login":
             u = authenticate(r, username=email, password=pw)
             require(
@@ -103,7 +114,7 @@ def auth(r, d):
             return profile(u)
         u = User.objects.filter(username=email).first()
         if op == "register":
-            require(d.get("adult") == True, "Adult accounts only during evaluation.")
+            require(d.get("adult") is True, "Adult accounts only during evaluation.")
             require(d.get("role") in ["teacher", "student", "researcher"])
             if not u:
                 u = User(
@@ -208,15 +219,24 @@ def auth(r, d):
                     "reference", "changed", "amount", "state", "refunded"
                 )
             ),
-            files=list(u.file_set.values()),
+            formatting=u.member.formatting,
+            files=list(
+                u.file_set.values(
+                    *[f.attname for f in File._meta.fields if f.name != "link"]
+                )
+            ),
             versions=list(Revision.objects.filter(file__user=u).values()),
             comments=list(u.comment_set.values()),
-            classes=list(u.course_set.values()),
+            classes=list(u.course_set.values("id", "name", "subject", "created")),
             joined=list(u.courses.values("id", "name")),
             assignments=list(Task.objects.filter(course__user=u).values()),
             submissions=list(u.submission_set.values()),
             events=list(u.member.event_set.values()),
-            tickets=list(Ticket.objects.filter(email=u.email).values()),
+            tickets=list(
+                Ticket.objects.filter(email=u.email).values(
+                    "topic", "details", "created", "resolved", "abuse"
+                )
+            ),
         )
     else:
         raise ValueError()

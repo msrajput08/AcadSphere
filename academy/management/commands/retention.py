@@ -24,6 +24,32 @@ class Command(BaseCommand):
 
     def handle(self, apply, **opts):
         dt = now()
+        from django.contrib.auth.models import User
+        from django.db import transaction
+
+        # Lock the same user row as activation. Never remove activated,
+        # suspended, privileged or independently provisioned accounts.
+        cutoff = dt - timedelta(days=max(1, int(os.getenv("UNVERIFIED_DAYS", "14"))))
+        pending = User.objects.filter(
+            date_joined__lt=cutoff,
+            is_active=False,
+            is_staff=False,
+            is_superuser=False,
+            member__awaiting_activation=True,
+            member__suspended=False,
+            member__plan="free",
+            member__customer="",
+            member__subscription="",
+        )
+        self.stdout.write(f"Expired registrations {pending.count()}")
+        if apply:
+            with transaction.atomic():
+                ids = list(
+                    pending.select_for_update()
+                    .order_by("pk")
+                    .values_list("pk", flat=True)[:500]
+                )
+                pending.filter(pk__in=ids).delete()
         policy = [
             (Session, "expire_date", 0),
             (Rate, "expires", 0),

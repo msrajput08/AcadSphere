@@ -30,6 +30,25 @@ class Policy:
     def __init__(self, get_response):
         self.next = get_response
 
+    def process_view(self, request, view, args, kwargs):
+        # Authentication middleware has run. Terminate existing non-staff
+        # sessions as soon as a test account leaves the approved list.
+        if settings.EVALUATION_USERS is None or request.path == "/api/webhook":
+            return
+        user = request.user
+        if (
+            user.is_authenticated
+            and not user.is_staff
+            and user.email.casefold() not in settings.EVALUATION_USERS
+        ):
+            from django.contrib.auth import logout
+
+            logout(request)
+            if request.path.startswith("/api/"):
+                return JsonResponse(
+                    {"error": "This evaluation session has ended."}, status=403
+                )
+
     def __call__(self, r):
         if (r.path.startswith("/api/") and r.path != "/api/webhook") or (
             r.path == "/admin/login/" and r.method == "POST"
@@ -125,10 +144,9 @@ class Policy:
             or r.GET
         ):
             x["X-Robots-Tag"] = "noindex, nofollow"
-        if not r.path.startswith("/admin/"):
-            x["Content-Security-Policy"] = (
-                "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; connect-src 'self'"
-            )
+        x["Content-Security-Policy"] = (
+            "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; connect-src 'self'"
+        )
         if r.path == "/billing/checkout/" and x.status_code == 200:
             x["Referrer-Policy"] = "no-referrer"
             x["Content-Security-Policy"] = (
