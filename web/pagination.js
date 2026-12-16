@@ -19,12 +19,15 @@ export async function paginate(layout) {
       (/[\{]page\}/.test((layout.header || "") + (layout.footer || ""))
         ? ""
         : (layout.footer ? "   ·   " : "") + "{page}");
+  const pageCounts = new Map();
   let section = 1;
   const fields = (str, num, total, part) =>
     str
       .replaceAll("{page}", num)
       .replaceAll("{pages}", total)
-      .replaceAll("{section}", part);
+      .replaceAll("{section}", part)
+      .replaceAll("{sectionPages}", pageCounts.get(String(part)) ?? "888")
+      .replaceAll("{title}", () => $("#title").value);
 
   const close = () => {
     document.body.classList.remove("previewing");
@@ -244,6 +247,10 @@ export async function paginate(layout) {
       line.innerHTML = "[" + (i + 1) + "] " + noteBody(node.dataset.note);
       append(line);
     });
+  }
+  for (const p of host.querySelectorAll(".printPage")) {
+    const key = p.dataset.section;
+    pageCounts.set(key, 1 + (pageCounts.get(key) || 0));
   }
   host.querySelectorAll(".printPage").forEach((p, i) => {
     p.firstChild.textContent = fields(header, i + 1, pages, p.dataset.section);

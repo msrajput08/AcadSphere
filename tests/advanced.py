@@ -27,6 +27,50 @@ with sync_playwright() as w:
         p.click("#insert")
         p.click(f"[data-act='{i}']")
 
+    # Continuous text suggestions, a composed grapheme and an unsafe selection.
+    p.click("#trackText")
+    assert p.get_attribute("#trackText", "aria-pressed") == "true"
+
+    def select_run(content, start, end):
+        p.locator(".tiptap").evaluate(
+            """(el,[html,start,end])=>{el.editor.chain().setContent(html).setTextSelection({from:start,to:end}).run();el.editor.view.focus()}""",
+            [content, start, end],
+        )
+
+    select_run("<p>Short abstract</p>", 1, 6)
+    p.keyboard.type("Longer")
+    p.keyboard.press("Backspace")
+    p.keyboard.press("Backspace")
+    suggestions = p.locator(".tiptap [data-academic=revision]")
+    assert suggestions.count() == 1, p.inner_html(".tiptap")
+    assert suggestions.get_attribute("data-note") == "Long", p.inner_html(".tiptap")
+    assert suggestions.get_attribute("data-target") == "Short"
+    shot(p, "text-suggestions")
+    p.click("#reviewText")
+    p.click("[data-accept]")
+    assert p.inner_text(".tiptap").strip() == "Long abstract"
+    select_run("<p>Results</p>", 8, 8)
+    p.keyboard.type(" here")
+    assert suggestions.count() == 1, (p.inner_html(".tiptap"), errors)
+    assert suggestions.get_attribute("data-note") == " here"
+    p.click("#reviewText")
+    p.click("[data-reject]")
+    assert p.inner_text(".tiptap").strip() == "Results"
+    select_run("<p>é</p>", 3, 3)
+    p.keyboard.press("Backspace")
+    assert suggestions.get_attribute("data-target") == "é", p.inner_html(".tiptap")
+    p.click("#reviewText")
+    p.click("[data-reject]")
+    assert p.inner_text(".tiptap").strip() == "é"
+    select_run("<p>Methods</p><p>Data</p>", 1, 12)
+    p.keyboard.type("x")
+    assert not suggestions.count() and "Methods" in p.inner_text(".tiptap")
+    p.click("#trackText")
+    assert p.get_attribute("#trackText", "aria-pressed") == "false"
+    print(
+        "PASS continuous typing, coalescing, replacement, deletion, rejection and paragraph boundary"
+    )
+
     for decision, expect in [("reject", "Short"), ("accept", "Long")]:
         p.locator(".tiptap").evaluate(
             """el=>el.editor.chain().setContent('<p>Short abstract</p>').setTextSelection({from:1,to:6}).run()"""
@@ -67,6 +111,15 @@ with sync_playwright() as w:
     assert p.locator(".running").last.inner_text() == "Part 2"
     assert p.locator(".folio").first.inner_text() == f"Page 1 of {count}"
     assert p.locator(".folio").last.inner_text() == f"Page {count} of {count}"
+    p.keyboard.press("Escape")
+    p.fill("#title", "Thermal study")
+    p.click("#layoutBtn")
+    p.fill("[name=header]", "{title} · {sectionPages}")
+    p.click("#layout button")
+    p.click("#previewPages")
+    p.wait_for_selector("#pageTotal:has-text('Letter')")
+    assert p.locator(".running").first.inner_text() == f"Thermal study · {count-1}"
+    assert p.locator(".running").last.inner_text() == "Thermal study · 1"
     p.keyboard.press("Escape")
     print("PASS marked paragraphs, mixed section content, Letter and page fields")
     p.locator(".tiptap").evaluate(

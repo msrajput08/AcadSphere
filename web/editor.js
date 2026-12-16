@@ -1,3 +1,4 @@
+import { suggestions } from "./suggestions.js";
 import { closeHistory } from "@tiptap/pm/history";
 import {
   Field,
@@ -246,7 +247,7 @@ function format() {
               ["A4", "Letter"],
               layout.paper || "A4",
             ) +
-            "<small>Use {page}, {pages} or {section} in a running header or footer. Preview to see the numbers.</small>") +
+            "<small>Use {title}, {page}, {pages}, {section} or {sectionPages} in a running header or footer. Preview to see the numbers.</small>") +
         field("header", "Header", layout.header) +
         field("footer", "Footer", layout.footer) +
         '<div id="sample" class="panel">Preview of your paragraph spacing and font. Adjust the margins to match your department requirements.</div><label><input name="remember" type="checkbox"> Remember as my default on this device</label>',
@@ -782,7 +783,11 @@ function reviewChanges() {
     on(b, () => {
       const { node, pos } =
         changes[Number(b.dataset.accept ?? b.dataset.reject)];
-      if (!editor.state.doc.nodeAt(pos)?.eq(node))
+      if (
+        !editor.isEditable ||
+        lostAccess ||
+        !editor.state.doc.nodeAt(pos)?.eq(node)
+      )
         return toast("Document changed. Reopen Review changes.");
       const value = b.hasAttribute("data-accept")
         ? node.attrs.note
@@ -790,7 +795,11 @@ function reviewChanges() {
       const tr = editor.state.tr;
       editor.view.dispatch(
         value
-          ? tr.insertText(value, pos, pos + node.nodeSize)
+          ? tr.replaceWith(
+              pos,
+              pos + node.nodeSize,
+              editor.schema.text(value, node.marks),
+            )
           : tr.delete(pos, pos + node.nodeSize),
       );
       dialog.close();
@@ -1585,6 +1594,7 @@ export async function start() {
   app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${shared ? '<button id="reportLink">Report</button>' : ""}${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? (slides ? "" : icon("Share2", "Share")) + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
  <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="correctStyle">Format</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
  <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div>${!read && !slides ? '<details id="sourceShelf"><summary>Sources · <span id="sourceTotal"></span></summary><input id="findSource" type="search" autocomplete="off" aria-label="Filter sources" placeholder="Title or author"><div id="sources"></div><button type="button" id="manageSources">Manage citations</button></details>' : ""}</aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><ol id="bottomNotes" class="pageNotes"></ol><div id="endNotes"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
+  const tracking = suggestions();
   editor = new Editor({
     element: $("#paper"),
     editable: !read,
@@ -1602,6 +1612,7 @@ export async function start() {
       CodeBlock.configure({ lowlight: createLowlight(common) }),
     ],
     editorProps: {
+      ...(slides || read ? {} : tracking.props),
       attributes: {
         "aria-label": "Document body",
         role: "textbox",
@@ -1615,6 +1626,22 @@ export async function start() {
       $("#heading").selectedIndex = ed.getAttributes("heading").level || 0;
     },
   });
+  if (!slides && !read) {
+    const track = document.createElement("button");
+    track.id = "trackText";
+    track.textContent = "Track text";
+    track.setAttribute("aria-pressed", "false");
+    $(".toolbar").append(track);
+    const hint = document.createElement("div");
+    hint.id = "suggestHelp";
+    hint.className = "hint noprint";
+    hint.hidden = true;
+    hint.innerHTML =
+      'Tracking plain text within a paragraph. Formatting, composition input and structural edits are direct. <button id="reviewText">Review changes</button>';
+    $(".toolbar").after(hint);
+    on(track, () => tracking.toggle(track, editor));
+    on("#reviewText", reviewChanges);
+  }
   load(doc.body);
   $("#saved").textContent = file
     ? file.access + " · v" + file.revision

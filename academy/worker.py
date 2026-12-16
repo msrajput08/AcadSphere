@@ -108,7 +108,36 @@ def unpack(ext, data, language="eng"):
                 return ""
             para = container.paragraphs[0]
             parts = []
-            fields = {"PAGE": "{page}", "NUMPAGES": "{pages}", "SECTION": "{section}"}
+            fields = {
+                "PAGE": "{page}",
+                "NUMPAGES": "{pages}",
+                "SECTION": "{section}",
+                "SECTIONPAGES": "{sectionPages}",
+                "TITLE": "{title}",
+            }
+            # Word can split one field across many instruction runs. Read
+            # cached display text for anything outside our safe vocabulary.
+            stack = []
+
+            def emit(text):
+                if not stack:
+                    parts.append(text)
+                elif stack[-1]["separator"]:
+                    stack[-1]["value"].append(text)
+
+            def resolve(code, value):
+                name = code.strip().upper().split()
+                if (
+                    name
+                    and name[0] in fields
+                    and (len(name) == 1 or name[1:] == ["\\*", "MERGEFORMAT"])
+                ):
+                    return fields[name[0]]
+                message = "Some running fields use the original cached text only."
+                if message not in warnings:
+                    warnings.append(message)
+                return value
+
             for child in para._p:
                 if child.tag == qn("w:fldSimple"):
                     code = child.get(qn("w:instr"), "").strip().upper()
@@ -116,12 +145,38 @@ def unpack(ext, data, language="eng"):
                         child.get(qn("w:dirty")) != "true"
                         and code == "PAGE"
                         and child is para._p[-1]
+                        and not len(child)
                     ):
                         continue
-                    if code in fields:
-                        parts.append(fields[code])
-                        continue
-                parts.extend(el.text or "" for el in child.iter(qn("w:t")))
+                    emit(
+                        resolve(
+                            code, "".join(el.text or "" for el in child.iter(qn("w:t")))
+                        )
+                    )
+                    continue
+                for el in child.iter():
+                    if el.tag == qn("w:fldChar"):
+                        mode = el.get(qn("w:fldCharType"))
+                        if mode == "begin":
+                            if len(stack) >= 10:
+                                raise ValueError
+                            stack.append(dict(code=[], value=[], separator=False))
+                        elif mode == "separate" and stack:
+                            stack[-1]["separator"] = True
+                        elif mode == "end" and stack:
+                            item = stack.pop()
+                            emit(resolve("".join(item["code"]), "".join(item["value"])))
+                    elif el.tag == qn("w:instrText") and stack:
+                        stack[-1]["code"].append(el.text or "")
+                    elif el.tag == qn("w:t"):
+                        emit(el.text or "")
+                    elif el.tag == qn("w:tab"):
+                        emit(" ")
+            if stack:
+                warnings.append(
+                    "Incomplete header or footer field. Check the original document."
+                )
+                parts.extend(stack[0]["value"])
             return "".join(parts).strip()[:500]
 
         notes = {}
@@ -390,7 +445,35 @@ def unpack(ext, data, language="eng"):
             if sh.has_table:
                 return office_table(sh.table, True)
             if sh.has_text_frame and sh.text:
-                return para(sh.text, "h2" if sh == s.shapes.title else "p")
+                title = sh == s.shapes.title
+                lines = []
+                for index, paragraph in enumerate(sh.text_frame.paragraphs):
+                    tag = "h2" if title and not index else "p"
+                    fragments = []
+                    from pptx.oxml.ns import qn as ppt
+                    from pptx.text.text import _Run
+
+                    for child in paragraph._p:
+                        if child.tag == ppt("a:br"):
+                            fragments.append("<br>")
+                        elif child.tag == ppt("a:fld"):
+                            fragments.append(
+                                e("".join(t.text or "" for t in child.iter(ppt("a:t"))))
+                            )
+                        elif child.tag == ppt("a:r"):
+                            run = _Run(child, paragraph)
+                            body = e(run.text)
+                            for flag, style in [
+                                (run.font.bold, "strong"),
+                                (run.font.italic, "em"),
+                                (run.font.underline, "u"),
+                            ]:
+                                if flag:
+                                    body = f"<{style}>{body}</{style}>"
+                            fragments.append(body)
+                    if fragments:
+                        lines.append(f"<{tag}>" + "".join(fragments) + f"</{tag}>")
+                return "".join(lines)
             if sh.shape_type == 13 and sh.image.ext in ("png", "jpg", "jpeg"):
                 desc = sh._element.nvPicPr.cNvPr.get("descr", "")
                 return f'<img alt="{e(desc)}" src="data:{sh.image.content_type};base64,{base64.b64encode(sh.image.blob).decode()}">'
@@ -506,6 +589,7 @@ def export(d):
         from docx.oxml.ns import qn
 
         doc = Document()
+        doc.core_properties.title = str(d["title"])[:255]
         section = doc.sections[0]
         letter = layout.get("paper") == "Letter"
         section.page_width = Mm(215.9 if letter else 210)
@@ -524,12 +608,22 @@ def export(d):
         normal.paragraph_format.line_spacing = float(layout.get("spacing", 1.5))
 
         def running(para, template, index):
-            fields = {"{page}": "PAGE", "{pages}": "NUMPAGES", "{section}": "SECTION"}
-            for token in re.split(r"(\{(?:page|pages|section)\})", template):
+            fields = {
+                "{page}": "PAGE",
+                "{pages}": "NUMPAGES",
+                "{section}": "SECTION",
+                "{sectionPages}": "SECTIONPAGES",
+                "{title}": "TITLE",
+            }
+            for token in re.split(
+                r"(\{(?:page|pages|section|sectionPages|title)\})", template
+            ):
                 if token in fields:
                     field = OxmlElement("w:fldSimple")
                     field.set(qn("w:instr"), fields[token])
                     field.set(qn("w:dirty"), "true")
+                    if token == "{title}":
+                        field.append(para.add_run(doc.core_properties.title)._r)
                     if token == "{section}":
                         # Some renderers display the cached SECTION result
                         # without evaluating that field.
@@ -844,7 +938,18 @@ def export(d):
             frame.vertical_anchor = MSO_ANCHOR.TOP
             frame.word_wrap = True
             frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
-            frame.text = content
+            if isinstance(content, list):
+                frame.clear()
+                for ix, row in enumerate(content):
+                    p = frame.add_paragraph() if ix else frame.paragraphs[0]
+                    for words, bold, italic, underline in row:
+                        run = p.add_run()
+                        run.text = words
+                        run.font.bold = bold
+                        run.font.italic = italic
+                        run.font.underline = underline
+            else:
+                frame.text = content
             for paragraph in frame.paragraphs:
                 paragraph.alignment = PP_ALIGN.LEFT
                 paragraph.font.size = Pt(size)
@@ -888,16 +993,72 @@ def export(d):
             chunks = []
             lines = []
             width = 39 if visuals else 70
-            for block in body.get_text("\n", strip=True).splitlines():
+            # Wrap by block while preserving the direct emphasis of
+            # inline runs. Nested lists are linearized in reading order.
+            from bs4 import NavigableString
+
+            chars = []
+            marks = []
+
+            def flush_lines():
+                source = "".join(chars)
+                cursor = 0
                 for ln in wrap(
-                    block, width, break_long_words=False, break_on_hyphens=False
+                    source,
+                    width,
+                    break_long_words=False,
+                    break_on_hyphens=False,
+                    replace_whitespace=False,
+                    expand_tabs=False,
                 ):
-                    lines.append(ln)
+                    offset = source.index(ln, cursor)
+                    cursor = offset + len(ln)
+                    runs = []
+                    for index in range(offset, cursor):
+                        style = marks[index]
+                        if not runs or runs[-1][1:] != style:
+                            runs.append(["", *style])
+                        runs[-1][0] += source[index]
+                    lines.append(runs)
                     if len(lines) >= 10:
-                        chunks.append("\n".join(lines))
-                        lines = []
+                        chunks.append(lines.copy())
+                        lines.clear()
+                chars.clear()
+                marks.clear()
+
+            for item in body.descendants:
+                if item.name in (
+                    "p",
+                    "div",
+                    "li",
+                    "h1",
+                    "h2",
+                    "h3",
+                    "h4",
+                    "h5",
+                    "h6",
+                    "br",
+                    "pre",
+                    "blockquote",
+                ):
+                    flush_lines()
+                if not isinstance(item, NavigableString):
+                    continue
+                parents = {el.name for el in item.parents}
+                style = [
+                    bool({"b", "strong"} & parents),
+                    bool({"i", "em"} & parents),
+                    "u" in parents,
+                ]
+                for piece in re.split(r"(\n)", str(item)):
+                    if piece == "\n":
+                        flush_lines()
+                    else:
+                        chars.extend(piece)
+                        marks.extend([style] * len(piece))
+            flush_lines()
             if lines:
-                chunks.append("\n".join(lines))
+                chunks.append(lines)
             total = max(len(chunks), len(visuals), 1)
             if len(prs.slides) + total > 120:
                 raise ValueError

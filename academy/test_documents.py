@@ -216,3 +216,69 @@ class LanguageBounds(SimpleTestCase):
                 read_pdf(b"", code)
             with self.assertRaises(ValueError):
                 ScanOCR(code)
+
+
+class FieldAndPresentationTests(SimpleTestCase):
+    def test_complex_running_codes_never_evaluate_unknown_instructions(self):
+        from docx import Document
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+
+        document = Document()
+        document.add_paragraph("Observations")
+        p = document.sections[0].footer.paragraphs[0]
+
+        def field(parts, cached):
+            def boundary(mode):
+                node = OxmlElement("w:fldChar")
+                node.set(qn("w:fldCharType"), mode)
+                p.add_run()._r.append(node)
+
+            boundary("begin")
+            for part in parts:
+                node = OxmlElement("w:instrText")
+                node.text = part
+                p.add_run()._r.append(node)
+            boundary("separate")
+            p.add_run(cached)
+            boundary("end")
+
+        p.add_run("Page ")
+        field([" PA", "GE ", r"\* MERGEFORMAT "], "17")
+        p.add_run(" of ")
+        field(["NUM", "PAGES"], "23")
+        p.add_run(" · ")
+        field(["SAVEDATE"], "yesterday")
+        data = io.BytesIO()
+        document.save(data)
+        copy = load("docx", data.getvalue())
+        self.assertEqual(copy["layout"]["footer"], "Page {page} of {pages} · yesterday")
+        self.assertIn("cached text", " ".join(copy["warnings"]))
+        layout = dict(
+            header="{title} · {sectionPages}", footer=copy["layout"]["footer"]
+        )
+        fresh = write("docx", "<p>Study</p>", layout=layout)
+        self.assertEqual(load("docx", fresh)["layout"]["header"], layout["header"])
+        with zipfile.ZipFile(io.BytesIO(fresh)) as package:
+            self.assertIn(b"SECTIONPAGES", package.read("word/header1.xml"))
+            self.assertNotIn(b"SAVEDATE", package.read("word/footer1.xml"))
+
+    def test_editable_slide_runs(self):
+        html = "<h2>Results</h2><p>First <strong>optical</strong> trial with <em>two</em> <u>readings</u>.</p><p>Review the source.</p>"
+        blob = write("pptx", html, slides=[dict(html=html, notes="Repeat")])
+        from pptx import Presentation
+
+        deck = Presentation(io.BytesIO(blob))
+        body = next(
+            sh
+            for sh in deck.slides[0].shapes
+            if sh.has_text_frame and sh.text.startswith("First")
+        )
+        self.assertEqual(
+            body.text, "First optical trial with two readings.\nReview the source."
+        )
+        result = load("pptx", blob)
+        self.assertIn("<strong>optical</strong>", result["html"])
+        self.assertIn("<em>two</em>", result["html"])
+        self.assertIn("<u>readings</u>", result["html"])
+        self.assertEqual(result["slides"][0]["notes"], "Repeat")
