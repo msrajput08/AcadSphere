@@ -274,3 +274,33 @@ class StaffOperations(TestCase):
             m.state = state
             m.save()
             self.assertEqual((licensed(m), licensed(student)), ("free", "free"))
+
+    def test_scoped_totals_and_event_expiry(self):
+        from .models import Visit, Event
+        from .operations import overview
+
+        Visit.objects.create(path="/one/", count=27)
+        Visit.objects.create(path="/two/", count=10)
+        older = Event.objects.create(
+            event="earlier", kind="transaction.completed", state="ok"
+        )
+        Event.objects.filter(pk=older.pk).update(created=now() - timedelta(days=2))
+        Event.objects.create(event="latest", kind="subscription.updated", state="ok")
+        self.grant("view_event", "view_file", "view_visit")
+
+        def read():
+            return {
+                label: value
+                for _, label, value in overview(User.objects.get(pk=self.staff.pk))[
+                    "metrics"
+                ]
+            }
+
+        metrics = read()
+        self.assertEqual(metrics["Payment events · 24 h"], 1)
+        self.assertEqual(metrics["Recorded page views"], 37)
+        self.assertEqual(metrics["Files including trash"], 1)
+        self.assertGreater(metrics["Stored JSON characters"], 0)
+        self.staff.user_permissions.clear()
+        self.assertEqual(read(), {})
+        self.assertEqual(self.client.get("/admin/academy/file/").status_code, 403)

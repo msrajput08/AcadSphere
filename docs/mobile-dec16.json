@@ -1,0 +1,263 @@
+{
+  "version": "158.0.8127.0",
+  "samples": [
+    {
+      "lcp": 1280,
+      "cls": 0.0007385989322094616,
+      "events": [
+        16,
+        16,
+        32,
+        24,
+        16,
+        16,
+        64,
+        16
+      ],
+      "timings": [
+        {
+          "type": "pointerdown",
+          "target": "play",
+          "duration": 16,
+          "inputDelay": 9,
+          "handler": 3,
+          "presentation": 4
+        },
+        {
+          "type": "pointerup",
+          "target": "play",
+          "duration": 16,
+          "inputDelay": 13,
+          "handler": 0,
+          "presentation": 3
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 32,
+          "inputDelay": 21,
+          "handler": 2,
+          "presentation": 9
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 24,
+          "inputDelay": 16,
+          "handler": 0,
+          "presentation": 8
+        },
+        {
+          "type": "pointerdown",
+          "target": "search",
+          "duration": 16,
+          "inputDelay": 11,
+          "handler": 1,
+          "presentation": 5
+        },
+        {
+          "type": "pointerup",
+          "target": "search",
+          "duration": 16,
+          "inputDelay": 13,
+          "handler": 0,
+          "presentation": 3
+        },
+        {
+          "type": "click",
+          "target": "search",
+          "duration": 64,
+          "inputDelay": 23,
+          "handler": 24,
+          "presentation": 17
+        },
+        {
+          "type": "keydown",
+          "target": "dialog",
+          "duration": 16,
+          "inputDelay": 0,
+          "handler": 12,
+          "presentation": 4
+        }
+      ]
+    },
+    {
+      "lcp": 1180,
+      "cls": 0.0015620025845625141,
+      "events": [
+        16,
+        16,
+        32,
+        24,
+        24,
+        40,
+        16,
+        16,
+        64,
+        24
+      ],
+      "timings": [
+        {
+          "type": "pointerdown",
+          "target": "play",
+          "duration": 16,
+          "inputDelay": 9,
+          "handler": 3,
+          "presentation": 5
+        },
+        {
+          "type": "pointerup",
+          "target": "play",
+          "duration": 16,
+          "inputDelay": 12,
+          "handler": 0,
+          "presentation": 3
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 32,
+          "inputDelay": 20,
+          "handler": 4,
+          "presentation": 8
+        },
+        {
+          "type": "pointerdown",
+          "target": "play",
+          "duration": 24,
+          "inputDelay": 18,
+          "handler": 1,
+          "presentation": 5
+        },
+        {
+          "type": "pointerup",
+          "target": "play",
+          "duration": 24,
+          "inputDelay": 20,
+          "handler": 0,
+          "presentation": 4
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 40,
+          "inputDelay": 28,
+          "handler": 2,
+          "presentation": 10
+        },
+        {
+          "type": "pointerdown",
+          "target": "search",
+          "duration": 16,
+          "inputDelay": 13,
+          "handler": 1,
+          "presentation": 3
+        },
+        {
+          "type": "pointerup",
+          "target": "search",
+          "duration": 16,
+          "inputDelay": 14,
+          "handler": 0,
+          "presentation": 2
+        },
+        {
+          "type": "click",
+          "target": "search",
+          "duration": 64,
+          "inputDelay": 23,
+          "handler": 22,
+          "presentation": 19
+        },
+        {
+          "type": "keydown",
+          "target": "dialog",
+          "duration": 24,
+          "inputDelay": 1,
+          "handler": 12,
+          "presentation": 11
+        }
+      ]
+    },
+    {
+      "lcp": 1196,
+      "cls": 0.0007385989322094616,
+      "events": [
+        32,
+        16,
+        16,
+        32,
+        16,
+        16,
+        64,
+        16
+      ],
+      "timings": [
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 32,
+          "inputDelay": 18,
+          "handler": 2,
+          "presentation": 12
+        },
+        {
+          "type": "pointerdown",
+          "target": "page",
+          "duration": 16,
+          "inputDelay": 14,
+          "handler": 0,
+          "presentation": 2
+        },
+        {
+          "type": "pointerup",
+          "target": "page",
+          "duration": 16,
+          "inputDelay": 15,
+          "handler": 0,
+          "presentation": 1
+        },
+        {
+          "type": "click",
+          "target": "page",
+          "duration": 32,
+          "inputDelay": 21,
+          "handler": 1,
+          "presentation": 10
+        },
+        {
+          "type": "pointerdown",
+          "target": "search",
+          "duration": 16,
+          "inputDelay": 13,
+          "handler": 1,
+          "presentation": 1
+        },
+        {
+          "type": "pointerup",
+          "target": "search",
+          "duration": 16,
+          "inputDelay": 15,
+          "handler": 0,
+          "presentation": 1
+        },
+        {
+          "type": "click",
+          "target": "search",
+          "duration": 64,
+          "inputDelay": 22,
+          "handler": 21,
+          "presentation": 21
+        },
+        {
+          "type": "keydown",
+          "target": "dialog",
+          "duration": 16,
+          "inputDelay": 0,
+          "handler": 14,
+          "presentation": 1
+        }
+      ]
+    }
+  ]
+}

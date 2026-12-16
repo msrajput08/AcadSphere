@@ -68,3 +68,45 @@ class Discoverability(TestCase):
             self.assertEqual(structured["mainEntity"]["description"], data["desc"])
             self.assertTrue(structured["mainEntity"]["isAccessibleForFree"])
         self.assertEqual(len(questions), len(labs))
+
+    def test_full_map_sitemap_and_private_parameters(self):
+        import csv
+        from pathlib import Path
+        from xml.etree import ElementTree
+
+        with Path("docs/page-map.csv").open() as stream:
+            slugs = [row["slug"] for row in csv.DictReader(stream)]
+        self.assertGreaterEqual(len(slugs), 144)
+        site = ElementTree.fromstring(self.client.get("/sitemap.xml").content)
+        locations = [n.text for n in site.iter() if n.tag.endswith("loc")]
+        self.assertCountEqual(
+            locations, ["https://academic.example.com" + p for p in slugs]
+        )
+        self.assertEqual(len(locations), len(set(locations)))
+        titles, descriptions = set(), set()
+        for path in slugs:
+            with self.subTest(path=path):
+                response = self.client.get(path + "?file=private-document-id")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("noindex", response["X-Robots-Tag"])
+                page = BeautifulSoup(response.content, "html.parser")
+                self.assertEqual(len(page.select("h1")), 1)
+                self.assertEqual(
+                    page.select_one("link[rel=canonical]")["href"],
+                    "https://academic.example.com" + path,
+                )
+                self.assertEqual(
+                    page.select_one("meta[property='og:url']")["content"],
+                    "https://academic.example.com" + path,
+                )
+                title = page.title.get_text(strip=True)
+                desc = page.select_one("meta[name=description]")["content"].strip()
+                self.assertTrue(title and desc)
+                self.assertNotIn(title, titles)
+                self.assertNotIn(desc, descriptions)
+                titles.add(title)
+                descriptions.add(desc)
+                schema = json.loads(
+                    page.select_one('script[type="application/ld+json"]').string
+                )
+                self.assertNotIn("private-document-id", json.dumps(schema))
