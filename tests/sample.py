@@ -92,6 +92,62 @@ with sync_playwright() as w:
             assert address not in exported
             check()
             p.screenshot(path=out / "teaching-analytics.png", full_page=True)
+            p.click("#addDepartment")
+            p.fill("#newDepartment [name=name]", "Applied science")
+            p.click("#newDepartment button")
+            p.wait_for_selector(
+                "#departments .compactTotals h4:has-text('Applied science')"
+            )
+            for control in ("#departmentClasses", "#departmentRoster"):
+                p.click(control)
+                p.check("#assignDepartment [name=item]")
+                p.click("#assignDepartment button")
+                p.wait_for_selector("#assignDepartment", state="hidden")
+            from playwright.sync_api import expect
+
+            expect(p.locator("#departments td")).to_have_text(
+                ["Applied science", "1", "1", "1", "1", "0"]
+            )
+            p.click("#departmentEdit")
+            p.click("[data-dept]")
+            assert not p.locator("#deleteDepartment").count()
+            p.fill("#renameDepartment [name=name]", "Physics")
+            p.click("#renameDepartment button")
+            p.wait_for_selector("#departments .compactTotals h4:has-text('Physics')")
+            with p.expect_download() as table_export:
+                p.click("#departmentExport")
+            report = table_export.value.path().read_text()
+            assert (
+                "Physics" in report and "Expected" in report and address not in report
+            )
+            check()
+            p.locator("#departments").scroll_into_view_if_needed()
+            expect(p.locator("#departments .compactTotals dd")).to_have_text(
+                ["1", "1", "1", "1", "0"]
+            )
+            assert not p.locator("#departments table").is_visible()
+            shot(p, "department-mobile")
+            p.set_viewport_size(dict(width=1366, height=920))
+            assert p.locator("#departments table").is_visible()
+            p.screenshot(path=out / "departments.png", full_page=True)
+            for control in ("#departmentClasses", "#departmentRoster"):
+                p.click(control)
+                p.check("#assignDepartment [name=item]")
+                p.select_option("#assignDepartment [name=department]", "")
+                p.click("#assignDepartment button")
+                p.wait_for_selector("#assignDepartment", state="hidden")
+            expect(p.locator("#departments td")).to_have_text(
+                ["Physics", "0", "0", "0", "0", "0"]
+            )
+            p.click("#departmentEdit")
+            p.click("[data-dept]")
+            p.click("dialog summary")
+            p.click("#deleteDepartment")
+            expect(p.locator("#departmentEdit")).to_have_count(0)
+            assert p.locator("[data-detach]").count() == 1
+            print(
+                "PASS department membership, class analytics, accessible layouts, rename, CSV and empty-only deletion"
+            )
         p.close()
         print("PASS signed in sample", role)
     assert not errors, errors

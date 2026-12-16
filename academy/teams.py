@@ -1,4 +1,6 @@
 from django.db import transaction
+from unicodedata import normalize, category
+from uuid import UUID
 from collections import defaultdict
 from .models import Course, Submission, Task
 from django.core.exceptions import PermissionDenied
@@ -90,6 +92,66 @@ def _summarize(course, tasks, roster, latest):
     )
 
 
+def department_change(org, seat, data):
+    # Caller holds the institution lock. A department categorizes existing
+    # links, never creates course, file or billing privileges.
+    if seat.role not in ("admin", "owner"):
+        raise PermissionDenied
+    op = data["action"]
+    if op in ("department_create", "department_rename"):
+        name = " ".join(field(data, "name", 100).split())
+        identity = normalize("NFKC", name).casefold()
+        require(
+            0 < len(identity) <= 400
+            and not any(category(c) in ("Cc", "Cf", "Cs") for c in identity),
+            "Use a plain department name.",
+        )
+        existing = org.department_set.filter(identity=identity)
+        if op == "department_create":
+            require(org.department_set.count() < 100, "Department limit reached.")
+            require(not existing.exists(), "This department already exists.")
+            org.department_set.create(name=name, identity=identity)
+        else:
+            group = org.department_set.get(pk=data["department"])
+            require(
+                not existing.exclude(pk=group.pk).exists(),
+                "This department already exists.",
+            )
+            group.name, group.identity = name, identity
+            group.save(update_fields=("name", "identity"))
+        return
+    key = data["department"]
+    if op == "department_delete":
+        if seat.role != "owner":
+            raise PermissionDenied
+        group = org.department_set.get(pk=key)
+        require(
+            not group.seat_set.exists() and not group.teamclass_set.exists(),
+            "Move all members and classes before deleting this department.",
+        )
+        group.delete()
+        return
+    group = org.department_set.get(pk=key) if key is not None else None
+    ids = data["items"]
+    require(
+        isinstance(ids, list) and 1 <= len(ids) <= 100,
+        "Choose between one and 100 records.",
+    )
+    require(all(isinstance(x, (str, UUID)) for x in ids))
+    keys = {UUID(str(x)) for x in ids}
+    require(len(keys) == len(ids), "Choose each record only once.")
+    if op == "department_roster":
+        targets = org.seat_set.filter(pk__in=keys)
+        if seat.role != "owner":
+            targets = targets.filter(role__in=("student", "educator"))
+    else:
+        require(op == "department_classes")
+        targets = org.teamclass_set.filter(pk__in=keys)
+    if targets.update(department=group) != len(keys):
+        # Roll back the entire batch, including any valid rows.
+        raise PermissionDenied
+
+
 @transaction.atomic
 def teams(u, d):
     op = d["action"]
@@ -151,7 +213,11 @@ def teams(u, d):
                 visible_classes = visible_classes.filter(course__user=u)
             visible_classes = list(visible_classes)
             class_summaries = summaries(c.course for c in visible_classes)
+            groups = []
+            if manager or seat.role == "analyst":
+                groups = list(org.department_set.values("id", "name"))
             return dict(
+                departments=groups,
                 name=org.name,
                 role=seat.role,
                 mark=org.mark,
@@ -159,7 +225,12 @@ def teams(u, d):
                 count=org.seat_set.count(),
                 roster=(
                     [
-                        dict(id=s.pk, role=s.role, name=s.user.first_name)
+                        dict(
+                            id=s.pk,
+                            role=s.role,
+                            name=s.user.first_name,
+                            department=s.department_id,
+                        )
                         for s in org.seat_set.select_related("user")
                     ]
                     if manager
@@ -177,7 +248,16 @@ def teams(u, d):
                     .select_related("file")
                 ],
                 classes=[
-                    dict(id=c.pk, **class_summaries[c.course_id])
+                    dict(
+                        id=c.pk,
+                        subject=c.course.subject,
+                        department=(
+                            c.department_id
+                            if manager or seat.role == "analyst"
+                            else None
+                        ),
+                        **class_summaries[c.course_id]
+                    )
                     for c in visible_classes
                 ],
                 invites=(
@@ -211,7 +291,15 @@ def teams(u, d):
                     body=r.file.body,
                 ),
             )
-        if op == "publish" and educator:
+        if op in (
+            "department_create",
+            "department_rename",
+            "department_delete",
+            "department_roster",
+            "department_classes",
+        ):
+            department_change(org, seat, d)
+        elif op == "publish" and educator:
             f = u.file_set.get(pk=d["file"], trash=False)
             org.resource_set.get_or_create(file=f)
         elif op == "withdraw":

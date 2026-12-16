@@ -58,6 +58,189 @@ export async function start() {
     submit("#" + key, async (d) => detail((await call(action, d)).id));
   all("[data-team]").forEach((b) => on(b, () => detail(b.dataset.team)));
 }
+
+function compactTotals(headings, rows) {
+  return (
+    '<div class="compactTotals">' +
+    rows
+      .map(
+        ([name, ...values]) =>
+          "<h4>" +
+          e(name) +
+          "</h4><dl>" +
+          values
+            .map(
+              (value, i) =>
+                "<dt>" + e(headings[i + 1]) + "</dt><dd>" + e(value) + "</dd>",
+            )
+            .join("") +
+          "</dl>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function departmentReport(t, manage, own) {
+  if (!manage && !t.departments.length) return "";
+  const stats = t.departments.map((g) => {
+    const classes = t.classes.filter((c) => c.department === g.id);
+    return [
+      g.name,
+      ...(manage ? [t.roster.filter((s) => s.department === g.id).length] : []),
+      classes.length,
+      ...["received", "expected", "graded"].map((k) =>
+        classes.reduce((n, c) => n + c[k], 0),
+      ),
+    ];
+  });
+  const columns = [
+    "Department",
+    ...(manage ? ["Members"] : []),
+    "Classes",
+    "Received",
+    "Expected",
+    "Graded",
+  ];
+  return (
+    '<section class="panel stack gap" id="departments"><div class="bar"><h2>Academic departments</h2>' +
+    (manage ? '<button id="addDepartment">New department</button>' : "") +
+    "</div>" +
+    (stats.length
+      ? "<p>Totals include linked classes assigned to each department. Each assignment counts the latest attempt per enrolled student.</p>" +
+        '<div class="byTask">' +
+        table(columns, stats) +
+        compactTotals(columns, stats) +
+        "</div>" +
+        '<div class="actions"><button id="departmentExport">Export department totals</button>' +
+        (manage
+          ? [
+              ...(t.roster.some(
+                (s) => own || ["student", "educator"].includes(s.role),
+              )
+                ? ['<button id="departmentRoster">Assign members</button>']
+                : []),
+              ...(t.classes.length
+                ? ['<button id="departmentClasses">Assign classes</button>']
+                : []),
+              '<button id="departmentEdit">Manage departments</button>',
+            ].join("")
+          : "") +
+        "</div>"
+      : "<p>Group members and linked classes to compare submission totals. Department assignment does not grant access to student work.</p>") +
+    "</section>"
+  );
+}
+function departmentControls(t, manage, own, refresh) {
+  const rows = t.departments.map((g) => [g.id, g.name]);
+  const nameInput = (value = "") =>
+    field("name", "Department name", value, "text", 'required maxlength="100"');
+  on("#departmentExport", () =>
+    csv(
+      "department-totals",
+      Array.from(document.querySelectorAll("#departments tr"), (r) =>
+        Array.from(r.cells, (c) => c.textContent),
+      ),
+    ),
+  );
+  if (!manage) return;
+  on("#addDepartment", () => {
+    modal(
+      "New department",
+      form("newDepartment", nameInput(), "Create department"),
+    );
+    submit("#newDepartment", (d) => refresh("department_create", d));
+  });
+  on("#departmentEdit", () => {
+    modal(
+      "Manage departments",
+      '<div class="stack">' +
+        t.departments
+          .map(
+            (g) =>
+              '<div class="bar item"><span>' +
+              e(g.name) +
+              '</span><button data-dept="' +
+              g.id +
+              '">Edit</button></div>',
+          )
+          .join("") +
+        "</div>",
+    );
+    all("[data-dept]").forEach((b) =>
+      on(b, () => {
+        const department = b.dataset.dept,
+          g = t.departments.find((x) => x.id === department);
+        const busy = [...t.roster, ...t.classes].some(
+          (x) => x.department === department,
+        );
+        modal(
+          "Edit department",
+          form("renameDepartment", nameInput(g.name), "Save name") +
+            (own
+              ? busy
+                ? "<p>Reassign members and classes before deleting this department.</p>"
+                : '<details><summary>Remove empty department</summary><button id="deleteDepartment">Confirm deletion</button></details>'
+              : ""),
+        );
+        submit("#renameDepartment", (d) =>
+          refresh("department_rename", { department, ...d }),
+        );
+        on("#deleteDepartment", () =>
+          refresh("department_delete", { department }),
+        );
+      }),
+    );
+  });
+  for (const [label, action, items] of [
+    [
+      "members",
+      "roster",
+      t.roster.filter((s) => own || ["educator", "student"].includes(s.role)),
+    ],
+    ["classes", "classes", t.classes],
+  ]) {
+    on(
+      action === "classes" ? "#departmentClasses" : "#departmentRoster",
+      () => {
+        modal(
+          "Assign " + label,
+          form(
+            "assignDepartment",
+            select("department", "Move to", [...rows, ["", "Unassigned"]]) +
+              '<fieldset class="stack"><legend>Choose up to 100 ' +
+              label +
+              "</legend>" +
+              items
+                .map(
+                  (x) =>
+                    '<label class="bar"><span>' +
+                    e(x.name) +
+                    " · " +
+                    e(x.role || x.subject) +
+                    " · " +
+                    e(
+                      t.departments.find((g) => g.id === x.department)?.name ||
+                        "Unassigned",
+                    ) +
+                    '</span><input type="checkbox" name="item" value="' +
+                    x.id +
+                    '"></label>',
+                )
+                .join("") +
+              "</fieldset>",
+            "Save assignment",
+          ),
+        );
+        submit("#assignDepartment", (d, f) =>
+          refresh("department_" + action, {
+            department: d.department || null,
+            items: new FormData(f).getAll("item"),
+          }),
+        );
+      },
+    );
+  }
+}
 async function detail(id) {
   const t = await call("detail", { id }),
     manage = t.roster.length > 0,
@@ -70,6 +253,8 @@ async function detail(id) {
   const courses = teach
     ? (await api("classes", { action: "list" })).items.filter((c) => c.owner)
     : [];
+  const unit = (x) =>
+    t.departments.find((g) => g.id === x.department)?.name || "Unassigned";
   const collections = t.resources
     .map(
       (r) =>
@@ -140,7 +325,11 @@ async function detail(id) {
             (c) =>
               '<div class="item"><h3>' +
               e(c.name) +
-              "</h3><p>" +
+              "</h3><small>" +
+              e(c.subject) +
+              (t.departments.length ? " · " + e(unit(c)) : "") +
+              "</small>" +
+              "<p>" +
               c.students +
               " enrolled · " +
               c.received +
@@ -158,27 +347,7 @@ async function detail(id) {
               (c.assignments.length
                 ? '<details class="byTask"><summary>By assignment</summary>' +
                   table(headings, rows(c)) +
-                  '<div class="compactTotals">' +
-                  rows(c)
-                    .map(
-                      ([name, ...values]) =>
-                        "<h4>" +
-                        e(name) +
-                        "</h4><dl>" +
-                        values
-                          .map(
-                            (value, i) =>
-                              "<dt>" +
-                              e(headings[i + 1]) +
-                              "</dt><dd>" +
-                              e(value) +
-                              "</dd>",
-                          )
-                          .join("") +
-                        "</dl>",
-                    )
-                    .join("") +
-                  "</div>" +
+                  compactTotals(headings, rows(c)) +
                   "</details>"
                 : "") +
               (teach
@@ -200,6 +369,7 @@ async function detail(id) {
         )
       : "") +
     "</section></div>" +
+    departmentReport(t, manage, own) +
     (manage
       ? '<div class="split gap"><section class="panel stack"><h2>Membership</h2><button id="rosterCSV">Export roster CSV</button><p>Analysts see class totals and shared resources. Educators can publish materials and connect classes. Administrators also manage membership.</p>' +
         t.roster
@@ -209,6 +379,7 @@ async function detail(id) {
               e(s.name) +
               " · " +
               e(s.role) +
+              (t.departments.length ? " · " + e(unit(s)) : "") +
               "</span>" +
               (s.role === "owner" ||
               (!own && ["admin", "analyst"].includes(s.role))
@@ -265,8 +436,8 @@ async function detail(id) {
   );
   on("#rosterCSV", () =>
     csv("team-roster", [
-      ["Member", "Role"],
-      ...t.roster.map((x) => [x.name, x.role]),
+      ["Member", "Role", "Department"],
+      ...t.roster.map((x) => [x.name, x.role, unit(x)]),
     ]),
   );
   on("#allTeams", start);
@@ -276,6 +447,7 @@ async function detail(id) {
     await detail(id);
     return result;
   };
+  departmentControls(t, manage, own, refresh);
   for (const key of ["publish", "attach", "settings"])
     submit("#" + key, (d) => refresh(key, d));
   submit("#invite", async (d) => {

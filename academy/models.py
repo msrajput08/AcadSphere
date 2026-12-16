@@ -187,7 +187,18 @@ class Institution(Record):
     limit = m.PositiveIntegerField(default=20)
 
 
+class Department(Record):
+    institution = m.ForeignKey(Institution, on_delete=m.CASCADE)
+    name = m.CharField(max_length=100)
+    identity = m.CharField(max_length=400, editable=False)
+
+    class Meta:
+        unique_together = [("institution", "identity")]
+        ordering = ["name", "id"]
+
+
 class Seat(Record):
+    department = m.ForeignKey(Department, on_delete=m.SET_NULL, null=True, blank=True)
     institution = m.ForeignKey(Institution, on_delete=m.CASCADE)
     user = owner()
     role = m.CharField(max_length=24)
@@ -230,6 +241,7 @@ class Order(Record):
 
 
 class TeamClass(Record):
+    department = m.ForeignKey(Department, on_delete=m.SET_NULL, null=True, blank=True)
     institution = m.ForeignKey(Institution, on_delete=m.CASCADE)
     course = m.OneToOneField(Course, on_delete=m.CASCADE)
 
