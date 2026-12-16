@@ -4,6 +4,7 @@ import {
   $,
   all,
   app,
+  catalog,
   e,
   page,
   icon,
@@ -227,9 +228,8 @@ function lab() {
   } catch {}
   let controls = model.params.map(
     ({ name, val, min, max, step, choices }, i) => {
-      let value = ["number", "string"].includes(typeof initial[i])
-        ? initial[i]
-        : val;
+      let value = typeof initial[i] === typeof val ? initial[i] : val;
+      if (typeof value === "string" && value.length > 350) value = val;
       if (choices) {
         return (
           "<label>" +
@@ -334,11 +334,46 @@ function lab() {
     });
     calculate();
   });
-  on("#Maximize", () =>
-    document.fullscreenElement
-      ? document.exitFullscreen()
-      : $("#stage").requestFullscreen(),
+  const stage = $("#stage"),
+    expand = $("#Maximize");
+  const presenter = document.createElement("dialog");
+  presenter.className = "presentation";
+  presenter.setAttribute("aria-label", model.title);
+  const anchor = document.createComment("Presentation position");
+  stage.before(anchor);
+  function mode(expanded) {
+    const label = expanded ? "Exit presentation mode" : "Presentation mode";
+    expand.setAttribute("aria-pressed", String(expanded));
+    expand.setAttribute("aria-label", label);
+    expand.title = label;
+  }
+  mode(false);
+  document.addEventListener("fullscreenchange", () =>
+    mode(document.fullscreenElement === stage),
   );
+  presenter.addEventListener("close", () => {
+    anchor.after(stage);
+    presenter.remove();
+    mode(false);
+    expand.focus();
+  });
+  on(expand, async () => {
+    if (presenter.open) return presenter.close();
+    if (document.fullscreenElement === stage) return document.exitFullscreen();
+    try {
+      if (document.fullscreenEnabled && stage.requestFullscreen) {
+        await stage.requestFullscreen();
+        return;
+      }
+    } catch {}
+    // Browsers that disallow arbitrary element fullscreen still support
+    // a labelled modal with native focus containment and Escape.
+    document.body.append(presenter);
+    presenter.append(stage);
+    presenter.showModal();
+    mode(true);
+    expand.focus();
+  });
   on("#record", () => {
     let rows = current().rows;
     if (!data.frames) rows = [rows[index]];
@@ -367,8 +402,19 @@ function lab() {
     $("#saved").innerHTML =
       '<a href="' + e(localStorage[slug]) + '">Reopen saved setup</a>';
   on("#link", async () => {
-    await navigator.clipboard.writeText(location.origin + url());
-    toast("Link copied");
+    const full = location.origin + url();
+    try {
+      await navigator.clipboard.writeText(full);
+      toast("Link copied");
+    } catch {
+      const box = document.createElement("input");
+      box.readOnly = true;
+      box.value = full;
+      box.setAttribute("aria-label", "Simulation link to copy");
+      $("#saved").replaceChildren(box);
+      box.select();
+      toast("Copy the selected link.");
+    }
   });
   exportsUI();
 }
@@ -393,9 +439,11 @@ export async function start() {
           "Electrons (neutral)": n,
           ...structure(n).stats,
         }) +
-        '<a href="/simulations/atomic-structure/?v=' +
-        encodeURIComponent(JSON.stringify([n])) +
-        '">Explore electron shells</a>';
+        (catalog.some((x) => x.path === "/simulations/atomic-structure/")
+          ? '<a href="/simulations/atomic-structure/?v=' +
+            encodeURIComponent(JSON.stringify([n])) +
+            '">Explore electron shells</a>'
+          : "");
     }
     function filter() {
       let hits = elements.filter((a) =>

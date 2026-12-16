@@ -1,0 +1,87 @@
+projectile-motion|Why do 30° and 60° give the same range?|With equal launch and landing heights and no drag, the range depends on sin(2θ). The steeper shot stays in the air longer but moves more slowly across the ground.
+free-fall|Does a heavier object reach the ground sooner?|With air resistance excluded, objects released from rest at the same height have the same acceleration and fall time.
+newtons-second-law|How can I double the acceleration?|Keep mass fixed and double the net force, or keep the same net force and halve the mass. Compare the units of force divided by mass with m/s².
+pendulum|When does the small-angle formula lose accuracy?|The restoring term is sin θ. Replacing it by θ in radians works near zero. Increase the release angle and compare the nonlinear period with the small-angle prediction.
+spring-mass|Why does adding mass slow the oscillation?|The same displacement gives the same spring force. A larger mass accelerates less, so quadrupling the mass doubles the ideal period.
+interference|Can two waves cancel?|Equal amplitudes cancel at a point when the waves are half a cycle out of phase there. A zero displacement at one instant alone does not establish cancellation.
+standing-wave|How can I distinguish a node from a moving zero?|A node remains at zero throughout a full oscillation. Check the fixed ends first, then find interior points that stay still.
+doppler|Why does an approaching source sound higher?|The source advances between emissions, reducing the distance between crests reaching the listener. The local sound speed stays fixed.
+refraction|When should the refraction curve stop?|For light passing to a lower refractive index, the critical angle gives a refracted angle of 90°. Beyond that limit there is no propagating transmitted ray in the second medium.
+thin-lens|What happens at the focal distance?|For a converging lens with an object at the focus, emerging paraxial rays are parallel. No finite screen position brings them to a focus.
+kinetic-energy|Does doubling speed double kinetic energy?|With mass fixed, doubling speed multiplies kinetic energy by four. Compare two nonzero speeds and keep the mass unchanged.
+collisions|What can I check before and after contact?|Use signed velocities to sum both momenta. Total momentum is conserved in an isolated collision. Kinetic energy is conserved only for an elastic collision.
+ohms-law|Why does doubling resistance halve the current?|Keep the same voltage across an ideal ohmic resistor. Current is voltage divided by resistance, so a larger resistance reduces the current in inverse proportion.
+resistor-network|Why is parallel resistance below the smaller resistance?|At the same voltage each additional parallel branch draws extra current. Dividing that voltage by the larger total current gives a smaller equivalent resistance.
+rc-circuit|How charged is the capacitor after one time constant?|Starting from zero, the voltage reaches about 63.2% of its final value at t = RC. Compare the voltage difference still left after a second time constant.
+magnetic-field|What changes when I double the wire distance?|For a long straight wire at fixed current, the field magnitude halves. The ideal line model does not describe the interior of a real wire.
+logic-gates|How can I tell XOR from OR?|Test the two-high input. OR stays high, while two-input XOR goes low because exactly one input must be high.
+ideal-gas|What stays constant when volume changes?|For a fixed amount of ideal gas at constant absolute temperature, pressure times volume stays constant. Double the volume and compare the pressure.
+molarity|What happens when the solution is diluted?|If no solute leaves, moles stay fixed. Double the final solution volume to halve the molarity.
+ph|Why does tenfold dilution change pH by one unit?|The scale uses a base-ten logarithm. For the dilute strong acid approximation, reducing hydrogen ion concentration tenfold raises pH by one. Near neutral pH, water also contributes ions.
+reaction-rate|How can I model irreversible decay?|Set the reverse rate to zero. For first-order decay the same fraction disappears in each equal time interval.
+stoichiometry|How should I compare reactant amounts?|Divide each available amount in moles by its balanced coefficient. The smallest ratio limits the reaction extent under complete conversion.
+quadratic|How do I move the graph without changing its curvature?|Keep the quadratic and linear coefficients fixed. Changing the constant adds the same vertical shift to every point.
+normal-distribution|Does a taller peak mean more total probability?|Every normalized normal density has unit area. A smaller standard deviation concentrates that area more closely around the mean.
+differential-equation|How can I check the initial condition?|Read the solution at time zero and compare it with the specified initial value. An exact expression can still describe an inappropriate physical model.
+vectors|Can two nonzero vectors sum to zero?|Yes. Choose equal magnitudes and opposite directions. Both component sums must vanish.
+population-growth|Does a smooth growth curve predict a real population?|The curve assumes fixed model parameters. Compare the growth pattern with observations before using it to describe a particular population.
+punnett-square|Does a 3 to 1 phenotype ratio guarantee three dominant offspring in four?|No. The ratio describes probabilities for each offspring under complete dominance and random segregation. A small family can have a different outcome.
+orbital-motion|How does a larger orbit affect its period?|At fixed central mass, period scales with orbital size raised to the power 3/2. Quadruple the semi-major axis and compare the eightfold period.
+moon-phases|What distinguishes waxing from waning at the same illumination?|Follow adjacent steps. A rising illuminated fraction indicates waxing and a falling fraction indicates waning.
+stellar-luminosity|How much does temperature affect luminosity?|Keep radius fixed and double the absolute temperature. An ideal thermal emitter radiates sixteen times the power.
+array-insertion|Why do entries shift from the end?|Moving the last occupied entry first preserves each source value until its destination is free.
+binary-tree|Does a binary tree automatically keep keys sorted?|A binary tree limits the number of children. Sorted in-order traversal requires an additional search ordering rule.
+recursive-sum|Why does recursion need a stopping case?|Each smaller call waits for a result. The base case supplies a value directly so the suspended calls can finish.
+bubble-sort|What reaches the end after one ascending pass?|Repeated adjacent comparisons move a largest remaining value to the boundary of the unsorted region.
+selection-sort|Why can a sorted array still take many comparisons?|Selecting the minimum requires examining the remaining candidates even when the first candidate is already smallest.
+insertion-sort|When is insertion sort particularly efficient?|If each new item is already near its destination, few earlier entries need to shift. Try an almost sorted sequence.
+merge-sort|Why must both halves be sorted before merging?|The smaller of their leading elements is the next output only if no smaller element is hidden later in either half.
+quick-sort|Why does pivot choice matter?|A pivot near the median gives smaller subproblems of similar size. Repeated extreme pivots can produce quadratic work.
+linear-search|Must I sort the input first?|No. The search compares entries one by one and can inspect every entry when the target is absent.
+binary-search|Why must the input be ordered?|The midpoint comparison can rule out half the search interval only when the remaining keys obey the ordering assumption.
+stack|Which entry leaves a stack first?|The most recently pushed entry is removed first. Compare this with the oldest waiting entry in a queue.
+queue|Which item is served next?|A first-in, first-out queue removes its oldest remaining item. Adding another item at the back keeps the front unchanged.
+binary-heap|Is a max heap a sorted array?|Each parent is at least as large as its children. Siblings have no required relative order.
+linked-list|Why does reaching the last node take multiple steps?|Starting at the head without a tail pointer, each link reveals only the next node. Count the links traversed.
+hash-table|Why can different keys land in the same bucket?|With seven remainder buckets, adding seven leaves the remainder unchanged. Compare keys 1, 8 and 15.
+binary-search-tree|How can insertion order change search work?|Ordered insertions can form a long chain in an unbalanced tree. Starting with middle keys can shorten many paths.
+bfs|When does breadth-first search find a shortest path?|When all edges have equal cost, visiting by distance layers finds a path with the fewest edges to each reachable vertex.
+dfs|Does depth-first search guarantee a shortest path?|No. It can follow a long branch before inspecting a shorter alternative. Track the order in which vertices are first reached.
+dijkstra|Why do edge weights need to be nonnegative?|A negative edge could create a shorter route to a vertex already treated as final. The greedy choice depends on ruling that out.
+fibonacci|How can I verify a later term?|Add the preceding two terms. Check the starting index before comparing the displayed sequence with another source.
+matrix-transformation|What does a zero determinant mean geometrically?|In two dimensions the transformed unit square loses all area. The transformation cannot have a unique inverse.
+descriptive-statistics|Why do population and sample deviations differ?|The population calculation divides the squared deviations by n. The usual sample variance uses n minus one and requires at least two observations.
+sine-limit|Why use radians for this limit?|Near zero, sin x divided by x approaches one when the angle is in radians. Degrees introduce an extra conversion factor.
+derivative|Is a secant slope the exact derivative?|The secant uses two distinct points. The derivative is their limiting slope if it exists. Extremely small numerical steps can lose precision.
+electron-configuration|Why do chromium and copper depart from simple filling order?|The neutral ground states have one 4s electron with five or ten 3d electrons respectively. Check the total against the atomic number after rearranging.
+dna-base-pairing|Why does a GC-rich segment show more hydrogen bonds?|Canonical G–C pairs contribute three hydrogen bonds and A–T pairs contribute two. This count alone cannot determine a melting temperature.
+cell-surface-area|Why does increasing cell size reduce the surface-to-volume ratio?|For similar shapes, area grows with the square of length and volume with its cube. Double every dimension to halve the ratio.
+ecosystem|Why can predator peaks follow prey peaks?|Greater prey abundance can support predator growth. Increasing predation then reduces prey numbers. Check the time order before interpreting a phase curve.
+solar-system|Do the planets affect one another in this comparison?|The periods treat each planet separately around the same central mass. Mutual perturbations and changing orbital elements are omitted.
+algorithm-complexity|Can the growth curves predict exact runtime?|They illustrate how work scales with input size. Implementations, data layout and hardware determine measured runtime.
+binomial-distribution|How do exact and cumulative probabilities differ?|An exact probability counts one success total. The lower cumulative probability sums all totals up to and including that value.
+thin-lens-ray-diagram|How do I recognize a virtual image?|Trace diverging rays backward. Their extensions intersect on the object side, where a screen cannot capture a real focus.
+gravitational-field|Why does doubling altitude seldom quarter the field?|Inverse-square scaling uses distance from the centre. Add the body radius to the altitude before comparing distances.
+constant-acceleration|When does a moving body reverse direction?|Velocity changes sign as it passes through zero under nonzero acceleration. A position of zero alone says nothing about reversal.
+chemical-equilibrium|Do equal reaction rates imply equal concentrations?|At equilibrium the forward and reverse rates match. The concentrations depend on the ratio of the two rate constants.
+complex-plane|What remains unchanged during rotation?|The distance from the origin stays fixed. Compare the sum of the squared real and imaginary components at two steps.
+function-transformations|How can I distinguish a shift from a stretch?|Follow two reference points. A translation keeps their separation, while a scale change can alter it.
+isothermal-expansion|Why can an isothermal gas do work without cooling?|In an ideal reversible isothermal expansion, heat entering the gas balances the work it does. Its internal energy stays constant.
+hr-diagram|Which direction is hotter on an H–R diagram?|By convention temperature decreases from left to right. Compare the horizontal axis labels before interpreting a track.
+molecular-geometry|Why is the water molecule bent?|Oxygen has two bonding regions and two lone pairs. The hydrogen atoms occupy two directions in an approximately tetrahedral arrangement, giving an angle near 104.5°.
+boolean-truth-table|How many input rows should I expect?|With n independent binary inputs there are 2ⁿ combinations. Reusing a variable does not introduce another independent input.
+dc-circuit-builder|How can a bridge resistor carry zero current?|Enter 1-2:100,2-0:100,1-3:100,3-0:100,2-3:50. The two dividers put nodes 2 and 3 at the same potential. Change one arm and inspect the sign of the bridge current.
+linear-equation|When does a straight line have no root?|A horizontal line away from the x-axis never crosses zero. If both slope and intercept are zero, every x is a root.
+coordinate-geometry|When is the slope undefined?|Two distinct points with identical x-coordinates define a vertical line. Their horizontal separation is zero, so the usual slope ratio has no finite value.
+polynomial-grapher|Can a polynomial touch zero without crossing the axis?|A real root of even multiplicity can touch the axis and turn back. Sampling by sign changes alone can miss it.
+definite-integral|Why can the integral vanish when the graph encloses area?|A signed integral counts regions below the axis negatively. Positive and negative contributions can cancel.
+light-reflection|Where should I measure the angle of reflection?|Measure both angles from the normal to the surface. For an ideal plane reflector the incident and reflected angles are equal.
+binary-adder|When is a carry produced?|A bit column produces a carry when the input bits and incoming carry sum to at least two. The output bit is the remainder after division by two.
+stellar-classification|Can temperature alone identify a star's evolutionary stage?|Several stages can share a temperature. Luminosity, spectral details and other observations help distinguish them.
+cell-structure|Do all plant cells have chloroplasts?|Many photosynthetic plant cells contain them. Cells in nonphotosynthetic tissues such as roots often lack them. Treat a labelled cell as a reference example.
+ionic-bond|How do I check the formula-unit ratio?|Multiply each ion charge by its count. Their sum must be zero and the counts should have no common factor greater than one.
+newtons-laws|Why do action and reaction forces fail to cancel on one body?|The paired forces act on different bodies. To find one body's acceleration, include only the forces acting on that body.
+binary-star-orbit|Which star travels the larger orbit?|Both stars orbit their shared centre of mass. The less massive star stays farther from it, so the mass-weighted distances balance.
+spherical-mirror|Why can a concave mirror magnify an upright image?|An object inside the focal distance produces diverging reflected rays. Their backward extensions form a magnified virtual image behind the mirror.
+atomic-structure|Why can palladium have an empty 5s subshell?|The neutral ground state has a filled 4d subshell. Count 46 electrons across the occupied shells and compare with a simple filling-order prediction.
+chemical-bonding|How does a shared pair differ from a metal electron pool?|A shared pair belongs to the localized bond model. In the metal model the counted valence electrons are shared across the sample, so assigning them to individual pairs would misrepresent the model.

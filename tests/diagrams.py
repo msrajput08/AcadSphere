@@ -77,3 +77,22 @@ with sync_playwright() as w:
     p.wait_for_selector(".tiptap img")
     assert "Complex Number" in p.inner_text(".tiptap")
     assert not errors, errors
+    go(p, "/simulations/dc-circuit-builder/")
+    p.fill("#p1", "1-2:100,2-0:200")
+    p.evaluate(
+        """()=>{Object.defineProperty(document,'fullscreenEnabled',{value:false});Object.defineProperty(navigator,'clipboard',{value:undefined})}"""
+    )
+    p.click("#link")
+    saved = p.input_value("#saved input")
+    p.click("#Maximize")
+    p.wait_for_selector("dialog.presentation[open] #stage")
+    p.click("#step")
+    p.keyboard.press("Escape")
+    p.wait_for_selector(".labgrid #stage")
+    assert p.input_value("#progress") == "1"
+    assert p.locator("#Maximize").evaluate("(el)=>document.activeElement===el")
+    go(p, saved.removeprefix(base))
+    assert p.input_value("#p1") == "1-2:100,2-0:200"
+    assert "300 Ω" in p.inner_text("#stats")
+    assert not errors, errors
+    print("PASS classroom fallback, keyboard return and custom shared link")

@@ -119,7 +119,15 @@ def page(r):
     ]
     listing = [x for x in listing if x["path"] not in hidden]
     links = [a for a in catalog if a["group"] and a["path"] != r.path]
-    links.sort(key=lambda a: a["group"] != p["group"])
+    # Prefer the next experiment in a subject and an export destination.
+    if kind == "lab":
+        siblings = [a for a in links if a["type"] == "lab" and a["group"] == p["group"]]
+        siblings.sort(key=lambda a: (a["path"] < r.path, a["path"]))
+        report = [a for a in links if a["path"] == "/templates/lab-report/"]
+        preferred = siblings[:2] + report
+        links = preferred + [a for a in links if a not in preferred]
+    else:
+        links.sort(key=lambda a: a["group"] != p["group"])
     data = dict(user=profile(r.user), page=p, catalog=catalog, plans=catalog_plans())
     if kind == "account":
         from .social import enabled
@@ -189,6 +197,8 @@ def page(r):
         if kind == "lab":
             structured["mainEntity"]["educationalUse"] = "Practice"
             structured["mainEntity"]["about"] = p["group"]
+            structured["mainEntity"]["description"] = p["desc"]
+            structured["mainEntity"]["isAccessibleForFree"] = True
     if listing:
         structured["mainEntity"] = {
             "@type": "ItemList",

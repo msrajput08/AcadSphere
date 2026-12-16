@@ -19,10 +19,25 @@ with sync_playwright() as w:
     )
     p = b.new_page(viewport={"width": 1366, "height": 900})
     setup(p)
+    p.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
     rows = []
     for i, path in enumerate(routes):
         go(p, path)
         p.wait_for_selector("#plot svg")
+        p.locator("#config").evaluate("el=>el.click()")
+        href = p.locator("#saved a").get_attribute("href")
+        assert href.startswith(path + "?v=")
+        p.locator("#link").evaluate("el=>el.click()")
+        p.wait_for_function(
+            "async u=>await navigator.clipboard.readText()===u", arg=base + href
+        )
+        first = p.locator("#frame").inner_text()
+        go(p, href)
+        assert p.locator("#frame").inner_text() == first
+        p.click("#Maximize")
+        p.wait_for_selector("#Maximize[aria-pressed=true]")
+        p.click("#Maximize")
+        p.wait_for_selector("#Maximize[aria-pressed=false]")
         p.locator("#step").evaluate("el=>el.click()")
         files = {}
         for fmt in ("svg", "png", "csv"):

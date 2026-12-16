@@ -38,6 +38,8 @@ paths = [
     "/simulations/gravitational-field/",
     "/simulations/binomial-distribution/",
     "/simulations/pendulum/",
+    "/simulations/atomic-structure/",
+    "/simulations/chemical-bonding/",
 ]
 with sync_playwright() as w:
     b = w.chromium.launch(
@@ -85,7 +87,7 @@ with sync_playwright() as w:
                 if overflow or result.get("axe"):
                     print(result)
             p.click("#theme")
-            if j in (0, 1, 2, 3, 4, 12, 22, 25, 26, 27, 28):
+            if j in (0, 1, 2, 3, 4, 12, 22, 25, 26, 27, 28, 33, 34):
                 p.mouse.move(1, 1)
                 p.wait_for_timeout(350)
                 original = Image.open(out / f"v-{width}-{j}-light.png").convert("RGB")

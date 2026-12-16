@@ -196,6 +196,10 @@ for row in outlines.splitlines():
         faq,
         sections=parts,
     )
+lab_questions = dict(
+    row.split("|", 1)
+    for row in (settings.BASE_DIR / "docs/lab-questions.txt").read_text().splitlines()
+)
 for slug, title, category, note, formula, worked, practice in json.loads(
     (settings.BASE_DIR / "static/dist/labs.json").read_text()
 ):
@@ -206,7 +210,7 @@ for slug, title, category, note, formula, worked, practice in json.loads(
         note,
         formula,
         category,
-        "Can I use these results as measured data?|No. Keep the simulated label, inputs and assumptions with your figure.",
+        lab_questions[slug],
         slug=slug,
         worked=worked,
         practice=practice,

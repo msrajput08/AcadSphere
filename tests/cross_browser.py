@@ -13,6 +13,8 @@ routes = [
     "/tools/citation-generator/",
     "/pricing/",
     "/account/",
+    "/simulations/atomic-structure/",
+    "/simulations/chemical-bonding/",
 ]
 with sync_playwright() as w:
     for name in os.getenv("ENGINES", "firefox,webkit").split(","):

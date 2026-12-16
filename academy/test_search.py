@@ -42,3 +42,29 @@ class Discoverability(TestCase):
         self.assertNotContains(resp, slug)
         self.assertNotContains(self.client.get("/sitemap.xml"), slug)
         self.assertEqual(self.client.get(slug).status_code, 404)
+
+    def test_every_lab_has_its_own_explanation_and_report_route(self):
+        from .registry import pages, lab_questions
+
+        labs = [(path, data) for path, data in pages.items() if data["type"] == "lab"]
+        self.assertEqual(len(labs), 87)
+        self.assertEqual(set(lab_questions), {data["slug"] for _, data in labs})
+        questions = set()
+        for path, data in labs:
+            soup = BeautifulSoup(
+                self.client.get(path + "?v=ignore").content, "html.parser"
+            )
+            question, answer = data["faq"].split("|")
+            self.assertTrue(question.endswith("?"))
+            self.assertIn(question, soup.select_one(".tips").get_text())
+            self.assertIn(answer, soup.select_one(".tips").get_text())
+            self.assertIsNotNone(
+                soup.select_one('.tips a[href="/templates/lab-report/"]')
+            )
+            questions.add(question)
+            structured = json.loads(
+                soup.select_one('script[type="application/ld+json"]').string
+            )
+            self.assertEqual(structured["mainEntity"]["description"], data["desc"])
+            self.assertTrue(structured["mainEntity"]["isAccessibleForFree"])
+        self.assertEqual(len(questions), len(labs))
