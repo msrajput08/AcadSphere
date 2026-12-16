@@ -282,3 +282,63 @@ class FieldAndPresentationTests(SimpleTestCase):
         self.assertIn("<em>two</em>", result["html"])
         self.assertIn("<u>readings</u>", result["html"])
         self.assertEqual(result["slides"][0]["notes"], "Repeat")
+
+
+class SectionGeometry(SimpleTestCase):
+    def test_per_section_margins_and_unlink_return_to_defaults(self):
+        from docx import Document
+
+        source = '<p>Opening</p><p><span data-academic="section">Break</span>Data</p><p><span data-academic="section">Break</span>Conclusions</p>'
+        layout = dict(
+            header="Part {section}",
+            footer="Page {page}",
+            paper="A4",
+            margin=23,
+            sections=[
+                {"right": 18.5},
+                {
+                    "left": 32,
+                    "bottom": 30,
+                    "paper": "Letter",
+                    "header": "Annex {section}",
+                    "footer": "Annex {page} / {sectionPages}",
+                },
+                {},
+            ],
+        )
+        for turn in range(2):
+            blob = write("docx", source, layout=layout)
+            doc = Document(io.BytesIO(blob))
+            self.assertEqual(len(doc.sections), 3)
+            for i, (w, left, right, bottom) in enumerate(
+                ((210, 23, 18.5, 23), (215.9, 32, 23, 30), (210, 23, 23, 23))
+            ):
+                sec = doc.sections[i]
+                for item, expected in [
+                    (sec.page_width, w),
+                    (sec.left_margin, left),
+                    (sec.right_margin, right),
+                    (sec.bottom_margin, bottom),
+                ]:
+                    self.assertAlmostEqual(item.mm, expected, delta=0.04)
+            imported = load("docx", blob)
+            self.assertEqual(
+                imported["layout"]["sections"][1]["header"], "Annex {section}"
+            )
+            self.assertEqual(
+                imported["layout"]["sections"][1]["footer"],
+                "Annex {page} / {sectionPages}",
+            )
+            self.assertEqual(imported["layout"]["sections"][2], {})
+            layout = {**imported["layout"], "margin": imported["margin"]}
+            source = imported["html"]
+
+    def test_invalid_geometry_fails_closed(self):
+        for broken in (
+            {"right": 41},
+            {"left": "NaN"},
+            {"paper": "A3"},
+            {"header": "x" * 501},
+        ):
+            with self.assertRaises(ValueError):
+                write("docx", "<p>Review</p>", layout={"sections": [broken]})

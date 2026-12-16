@@ -242,7 +242,13 @@ function assess(body, r, explicit, rubric = []) {
   for (const side of ["left", "right", "top", "bottom"]) {
     const required = r[side === "left" ? "margin" : side + "Margin"];
     if (required == null || required === "") continue;
-    const sections = body.margins?.length ? body.margins : [null];
+    const sections = body.margins?.length
+      ? body.margins
+      : Array.isArray(body.layout?.sections) && body.layout.sections.length
+        ? body.layout.sections
+            .slice(0, 200)
+            .map((x) => ({ [side]: x?.[side] ?? body.layout.margin }))
+        : [null];
     for (const [index, section] of sections.entries()) {
       // Studio uses a uniform page inset. A missing DOCX value is inherited
       // and must not be filled from the first section or a different side.

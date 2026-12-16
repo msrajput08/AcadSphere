@@ -11,14 +11,31 @@ export async function paginate(layout) {
     '<button id="returnToText">Back to editor</button><strong id="pageTotal"></strong><button class="primary" id="printPages">Print / save PDF</button>';
   const paper = layout.paper === "Letter" ? "Letter" : "A4",
     style = document.createElement("style");
-  style.textContent = "@page { size: " + paper + "; margin:0 }";
+  style.textContent =
+    "@page { size: " +
+    paper +
+    "; margin:0 } @page academicA4{size:A4;margin:0} @page academicLetter{size:Letter;margin:0}";
   host.append(controls, style);
-  const header = layout.header || "",
-    footer =
-      (layout.footer || "") +
-      (/[\{]page\}/.test((layout.header || "") + (layout.footer || ""))
+  const sizes = new Set();
+  const region = (index) => {
+    const style = layout.sections?.[Number(index) - 1] || {};
+    const header = String(style.header ?? layout.header ?? "");
+    const base = String(style.footer ?? layout.footer ?? "");
+    const size = (style.paper || paper) === "Letter" ? "Letter" : "A4";
+    const padding = ["top", "right", "bottom", "left"]
+      .map(
+        (k) =>
+          Math.min(40, Math.max(10, Number(style[k] ?? layout.margin) || 25)) +
+          "mm",
+      )
+      .join(" ");
+    const footer =
+      base +
+      ((header + base).includes("{page}")
         ? ""
-        : (layout.footer ? "   ·   " : "") + "{page}");
+        : (base ? "   ·   " : "") + "{page}");
+    return { size, padding, header, footer };
+  };
   const pageCounts = new Map();
   let section = 1;
   const fields = (str, num, total, part) =>
@@ -58,8 +75,11 @@ export async function paginate(layout) {
     sheet = document.createElement("section");
     sheet.className = "printPage";
     sheet.dataset.section = section;
-    if (paper === "Letter") sheet.classList.add("usLetter");
-    sheet.style.padding = Number(layout.margin) + "mm";
+    const { size, padding, header, footer } = region(section);
+    sizes.add(size);
+    if (size === "Letter") sheet.classList.add("usLetter");
+    sheet.style.page = "academic" + size;
+    sheet.style.padding = padding;
     sheet.innerHTML =
       '<div class="running"></div><div class="reading"></div><ol class="pageNotes"></ol><div class="folio"></div>';
     flow = sheet.children[1];
@@ -253,13 +273,14 @@ export async function paginate(layout) {
     pageCounts.set(key, 1 + (pageCounts.get(key) || 0));
   }
   host.querySelectorAll(".printPage").forEach((p, i) => {
+    const { header, footer } = region(p.dataset.section);
     p.firstChild.textContent = fields(header, i + 1, pages, p.dataset.section);
     p.lastChild.textContent = fields(footer, i + 1, pages, p.dataset.section);
   });
   $("#pageTotal").textContent =
     pages +
     " " +
-    paper +
+    Array.from(sizes).join(" / ") +
     " page" +
     (pages === 1 ? "" : "s") +
     (large ? " · Oversize content, check print layout" : "");

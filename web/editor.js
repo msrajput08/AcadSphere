@@ -170,6 +170,71 @@ function apply() {
   $("#foot").textContent = layout.footer;
 }
 function format() {
+  const sectionCount = slides
+    ? 0
+    : 1 +
+      Array.from(
+        document.querySelectorAll('.tiptap [data-academic="section"]'),
+      ).filter((el) => el.closest("p") && !el.closest("td,th")).length;
+  const sectionForm = !sectionCount
+    ? ""
+    : sectionCount > 200
+      ? "<p>Section editing supports up to 200 sections. Split the document to edit more.</p>"
+      : '<details id="sectionDetails"><summary>Section layout and margins (' +
+        sectionCount +
+        ")</summary><p>Blank fields use document settings. Overrides follow section order. Review them after moving a break. Use preview to check each page.</p>" +
+        Array.from({ length: sectionCount }, (_, i) => {
+          const v = layout.sections?.[i] || {},
+            prefix = "section" + i + "_";
+          return (
+            '<details class="item"><summary>Section ' +
+            (i + 1) +
+            (Object.keys(v).length ? " · Customized" : "") +
+            '</summary><div class="stack">' +
+            select(
+              prefix + "paper",
+              "Paper",
+              [["", "Document size"], "A4", "Letter"],
+              v.paper,
+            ) +
+            '<div class="split">' +
+            ["left", "right", "top", "bottom"]
+              .map((side) =>
+                field(
+                  prefix + side,
+                  side[0].toUpperCase() + side.slice(1) + " (mm)",
+                  v[side] ?? "",
+                  "number",
+                  'min="10" max="40" step="0.01"',
+                ),
+              )
+              .join("") +
+            "</div>" +
+            ["header", "footer"]
+              .map(
+                (k) =>
+                  field(
+                    prefix + k,
+                    "Section " + k,
+                    v[k] || "",
+                    "text",
+                    'maxlength="500"',
+                  ) +
+                  '<label><input type="checkbox" name="' +
+                  prefix +
+                  "omit_" +
+                  k +
+                  '" ' +
+                  (v[k] === "" ? "checked" : "") +
+                  "> Hide document " +
+                  k +
+                  " text</label>",
+              )
+              .join("") +
+            "</div></details>"
+          );
+        }).join("") +
+        "</details>";
   const profiles = new Map([
     [
       "Double-spaced manuscript",
@@ -250,6 +315,7 @@ function format() {
             "<small>Use {title}, {page}, {pages}, {section} or {sectionPages} in a running header or footer. Preview to see the numbers.</small>") +
         field("header", "Header", layout.header) +
         field("footer", "Footer", layout.footer) +
+        sectionForm +
         '<div id="sample" class="panel">Preview of your paragraph spacing and font. Adjust the margins to match your department requirements.</div><label><input name="remember" type="checkbox"> Remember as my default on this device</label>',
       "Apply layout",
     ),
@@ -286,6 +352,34 @@ function format() {
       removeProfile,
       ...d
     }) => {
+      // Overrides describe this document only. Never publish running text in a reusable profile.
+      let sections = layout.sections || [];
+      if (sectionCount > 0 && sectionCount <= 200) {
+        sections = Array.from({ length: sectionCount }, (_, i) => {
+          const result = {},
+            prefix = "section" + i + "_";
+          for (const key of [
+            "left",
+            "right",
+            "top",
+            "bottom",
+            "header",
+            "footer",
+            "paper",
+          ]) {
+            const fieldName = prefix + key;
+            if (d[prefix + "omit_" + key]) result[key] = "";
+            else if (d[fieldName])
+              result[key] = ["left", "right", "top", "bottom"].includes(key)
+                ? Number(d[fieldName])
+                : d[fieldName];
+            delete d[fieldName];
+            delete d[prefix + "omit_" + key];
+          }
+          return result;
+        });
+        if (!sections.some((s) => Object.keys(s).length)) sections = [];
+      }
       if (removeProfile) {
         if (!profileName?.startsWith("Account · ") || syncProfile)
           throw Error(
@@ -313,7 +407,7 @@ function format() {
         });
         localStorage.setItem(pref, JSON.stringify([...custom].slice(-40)));
       }
-      layout = { ...layout, ...d };
+      layout = { ...layout, ...d, sections };
       if (remember) localStorage.layout = JSON.stringify(d);
       apply();
       changed();
@@ -1122,6 +1216,7 @@ async function loadImport() {
           "paper",
         ])
           if (a.layout[key] != null) layout[key] = a.layout[key];
+        layout.sections = a.layout.sections || [];
         if (a.margin >= 10 && a.margin <= 40) layout.margin = a.margin;
         apply();
       }

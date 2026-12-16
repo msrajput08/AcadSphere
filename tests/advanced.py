@@ -122,6 +122,60 @@ with sync_playwright() as w:
     assert p.locator(".running").last.inner_text() == "Thermal study · 1"
     p.keyboard.press("Escape")
     print("PASS marked paragraphs, mixed section content, Letter and page fields")
+    # Native page sizes in the generated PDF must agree with each editor section.
+    p.click("#layoutBtn")
+    p.click("#sectionDetails > summary")
+    p.locator("#sectionDetails details summary").nth(1).click()
+    p.select_option("[name=section1_paper]", "A4")
+    p.fill("[name=section1_header]", "Appendix {section} of {title}")
+    p.fill("[name=section1_right]", "17.5")
+    p.fill("[name=section1_left]", "31")
+    p.click("#layout button")
+    p.click("#previewPages")
+    p.wait_for_selector("#pageTotal:has-text('A4')")
+    assert p.locator(".running").last.inner_text() == "Appendix 2 of Thermal study"
+    assert p.locator(".printPage.usLetter").count() == count - 1
+    assert p.locator(".printPage").last.evaluate(
+        "el=>el.style.paddingLeft==='31mm'&&el.style.paddingRight==='17.5mm'"
+    )
+    p.locator(".printPage").last.scroll_into_view_if_needed()
+    shot(p, "section-geometry")
+    p.pdf(path=out / "sections.pdf", prefer_css_page_size=True, print_background=True)
+    import sys, subprocess
+
+    subprocess.run(
+        [
+            os.environ.get("DJANGO_PYTHON", sys.executable),
+            "-c",
+            """
+import sys
+from pypdf import PdfReader
+pages=PdfReader(sys.argv[1]).pages
+sizes=[(round(float(page.mediabox.width)),round(float(page.mediabox.height))) for page in pages]
+assert len(sizes)==int(sys.argv[2]),sizes
+assert all(abs(w-612)<2 and abs(h-792)<2 for w,h in sizes[:-1]),sizes
+assert abs(sizes[-1][0]-595)<2 and abs(sizes[-1][1]-842)<2,sizes
+assert "After" in pages[-1].extract_text()
+""",
+            str(out / "sections.pdf"),
+            str(count),
+        ],
+        check=True,
+    )
+    p.keyboard.press("Escape")
+    p.click("#layoutBtn")
+    p.click("#sectionDetails > summary")
+    p.locator("#sectionDetails details summary").nth(1).click()
+    assert p.input_value("[name=section1_right]") == "17.5"
+    p.fill("[name=section1_right]", "")
+    p.fill("[name=section1_left]", "")
+    p.fill("[name=section1_header]", "")
+    p.select_option("[name=section1_paper]", "")
+    p.click("#layout button")
+    print(
+        "PASS section overrides, mixed native A4 and Letter PDF media boxes, running text and margin reset"
+    )
+
     p.locator(".tiptap").evaluate(
         """el=>el.editor.chain().setContent('<p>Calibration </p>').focus('end').run()"""
     )

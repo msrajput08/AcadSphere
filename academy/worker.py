@@ -396,30 +396,59 @@ def unpack(ext, data, language="eng"):
         close_to(0)
         normal = doc.styles["Normal"] if "Normal" in doc.styles else None
         line = normal.paragraph_format.line_spacing if normal is not None else None
+        margins = []
+        sections = []
+        if len(doc.sections) > 200:
+            raise ValueError
+        for i, sec in enumerate(doc.sections):
+            values = {
+                side: (
+                    round(getattr(sec, side + "_margin").mm, 2)
+                    if getattr(sec, side + "_margin") is not None
+                    else None
+                )
+                for side in ("left", "right", "top", "bottom")
+            }
+            margins.append(values)
+            sheet = (
+                "Letter"
+                if sec.page_height and abs(sec.page_height.mm - 279.4) < 1
+                else "A4"
+            )
+            if (
+                not sec.page_height
+                or not sec.page_width
+                or abs(sec.page_width.mm - (215.9 if sheet == "Letter" else 210)) >= 1
+                or abs(sec.page_height.mm - (279.4 if sheet == "Letter" else 297)) >= 1
+            ):
+                warnings.append(
+                    f"Section {i+1} uses an unsupported page size or orientation. Check page breaks."
+                )
+            props = {
+                "header": running_text(sec.header),
+                "footer": running_text(sec.footer),
+                "paper": sheet,
+            }
+            if i == 0:
+                defaults = props.copy()
+                base = values["left"] if values["left"] is not None else 25
+            section_layout = {k: v for k, v in props.items() if v != defaults[k]}
+            for side, v in values.items():
+                if v is None or v < 10 or v > 40:
+                    warnings.append(
+                        f"Check section {i+1} {side} margin. Only explicit 10–40 mm margins are preserved."
+                    )
+                elif abs(v - base) > 0.01:
+                    section_layout[side] = v
+            sections.append(section_layout)
         return dict(
             html="".join(out),
             warnings=warnings,
             overrides=sorted(overrides)[:100],
-            margins=[
-                {
-                    side: (
-                        round(getattr(sec, side + "_margin").mm, 2)
-                        if getattr(sec, side + "_margin") is not None
-                        else None
-                    )
-                    for side in ("left", "right", "top", "bottom")
-                }
-                for sec in doc.sections
-            ],
+            margins=margins,
             layout=dict(
-                header=running_text(doc.sections[0].header),
-                footer=running_text(doc.sections[0].footer),
-                paper=(
-                    "Letter"
-                    if doc.sections[0].page_height
-                    and abs(doc.sections[0].page_height.mm - 279.4) < 1
-                    else "A4"
-                ),
+                **defaults,
+                sections=sections if any(sections) else [],
                 size=(
                     normal.font.size.pt
                     if normal is not None and normal.font.size
@@ -636,19 +665,46 @@ def export(d):
         footer = layout.get("footer", "")
 
         def add_running_fields():
+            overrides = layout.get("sections") or []
+            if not isinstance(overrides, list) or len(overrides) > 200:
+                raise ValueError
+            previous = None
             for index, section in enumerate(doc.sections, 1):
-                if index == 1 or "{section}" in header:
+                change = overrides[index - 1] if index <= len(overrides) else {}
+                if not isinstance(change, dict):
+                    raise ValueError
+                paper = change.get("paper", layout.get("paper", "A4"))
+                if paper not in ("A4", "Letter"):
+                    raise ValueError
+                section.page_width = Mm(215.9 if paper == "Letter" else 210)
+                section.page_height = Mm(279.4 if paper == "Letter" else 297)
+                for side in ("left", "right", "top", "bottom"):
+                    v = float(change.get(side, margin))
+                    if not 10 <= v <= 40:
+                        raise ValueError
+                    setattr(section, side + "_margin", Mm(v))
+                head = change.get("header", header)
+                foot = change.get("footer", footer)
+                if not all(isinstance(x, str) and len(x) <= 500 for x in (head, foot)):
+                    raise ValueError
+                automatic = "{page}" not in head + foot
+                if not previous or head != previous[0] or "{section}" in head:
                     section.header.is_linked_to_previous = False
-                    running(section.header.paragraphs[0], header, index)
-                if index == 1 or "{section}" in footer:
+                    running(section.header.paragraphs[0], head, index)
+                if (
+                    not previous
+                    or (foot, automatic) != previous[1:]
+                    or "{section}" in foot
+                ):
                     section.footer.is_linked_to_previous = False
                     para = section.footer.paragraphs[0]
-                    running(para, footer, index)
-                    if "{page}" not in header + footer:
+                    running(para, foot, index)
+                    if automatic:
                         para.add_run(" ")
                         field = OxmlElement("w:fldSimple")
                         field.set(qn("w:instr"), "PAGE")
                         para._p.append(field)
+                previous = (head, foot, automatic)
 
         annotations = {"footnote": [], "endnote": []}
 
