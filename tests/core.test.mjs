@@ -422,3 +422,75 @@ import { compareBriefs } from "../web/brief.js";
     "PASS combined brief provenance, overlapping guidance, size and conflict boundaries",
   );
 }
+
+import { questionEvidence } from "../web/evidence.js";
+{
+  const draft =
+    "🧪 Report\nGarcía (2022a) found a difference (O’Neil et al., 2021; Ren & Xu, 2020, p. 42).\nReferences\nGarcía, P. (2022a). Title.\nO'Neil, J. (2021). Method.\nO'Neil, B. (2021). Data.\nRen, L. (2019). Work.\nAppendix\nRen, L. (2020). Not a source.";
+  const report = citationChecks(draft),
+    hit = (key) => report.find((r) => r.requirement === key);
+  assert.equal(hit("Author–date key").status, "pass");
+  const dupe = hit("Ambiguous author–date reference");
+  assert.equal(dupe.status, "manual");
+  assert.equal(dupe.position.line, 5);
+  const pos = hit("Author–date reference").position;
+  assert.equal(draft.slice(pos.start, pos.end), "Ren & Xu, 2020, p. 42");
+  assert.equal(hit("Reference without an author–date match").position.line, 7);
+  assert(
+    !citationChecks("The interval (2019–2022) contains 2020.").some((r) =>
+      r.requirement.includes("Author"),
+    ),
+  );
+  assert(
+    citationChecks("(Chen, 2022)\nReferences\nChen, X. (2022b). Text.").some(
+      (r) => r.status === "manual" && r.requirement === "Author–date reference",
+    ),
+  );
+  assert(
+    citationChecks("(a) ".repeat(5100) + "(Smith, 2020)").every(
+      (r) => r.status !== "issue",
+    ),
+  );
+  const list = questionEvidence(
+    "🧪 Results\nQuestion 1: Done.\nQ2. What is the mean?\nQ3) Trial\nQ3. Duplicate\n4. Item\nA5. TBD\nReferences\n6. Sharma",
+    6,
+  );
+  assert.deepEqual(
+    list.map((x) => x.status),
+    ["pass", "manual", "manual", "manual", "manual", "issue"],
+  );
+  assert.equal(list[0].position.line, 2);
+  assert.match(list[2].evidence, /Repeated/);
+  assert.equal(questionEvidence("Q1: A", 101).length, 0);
+  assert.equal(
+    questionEvidence("1. list\nAnswer 1: New paragraph", 1)[0].position.line,
+    2,
+  );
+  const paper =
+    "Answer all questions.\nQ1. Analyse the results.\nQ2. Explain.\nRequired sections:\n- Methods\n- Results\nRubric:\nCalibration: 30%\nData interpretation: 70%";
+  assert.deepEqual(
+    Object.fromEntries(proposals(paper).map((x) => [x.key, x.value])),
+    {
+      questions: 2,
+      headings: "Methods\nResults",
+      reviewCriteria: "Calibration\nData interpretation",
+    },
+  );
+  for (const source of [
+    "Answer all questions.\nQ1: Write.\nQ3: Explain.",
+    "Answer all questions.\nQ1: Write.\nQ2: Explain.\nChoose any one.",
+    "Required headings:\n- Theory\n- Optional method",
+    "Marking rubric:\nEvidence: 60%\nReasoning: 55%",
+    "Rubric:\nEvidence 8 marks\nEvidence 2 marks",
+    "Rubric:\nCriterion 0 marks\nContent 10 marks",
+  ])
+    assert.deepEqual(proposals(source), [], source);
+  assert.deepEqual(
+    proposals("Criteria | Marks\nModel choice 5\nResidual error 4\nTotal 9")[0]
+      .value,
+    "Model choice\nResidual error",
+  );
+  console.log(
+    "PASS structured question papers, opt-in rubric evidence, author-year keys, ambiguity and missing response guards",
+  );
+}

@@ -1,4 +1,9 @@
-import { citationChecks, rubricEvidence, lineLocator } from "./evidence.js";
+import {
+  questionEvidence,
+  citationChecks,
+  rubricEvidence,
+  lineLocator,
+} from "./evidence.js";
 import { collectFindings } from "./insights.js";
 import { bands, achievement } from "./bands.js";
 import { compareBriefs } from "./brief.js";
@@ -219,35 +224,7 @@ function assess(body, r, explicit, rubric = []) {
         n + " detected of " + r[k] + " required",
         "Review original objects and add missing evidence.",
       );
-  for (let i = 1; i <= Math.min(100, +r.questions); i++) {
-    const hit = new RegExp(
-      "^#*[ \\t]*(?:(?:Q(?:uestion)?)[ \\t]*" +
-        i +
-        "(?:[.):\\s]|$)|" +
-        i +
-        "[.):](?=\\s|$))[^\\n]*",
-      "im",
-    ).exec(text);
-    add(
-      "Question " + i,
-      hit
-        ? /^#*\s*(?:Q(?:uestion)?\s*)?\d+[.):]?\s*$/i.test(hit[0]) ||
-          !/\bQ(?:uestion)?\s*\d+/i.test(hit[0])
-          ? null
-          : true
-        : false,
-      hit
-        ? "Response label on line " +
-            locate(hit.index, 0).line +
-            ": " +
-            hit[0].slice(0, 100)
-        : "No response label found for Q" + i,
-      hit
-        ? "Confirm this is an answer rather than a heading or numbered list."
-        : "Check the numbering and include a response.",
-    );
-    if (hit) checks.at(-1).position = locate(hit.index, hit[0].length);
-  }
+  checks.push(...questionEvidence(text, Number(r.questions), locate));
   if (r.format && r.format !== "Any")
     add(
       "File format",
@@ -542,7 +519,7 @@ function checker() {
           "file",
           'multiple accept=".txt,.docx,.pdf,.md"',
         ) +
-        '<p>Review the extracted text and enter explicit requirements below. Choose only suggestions that match the brief. Check for exceptions, conflicting limits and optional sections.</p><div role="status" id="briefStatus"></div><div id="candidates" class="stack"></div><details><summary>Extracted source text</summary><div class="scroll" id="brief"></div></details></details>' +
+        '<p>Review the extracted text and enter explicit requirements below. Choose only suggestions that match the brief. Labeled rubric rows can become review phrases. Weights stay with the source. Check for exceptions, conflicting limits and optional sections.</p><div role="status" id="briefStatus"></div><div id="candidates" class="stack"></div><details><summary>Extracted source text</summary><div class="scroll" id="brief"></div></details></details>' +
         rules(r) +
         "<details><summary>Locate rubric evidence</summary><small>List up to 60 criterion names or key phrases. Matches point to text for your review. They never award marks.</small>" +
         field(
@@ -671,7 +648,9 @@ function checker() {
             e(
               x.allSides
                 ? "all margins (mm)"
-                : x.key.replace(/Margin$/, " margin (mm)"),
+                : x.key === "reviewCriteria"
+                  ? "rubric phrases"
+                  : x.key.replace(/Margin$/, " margin (mm)"),
             ) +
             " · " +
             e(String(x.value)) +

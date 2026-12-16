@@ -5,6 +5,7 @@ function candidates(input) {
       if (value !== undefined && values.length < 5000)
         values.push({ key, value, source: source.slice(0, 320) });
     };
+  structured(input, add);
   for (const line of input.slice(0, 50000).split(lines).slice(0, 600)) {
     if (
       /\b(optional|examples?|recommended|need not|not required|do not|may|can use|no need)\b/i.test(
@@ -180,6 +181,90 @@ function candidates(input) {
     }
   }
   return values;
+}
+
+// Table rows from DOCX imports arrive as lines with cell separators.
+// Only propose explicit lists. The user must choose each proposal.
+function structured(input, add) {
+  const rows = input
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const optional =
+    /\b(?:optional|any|either|choose|choice of|attempt only|select|example|bonus|extra credit|alternative|or|not required|may omit)\b/i;
+  const list = (start, pattern, cap) => {
+    const result = [];
+    for (const row of rows.slice(start + 1)) {
+      if (row.length > 500) return [];
+      const match = pattern.exec(row);
+      if (!match) break;
+      if (result.length === cap || optional.test(row)) return [];
+      result.push(match);
+    }
+    return result;
+  };
+  for (const [index, row] of rows.entries()) {
+    if (
+      /^(?:#{1,6}\s*)?(?:required|mandatory)\s+(?:sections|headings)\s*:?$/i.test(
+        row,
+      )
+    ) {
+      const lines = list(index, /^(?:[-*•]|\d{1,2}[.)])\s+(.{1,100})$/, 40);
+      if (lines.length && new Set(lines.map((x) => x[1])).size === lines.length)
+        add(
+          "headings",
+          lines.map((x) => x[1]).join("\n"),
+          [row, ...lines.map((x) => x[0])].join(" / "),
+        );
+    }
+    if (
+      /^(?:#{1,6}\s*)?(?:(?:assessment|marking|evaluation)\s+)?(?:rubric|criteria|criterion)(?:\s*[:|–-]?\s*(?:marks?|points?|weights?|out of \d{1,3}|%))?\s*:?$/i.test(
+        row,
+      )
+    ) {
+      const lines = list(
+        index,
+        /^(?:[-*•]\s+|\d{1,2}[.)]\s+)?(.{2,110}?)\s*(?:[|:–—(-]\s*|\s+)(\d{1,3}(?:\.\d{1,2})?)\s*(%|marks?|points?)?\)?$/i,
+        61,
+      );
+      const entries = lines.filter((x) => !/^total\b/i.test(x[1]));
+      if (
+        entries.length < 2 ||
+        entries.length > 60 ||
+        entries.some((x) => !(+x[2] > 0) || !/\p{L}/u.test(x[1]))
+      )
+        continue;
+      const labels = entries.map((x) => x[1].trim());
+      if (new Set(labels.map((x) => x.toLowerCase())).size !== labels.length)
+        continue;
+      if (
+        entries.some((x) => x[3] === "%") &&
+        (!entries.every((x) => x[3] === "%") ||
+          Math.abs(entries.reduce((n, x) => n + Number(x[2]), 0) - 100) > 0.001)
+      )
+        continue;
+      add(
+        "reviewCriteria",
+        labels.join("\n"),
+        [row, ...lines.map((x) => x[0])].join(" / "),
+      );
+    }
+  }
+  const questions = rows
+    .map((s) =>
+      /^(?:#{1,6}\s*)?Q(?:uestion)?\s*([1-9]\d{0,2})\s*[.):–-]\s*(\S.*)$/i.exec(
+        s,
+      ),
+    )
+    .filter(Boolean);
+  if (
+    questions.length > 1 &&
+    questions.length <= 100 &&
+    questions.every((q, i) => Number(q[1]) === i + 1) &&
+    !optional.test(input) &&
+    /\b(?:attempt|answer|complete)\s+all\s+(?:the\s+)?questions\b/i.test(input)
+  )
+    add("questions", questions.length, questions.map((x) => x[0]).join(" / "));
 }
 
 const lines = /[\n;]+|(?<=\.)\s+/;

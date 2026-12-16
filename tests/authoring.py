@@ -356,3 +356,42 @@ print(" ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(sys.stdin
     print(
         "PASS two-source conflicts, provenance, opt-in controls and five-document boundary"
     )
+    p.set_input_files(
+        "[name=brief]",
+        {
+            "name": "experimental-methods.txt",
+            "mimeType": "text/plain",
+            "buffer": b"Answer all questions.\nQ1. Compare the means.\nQ2. Interpret the residual.\nRequired headings:\n- Methods\n- Results\nAssessment rubric:\nCalibration: 35%\nResidual error: 65%",
+        },
+    )
+    expect(p.locator("[data-proposal]")).to_have_count(3)
+    assert p.input_value("[name=reviewCriteria]") == ""
+    for btn in p.locator("[data-proposal]").all():
+        btn.click()
+    assert p.input_value("[name=reviewCriteria]") == "Calibration\nResidual error"
+    assert p.input_value("[name=questions]") == "2"
+    assert p.input_value("[name=headings]") == "Methods\nResults"
+    p.fill(
+        "[name=work]",
+        "# Methods\nQ1. Calibration followed Roy (2022).\n# Results\nQ2. Mean residual error 0.2 (Liu, 2021).\nReferences\nRoy, J. (2022). Study.",
+    )
+    p.click("#rules button.primary")
+    findings = p.locator("#findings .item")
+    expect(findings.filter(has_text="Author–date key")).to_contain_text("PASS")
+    expect(findings.filter(has_text="Rubric · Residual error")).to_contain_text(
+        "MANUAL"
+    )
+    missing = findings.filter(has_text="Author–date reference")
+    expect(missing).to_contain_text("MANUAL")
+    missing.locator("button").click()
+    assert (
+        p.locator("[name=work]").evaluate(
+            "el=>el.value.slice(el.selectionStart,el.selectionEnd)"
+        )
+        == "Liu, 2021"
+    )
+    shot(p, "author-date-review")
+    assert not errors, errors
+    print(
+        "PASS multi-line headings, question paper and rubric proposals with author–date evidence navigation"
+    )

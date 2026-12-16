@@ -57,6 +57,14 @@ export function citationChecks(
   const after = heading ? text.slice(heading.index + heading[0].length) : "";
   const stop = after.search(/^[ \t]*(?:#{1,6}[ \t]+|append(?:ix|ices)\b)/im);
   const records = stop < 0 ? after : after.slice(0, stop);
+  result.push(
+    ...authorDates(
+      narrative,
+      records,
+      heading ? heading.index + heading[0].length : 0,
+      locate,
+    ),
+  );
   const index = new Map(),
     duplicates = new Set(),
     mentions = new Map();
@@ -251,4 +259,209 @@ export function rubricEvidence(text, criteria, locate = lineLocator(text)) {
     );
   }
   return results;
+}
+
+// Compare explicit author/year keys, never infer the identity or quality of a paper.
+// Bound both the amount examined and the number of individual findings.
+function authorDates(narrative, records, recordStart, locate) {
+  const refs = new Map(),
+    cited = new Map(),
+    out = [];
+  const key = (name, year) =>
+    name.normalize("NFC").replaceAll("’", "'").toLowerCase() +
+    " " +
+    year.toLowerCase();
+  const name = String.raw`[\p{Lu}\p{Lt}][\p{L}\p{M}’'-]{1,49}`;
+  const year = String.raw`((?:18|19|20)\d{2}[a-z]?)`;
+  const authors =
+    `(` + name + `)(?:[ \\t]+et al\\.|[ \\t]+(?:&|and)[ \\t]+` + name + `)?`;
+  const citation = new RegExp(
+    "^" +
+      authors +
+      "[,][ \\t]*" +
+      year +
+      "(?:,[ \\t]*(?:pp?\\.|ch\\.)[ \\t]*[0-9–-]+)?$",
+    "u",
+  );
+  const preceding = new RegExp("(?<![\\p{L}’'-])" + authors + "[ \\t]+$", "u");
+  const standalone = new RegExp("^" + year + "$");
+  const entry = new RegExp(
+    "^[ \\t]*(?:\\[\\d{1,4}\\][ \\t]*)?(" +
+      name +
+      "),[ \\t]+[^()\\r\\n]{1,200}\\(" +
+      year +
+      "(?:,[^()\\r\\n]{1,32})?\\)",
+    "gmu",
+  );
+  let limited = false;
+  for (const m of records.matchAll(entry)) {
+    if (refs.size >= 500) {
+      limited = true;
+      break;
+    }
+    const id = key(m[1], m[2]);
+    if (refs.has(id)) refs.get(id).duplicate = true;
+    else
+      refs.set(id, {
+        label: m[1] + " " + m[2],
+        position: locate(recordStart + m.index, m[0].length),
+      });
+  }
+  let seen = 0;
+  for (const g of narrative.matchAll(/\(([^()\r\n]{4,360})\)/gu)) {
+    if (++seen > 5000 || cited.size >= 500) {
+      limited = true;
+      break;
+    }
+    if (!/\d{4}/.test(g[1])) continue;
+    let offset = g.index + 1;
+    for (const piece of g[1].split(";")) {
+      const part = piece.trim();
+      const hit = citation.exec(part);
+      const yr = standalone.exec(part);
+      const before =
+        yr &&
+        part === g[1] &&
+        preceding.exec(narrative.slice(Math.max(0, g.index - 128), g.index));
+      if (hit || before) {
+        const surname = hit ? hit[1] : before[1],
+          date = hit ? hit[2] : yr[1];
+        const id = key(surname, date);
+        if (!cited.has(id)) {
+          const position = hit
+            ? locate(offset + piece.indexOf(part), part.length)
+            : locate(
+                g.index - before[0].length,
+                before[0].length + g[0].length,
+              );
+          cited.set(id, { label: surname + " " + date, position });
+        }
+      }
+      offset += piece.length + 1;
+    }
+  }
+  if (limited)
+    return [
+      note(
+        "Author–date review limit",
+        "The text or reference list exceeds the comparison limit. Check the full list manually.",
+      ),
+    ];
+  if (!cited.size) return out;
+  for (const [id, { label, position }] of cited) {
+    const target = refs.get(id);
+    if (!target)
+      out.push(
+        note(
+          "Author–date reference",
+          label +
+            " · No matching first surname and year in the parsed entries. Check name spelling, suffixes and list format.",
+          position,
+        ),
+      );
+    else if (target.duplicate)
+      out.push(
+        note(
+          "Ambiguous author–date reference",
+          label +
+            " · More than one entry shares this key. Check coauthors and year suffixes.",
+          target.position,
+        ),
+      );
+    else
+      out.push(
+        note(
+          "Author–date key",
+          label +
+            " · One matching key on line " +
+            target.position.line +
+            ". Verify the work and full author list.",
+          position,
+          "pass",
+        ),
+      );
+  }
+  for (const [id, { label, position }] of refs)
+    if (!cited.has(id))
+      out.push(
+        note(
+          "Reference without an author–date match",
+          label +
+            " · Check for an alternative citation style or an omitted reference in the text.",
+          position,
+        ),
+      );
+  if (out.length > 60)
+    return [
+      ...out.slice(0, 59),
+      note(
+        "Author–date review limit",
+        "More keys remain. Check the rest of the references manually.",
+      ),
+    ];
+  return out;
+}
+
+// A number alone can be a list, a prompt, a data value or a citation.
+export function questionEvidence(text, total, locate = lineLocator(text)) {
+  if (!Number.isInteger(total) || total < 1 || total > 100) return [];
+  const answers = new Map(),
+    body = text.split(bibliography, 1)[0];
+  const pattern =
+    /^[ \t]*(?:#{1,6}[ \t]+)?(?:(Q(?:uestion)?|A(?:nswer)?)[ \t]*([1-9]\d{0,2})(?=[.):\s]|$)|([1-9]\d{0,2})[.):](?=\s|$))[.):]?[ \t]*([^\r\n]*)/gim;
+  for (const m of body.matchAll(pattern)) {
+    const n = Number(m[2] || m[3]);
+    if (n > total) continue;
+    const old = answers.get(n),
+      explicit = !!m[1];
+    if (old && old.explicit && !explicit) continue;
+    if (old && old.explicit === explicit) {
+      old.repeated = true;
+      continue;
+    }
+    const inline = m[4].trim();
+    const uncertain =
+      !explicit ||
+      !inline ||
+      inline.endsWith("?") ||
+      /^#/.test(m[0].trim()) ||
+      /^(?:TBD|TODO|N\/?A|\.{2,}|[-_]+|answer:?|(?:your )?answer here)[.!]?$/i.test(
+        inline,
+      );
+    answers.set(n, {
+      explicit,
+      uncertain,
+      position: locate(m.index, m[0].length),
+      label: m[0].trim().slice(0, 100),
+    });
+  }
+  return Array.from({ length: total }, (_, i) => {
+    const n = i + 1,
+      record = answers.get(n);
+    if (!record)
+      return note(
+        "Question " + n,
+        "No response label found for Q" +
+          n +
+          " · Check numbering and add the response if needed.",
+        undefined,
+        "issue",
+      );
+    const { position, label, repeated, uncertain } = record;
+    return note(
+      "Question " + n,
+      (repeated ? "Repeated labels, first" : "Response label") +
+        " on line " +
+        position.line +
+        ": " +
+        label +
+        (repeated
+          ? " · Check for duplicate answers or subparts."
+          : uncertain
+            ? " · Check for a prompt, list item or separate answer."
+            : " · Label and inline text only. Check the answer separately."),
+      position,
+      repeated || uncertain ? "manual" : "pass",
+    );
+  });
 }
