@@ -1,6 +1,12 @@
 # Naming, acquisition and competitive research
 
-Initial review 13 December 2026. Catalog and brand review updated 15 December 2026. The [page map](page-map.csv) covers every candidate public URL. [Registry](seo-registry.json) and [dependency inventory](dependencies.csv) regenerate with `python inventory.py` after the client build. Route definitions live in `academy/registry.py`, `web/models.js`, `web/algorithms.js` and `docs/pages.txt`. Internal screens are excluded from the search catalog.
+Initial review 13 December 2026. Catalog and brand review updated 16 December 2026. The [page map](page-map.csv) covers every candidate public URL. [Registry](seo-registry.json) and [dependency inventory](dependencies.csv) regenerate with `python inventory.py` after the client build. Route definitions live in `academy/registry.py`, `web/models.js`, `web/algorithms.js` and `docs/pages.txt`. Internal screens are excluded from the search catalog.
+
+## Search and naming checks on 16 December
+
+All 142 earlier routes are retained. Two additional interactive tasks now have individual pages. “Atomic structure simulator” targets shell occupancy, neutral atoms and electron configurations. [PhET activities](https://phet.colorado.edu/en/activities/3807) illustrate classroom demand for atom-building exercises. “Chemical bonding simulator” addresses comparing ionic, covalent and metallic examples, also visible in [ClassAdapt](https://classadapt.com/simulations/ionic-bonding-covalent-bonding-and-metallic-bonding-simulation). These are qualitative search-intent observations. Search volume, difficulty, geographic and seasonal differences are unmeasured for these queries. Each simulation includes an individual [question and explanation](lab-questions.txt), a worked interface and a path to a report.
+
+An exact-name web search was inconclusive. [Quire](https://quire.io/) already operates in productivity. The [registry request for StudyQuire.com](https://rdap.verisign.com/com/v1/domain/studyquire.com) did not yield a usable current registration result. Do not infer availability from a past response or lack of search matches. Retain the provisional name pending a fresh registry and registrar lookup, similar-mark and territory checks with [WIPO](https://www.wipo.int/en/web/global-brand-database) and national registers, professional review and owner choice. No registration or public submission occurred.
 
 ## Catalog additions on 15 December
 
@@ -81,7 +87,7 @@ This is a desk review of publicly documented interfaces, examples, plan descript
 
 ## Local crawl and editorial checks
 
-The current catalog contains 142 candidate URLs, including 85 model pages, 19 guided templates and 12 standalone tools. The audit found 15 algorithm pages that shared two descriptions. Each now describes its own task and input behavior. The local HTML crawl found 142 distinct descriptions, all candidates reachable by internal links, no missing static references and no broken internal page links among the paths checked. The CI test parses the JSON-LD and checks local noindex policy as well. These checks establish local consistency only.
+The current catalog contains 144 candidate URLs, including 87 model pages, 19 guided templates and 12 standalone tools. The audit found 15 algorithm pages that shared two descriptions. Each now describes its own task and input behavior. The local HTML crawl found 142 distinct descriptions, all candidates reachable by internal links, no missing static references and no broken internal page links among the paths checked. The CI test parses the JSON-LD and checks local noindex policy as well. These checks establish local consistency only.
 
 Each model page includes a default calculation or algorithm outcome computed by the same model as the interactive tool. Each model also has an input-specific practice question based on its actual control range, choices or text fixture. Each template has a distinct drafting guide and question. The additional model names map to the classroom tasks in the original brief. They remain editorial hypotheses with no measured volumes. Evaluate query overlap between the simple two-resistor calculator and the new multi-branch circuit tool before indexing. Keep institutional and commercial claims out of the public catalog until the underlying workflows have been validated.
 

@@ -1,6 +1,6 @@
 # Running within the ₹0 development budget
 
-Reviewed 15 December 2026. No purchases, payment methods, domain registrations, public deployments, free-trial upgrades or outbound campaigns were made for this work. The verified environments are the local test stack and disposable GitHub Actions services. There is no public application address. No free production capacity is asserted.
+Reviewed 16 December 2026. No purchases, payment methods, domain registrations, public deployments, free-trial upgrades or outbound campaigns were made for this work. The verified environments are the local test stack and disposable GitHub Actions services. There is no public application address. No free production capacity is asserted.
 
 ## Where the existing code can run
 
@@ -40,7 +40,7 @@ An owner can register a dedicated [GitHub OAuth app](https://docs.github.com/en/
 
 After configuration, activate a synthetic adult account by email. In Account connect a dedicated GitHub test identity with your current local password. Sign out and sign back in through GitHub. Confirm device visibility and the correct profile. Check denial and unlink from a second session. Confirm other sessions close, password access survives and GitHub sign-in fails. Revoke the app in GitHub settings to remove the provider grant. These live steps remain unverified.
 
-## Zero-cost hosting decision · 15 December 2026
+## Zero-cost hosting decision · 16 December 2026
 
 No examined provider was verified to run this complete stack continuously, with secure isolation, persistent storage, authenticated email and independent recovery, under the no-card, no-paid-fallback condition. This is a finding about the surveyed configurations. It cannot rule out a donated or already provisioned server. No signup, trial, DNS change or payment was attempted.
 
@@ -55,7 +55,7 @@ No examined provider was verified to run this complete stack continuously, with 
 
 The measured class summary has a fixed three-query path for 120 students and 2,400 attempts. It excludes submission bodies, task resources and feedback. This controls read amplification. A revision still retains a full snapshot, so a 1 MB document plus 20 retained versions can occupy about 21 MB before indexing and collaboration history. The allowances shown on Pricing govern current files. They cannot be treated as a physical database capacity plan.
 
-An offline class can run all 85 models in the downloaded HTML. In-browser layout, CSV, formulas and deterministic checks avoid remote compute. OCR and imported Office content stay in a constrained worker. An in-browser WebAssembly port would need equivalent parser controls, offline language assets, bounded memory and mobile timing evidence. There is no automatic route that forwards student files to a free third-party OCR endpoint.
+An offline class can run all 87 models in the downloaded HTML. In-browser layout, CSV, formulas and deterministic checks avoid remote compute. OCR and imported Office content stay in a constrained worker. An in-browser WebAssembly port would need equivalent parser controls, offline language assets, bounded memory and mobile timing evidence. There is no automatic route that forwards student files to a free third-party OCR endpoint.
 
 ### Domain and TLS preparation
 

@@ -1,6 +1,6 @@
 # StudyQuire
 
-Run a numerical experiment, move the figure and observations into a report, check the assignment requirements and return a marked revision to the student. This repository contains the Django application and the client for that workflow. There are 85 model pages, 19 guided templates and 12 standalone tool pages. The original repository name is AcadSphere. StudyQuire is a provisional name pending trademark, domain and pronunciation review.
+Run a numerical experiment, move the figure and observations into a report, check the assignment requirements and return a marked revision to the student. This repository contains the Django application and the client for that workflow. There are 87 model pages, 19 guided templates and 12 standalone tool pages. The original repository name is AcadSphere. StudyQuire is a provisional name pending trademark, domain and pronunciation review.
 
 **Release status — internal evaluation only.** Use synthetic data. Commercial release, real student records, live purchases and search indexing remain on hold. See the [owner checklist](docs/owner-launch.md), [release review](docs/release.md) and the [27-section acceptance matrix](docs/acceptance.md) for the differences between the working implementation and the requested product.
 
@@ -74,7 +74,7 @@ python tests/traceability.py
 python tests/concurrency.py
 ```
 
-**Offline classroom** — open Simulations and choose Download offline labs. The build also creates a standalone `classroom.html` and CI attaches it under `offline-classroom`. Open the file locally in a modern browser with JavaScript enabled. Try the 85 experiments and print observations before closing. Never enter personal information. School users do not need accounts for this file.
+**Offline classroom** — open Simulations and choose Download offline labs. The build also creates a standalone `classroom.html` and CI attaches it under `offline-classroom`. Open the file locally in a modern browser with JavaScript enabled. Try the 87 experiments and print observations before closing. Never enter personal information. School users do not need accounts for this file.
 
 **Optional sign-in** — see the [GitHub setup and isolated test](docs/deployment.md#optional-github-sign-in). Standard email sign-in and the rest of the test suite work without these credentials.
 

@@ -29,6 +29,7 @@ export AGE_RECIPIENT
 AGE_RECIPIENT="$(age-keygen -y "$private/key")"
 if AGE_RECIPIENT=invalid bash ops/backup.sh; then exit 1; fi
 archive="$(bash ops/backup.sh)"
+python ops/archive_check.py --all
 (cd "$archive" && sha256sum -c SHA256SUMS)
 test "$(stat -c %a "$archive/database.age")" = 600
 head -c 150 "$archive/database.age" >"$private/damaged.age"

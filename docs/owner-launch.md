@@ -1,6 +1,6 @@
 # Owner decisions and configuration
 
-15 December 2026 · Private staging only. [Engineering evidence](release.md) and [controls](../SECURITY.md) are separate from this checklist. No action below is permission to spend, launch, send email or enable live payments.
+16 December 2026 · Private staging only. [Engineering evidence](release.md) and [controls](../SECURITY.md) are separate from this checklist. No action below is permission to spend, launch, send email or enable live payments.
 
 ## Ownership and accounts
 
@@ -10,6 +10,10 @@
 - [ ] Confirm proposed plan and quota matrix, invoice currency, monthly and annual amounts, one-off storage size and discount eligibility. Confirm whether future commercial operations can be funded without violating the spending restriction. Do not represent draft prices as approved offers.
 
 ## Private staging credentials
+
+- [ ] For any private account test, supply only dedicated synthetic inbox addresses in EVALUATION_USERS, comma-separated. Empty closes ordinary access outside development. Restart app processes after changes. Confirm an excluded test identity cannot sign in and a removed member loses access on its next request. Leave personal data out. No purchase is required for local checks.
+- [ ] Confirm UNVERIFIED_DAYS (default 14) and the existing retention windows. Approve a recovery location separate from the app, operator and alert recipient before accepting durable data. Require a successful encrypted restore and an observed failure alert on that host. This requires existing resources or separately authorized funding. Never attach a payment method under this budget.
+- [ ] For a sandbox signing secret rotation only, place the outgoing value in PADDLE_WEBHOOK_PREVIOUS_SECRET and its UTC Unix expiry in PADDLE_WEBHOOK_PREVIOUS_UNTIL with at most 24 hours remaining. Confirm the new key is active and the old key stops working by the deadline, then remove both previous settings. Leave both empty otherwise. Sandbox credentials only, no live charges.
 
 - [ ] Supply secrets only in the host secret store. Use an independent random SECRET_KEY of at least 50 characters, a unique PGPASSWORD, APP_ENV=staging, INDEX=0, TLS_PROXY=1 and ORIGIN set to the exact HTTPS hostname without a path. Set STUDY_HOST to the hostname in the Caddy process. Use DNS A and only a functioning AAAA record, allow inbound 80 and 443 for proxy and certificate validation. Expose neither PostgreSQL nor the converter socket. Configure TRUSTED_PROXY_IPS to the actual immediate proxy peer as seen by Django, never a public client range. Resolve shared proxy IP limits before admitting multiple institutions.
 - [ ] Assign a scanner operator, signature freshness alert and incident procedure. Supply CLAMD_DIR with the restricted clamd.sock and use the [scanner override](../SECURITY.md#upload-screening) in staging. Verify a daemon outage denies import and restore screening before using the service.
