@@ -80,6 +80,15 @@ try:
         p.fill("#id_otp_token", f"{token:06}")
         p.locator("input[type=submit]").first.click()
         p.wait_for_selector("#user-tools")
+        assert "Open requests" in p.inner_text("#operations")
+        assert "Service checks" not in p.inner_text("#operations")
+        shot(p, "staff-overview")
+        p.set_viewport_size({"width": 390, "height": 844})
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        shot(p, "staff-overview-mobile")
+        p.set_viewport_size({"width": 1366, "height": 900})
+        p.get_by_role("link",name=re.compile("Open requests")).click()
+        p.wait_for_url("**/ticket/")
         for section in ["member", "file", "event", "visit", "ticket"]:
             response = p.goto(base + "/admin/academy/" + section + "/")
             assert response.status == 200 and p.locator("#changelist").count(), section

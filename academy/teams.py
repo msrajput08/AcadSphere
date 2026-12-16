@@ -8,7 +8,8 @@ from hashlib import sha256
 from .accounts import require, field
 from .models import Institution, Seat, Resource, TeamClass, Invitation, Operation, token
 from .workspace import files
-from .billing import PLANS
+from .billing import PLANS, catalog_plans
+from .allowances import direct
 
 
 def summaries(courses):
@@ -22,18 +23,20 @@ def summaries(courses):
         course_id__in=ids
     ).values_list("course_id", "user_id"):
         rosters[course_id].add(user_id)
-    tasks = list(Task.objects.filter(course_id__in=ids, published=True).only(
-        "pk", "course_id", "title", "due", "rubric"
-    ))
+    tasks = list(
+        Task.objects.filter(course_id__in=ids, published=True).only(
+            "pk", "course_id", "title", "due", "rubric"
+        )
+    )
     by_course = defaultdict(list)
     for task in tasks:
         by_course[task.course_id].append(task)
     task_courses = {task.pk: task.course_id for task in tasks}
     latest = defaultdict(dict)
-    for submission in Submission.objects.filter(
-        task_id__in=task_courses
-    ).only("task_id", "user_id", "attempt", "status", "scores", "created").iterator(
-        chunk_size=1000
+    for submission in (
+        Submission.objects.filter(task_id__in=task_courses)
+        .only("task_id", "user_id", "attempt", "status", "scores", "created")
+        .iterator(chunk_size=1000)
     ):
         if submission.user_id not in rosters[task_courses[submission.task_id]]:
             continue
@@ -86,6 +89,7 @@ def _summarize(course, tasks, roster, latest):
         mean=round(sum(marks) / graded, 1) if graded else None,
     )
 
+
 @transaction.atomic
 def teams(u, d):
     op = d["action"]
@@ -106,7 +110,8 @@ def teams(u, d):
 
         member = Member.objects.select_for_update().get(user=u)
         require(
-            u.institution_set.count() < PLANS[member.plan].get("organizations", 1),
+            u.institution_set.count()
+            < catalog_plans()[direct(member)].get("organizations", 1),
             "Organization allowance reached.",
         )
         org = Institution.objects.create(
@@ -127,7 +132,7 @@ def teams(u, d):
         )
         require(
             org.seat_set.count()
-            < min(org.limit, PLANS[org.user.member.plan].get("seats", 20)),
+            < min(org.limit, catalog_plans()[direct(org.user.member)].get("seats", 20)),
             "Team seat limit reached.",
         )
         require(
@@ -184,7 +189,7 @@ def teams(u, d):
                     if manager
                     else []
                 ),
-                seats=PLANS[org.user.member.plan].get("seats", 20),
+                seats=catalog_plans()[direct(org.user.member)].get("seats", 20),
                 audit=(
                     list(
                         org.operation_set.order_by("-created").values(
@@ -229,7 +234,9 @@ def teams(u, d):
         elif op == "settings" and seat.role == "owner":
             limit = int(d["limit"])
             require(
-                org.seat_set.count() <= limit <= PLANS[u.member.plan].get("seats", 20),
+                org.seat_set.count()
+                <= limit
+                <= catalog_plans()[direct(u.member)].get("seats", 20),
                 "Check seat allowance and current roster.",
             )
             org.name = field(d, "name", 140)
@@ -239,7 +246,9 @@ def teams(u, d):
         elif op == "invite" and manager:
             require(
                 org.seat_set.count()
-                < min(org.limit, PLANS[org.user.member.plan].get("seats", 20)),
+                < min(
+                    org.limit, catalog_plans()[direct(org.user.member)].get("seats", 20)
+                ),
                 "Team seat limit reached.",
             )
             role = d["role"]

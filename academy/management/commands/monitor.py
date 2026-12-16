@@ -6,7 +6,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.core.mail import send_mail
 from django.core.validators import validate_email
-from django.db.models import Q
+from academy.operations import warnings_since
 from django.utils.timezone import now
 from academy.models import Operation, Rate
 
@@ -19,12 +19,8 @@ class Command(BaseCommand):
 
     def handle(self, send, **options):
         instant = now()
-        recent = Operation.objects.filter(
-            created__gte=instant - timedelta(minutes=15), severity="warning"
-        )
-        failures = recent.filter(code__regex=r"\.5[0-9]{2}$").count()
-        limits = recent.filter(code__startswith="limit.").count()
-        denials = recent.filter(Q(code__endswith=".403") | Q(code="auth.400")).count()
+        stats = warnings_since(instant)
+        failures, limits, denials = stats["failures"], stats["limits"], stats["denials"]
         text = f"Last 15 minutes UTC · server errors {failures}, limit warnings {limits}, access denials {denials}."
         self.stdout.write(text)
         if not send or (failures < 3 and limits < 5 and denials < 12):

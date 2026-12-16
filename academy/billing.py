@@ -37,6 +37,17 @@ for name, default in {
     )
 
 
+def catalog_plans():
+    """Fresh copy across workers. Only declared limits and indicative rates can change."""
+    from .models import PlanPolicy
+
+    result = {key: values.copy() for key, values in PLANS.items()}
+    for rule in PlanPolicy.objects.all():
+        rule.clean()
+        result[rule.plan].update(rule.overrides())
+    return result
+
+
 def prices():
     configured = [
         (v, (p, f))
@@ -94,7 +105,7 @@ def storage(p):
         if addon
         else 0
     )
-    return PLANS[licensed(p)]["storage"] + count * int(
+    return catalog_plans()[licensed(p)]["storage"] + count * int(
         os.getenv("STORAGE_ADDON_MB", "250")
     )
 

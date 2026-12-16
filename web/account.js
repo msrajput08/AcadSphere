@@ -381,7 +381,7 @@ export async function start() {
             ["Personal progress", p.progress ? "Included" : "Class view only"],
             ["Returns per batch", p.return_batch],
             ["Daily conversion attempts", p.conversions],
-            ["Teams", p.organizations || 1],
+            ["Teams", p.organizations ?? 1],
             ["Seats per team", p.seats || 20],
           ];
           return (

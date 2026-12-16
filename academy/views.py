@@ -11,7 +11,7 @@ from .registry import pages, public
 from .models import Ticket, Visit, Publication
 from .accounts import auth, profile, field, require, validate_email
 from .workspace import courses, files
-from .billing import billing, PLANS
+from .billing import billing, catalog_plans
 
 _bundles = json.loads((settings.BASE_DIR / "static/dist/preload.json").read_text())
 
@@ -120,7 +120,7 @@ def page(r):
     listing = [x for x in listing if x["path"] not in hidden]
     links = [a for a in catalog if a["group"] and a["path"] != r.path]
     links.sort(key=lambda a: a["group"] != p["group"])
-    data = dict(user=profile(r.user), page=p, catalog=catalog, plans=PLANS)
+    data = dict(user=profile(r.user), page=p, catalog=catalog, plans=catalog_plans())
     if kind == "account":
         from .social import enabled
 
@@ -260,7 +260,25 @@ def api(r, op):
         elif op == "contact":
             email = field(d, "email")
             validate_email(email)
+            target = None
+            if "report" in d:
+                from .models import File
+
+                target = File.objects.only("pk").get(
+                    link=field(d, "report", 50), trash=False, user__is_active=True
+                )
+                require(
+                    d.get("topic")
+                    in (
+                        "Harassment",
+                        "Private information",
+                        "Academic misconduct",
+                        "Other concern",
+                    )
+                )
             Ticket.objects.create(
+                reported_file=target,
+                abuse=target is not None,
                 email=email,
                 topic=field(d, "topic", 120),
                 details=field(d, "details", 4000),

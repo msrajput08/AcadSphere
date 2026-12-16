@@ -1,22 +1,116 @@
 from django.contrib import admin
+from django.contrib.auth.models import User
+from django.contrib.sessions.models import Session
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Q
+from .models import Cursor, EditBatch, Device, PlanPolicy
+
+
+class Protected(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class Projection(Protected):
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
 from .models import Member, Ticket, Event, Visit, File
 
 admin.site.site_header = "StudyQuire operations"
 
 
 @admin.register(Member)
-class Accounts(admin.ModelAdmin):
-    def has_add_permission(self, *args):
-        return False
+class Accounts(Projection):
+    actions = ["suspend", "restore"]
+    search_fields = ("user__username",)
+    fields = (
+        "user",
+        "role",
+        "plan",
+        "state",
+        "cycle",
+        "next_bill",
+        "scheduled",
+        "effective_at",
+        "suspended",
+        "awaiting_activation",
+    )
+    readonly_fields = fields
 
-    def has_delete_permission(self, *args):
-        return False
+    def has_restrict_permission(self, request):
+        return request.user.has_perm(
+            "academy.restrict_member"
+        ) and self.has_view_permission(request)
+
+    @admin.action(
+        permissions=["restrict"],
+        description="Suspend selected activated accounts and end sessions",
+    )
+    def suspend(self, request, queryset):
+        self.restrict(request, queryset, True)
+
+    @admin.action(
+        permissions=["restrict"], description="Restore accounts suspended here"
+    )
+    def restore(self, request, queryset):
+        self.restrict(request, queryset, False)
+
+    @transaction.atomic
+    def restrict(self, request, queryset, stop):
+        if not self.has_restrict_permission(request):
+            raise PermissionDenied
+        ids = list(queryset.values_list("pk", flat=True)[:101])
+        if len(ids) > 100:
+            raise PermissionDenied
+        accounts = (
+            Member.objects.select_for_update()
+            .filter(pk__in=ids, awaiting_activation=False, suspended=not stop)
+            .order_by("pk")
+        )
+        total = 0
+        for m in accounts:
+            user = User.objects.select_for_update().get(pk=m.user_id)
+            if (
+                user.is_staff
+                or user.is_superuser
+                or user.is_active != stop
+                or user == request.user
+            ):
+                continue
+            user.is_active = not stop
+            user.save(update_fields=["is_active"])
+            m.suspended = stop
+            m.save(update_fields=["suspended"])
+            devices = Device.objects.filter(user=user)
+            Session.objects.filter(pk__in=devices.values("key")).delete()
+            devices.delete()
+            Cursor.objects.filter(Q(user=user) | Q(file__user=user)).delete()
+            code = "account.suspended" if stop else "account.restored"
+            self.log_change(request, m, code)
+            Operation.objects.create(code=code, actor=request.user)
+            total += 1
+        self.message_user(request, f"Changed {total} eligible accounts.")
 
     @admin.display(description="Stored characters")
     def stored(self, obj):
         return obj.volume or 0
 
+    def get_list_display(self, request):
+        return (
+            self.list_display
+            if request.user.has_perm("academy.view_file")
+            else self.list_display[:-1]
+        )
+
     def get_queryset(self, request):
+        if not request.user.has_perm("academy.view_file"):
+            return super().get_queryset(request).select_related("user")
         from django.db.models import Sum, TextField
         from django.db.models.functions import Cast, Length
 
@@ -28,24 +122,30 @@ class Accounts(admin.ModelAdmin):
         )
 
     list_per_page = 20
-    list_display = ("user", "role", "plan", "state", "stored")
+    list_display = ("user", "role", "plan", "state", "suspended", "stored")
     list_filter = ("plan", "state", "role")
-    readonly_fields = (
-        "user",
-        "awaiting_activation",
-        "github_id",
-        "plan",
-        "state",
-        "event_time",
-        "customer",
-        "subscription",
-    )
 
 
 @admin.register(Ticket)
-class Support(admin.ModelAdmin):
-    list_display = ("topic", "email", "created", "resolved")
-    list_filter = ("resolved",)
+class Support(Protected):
+    readonly_fields = ("topic", "created", "email", "details", "abuse", "reported_file")
+
+    def get_fields(self, request, obj=None):
+        return [
+            key
+            for key in (*self.readonly_fields, "resolved")
+            if key != "reported_file" or request.user.has_perm("academy.view_file")
+        ]
+
+    def save_model(self, request, obj, form, change):
+        obj.save(update_fields=["resolved"])
+        Operation.objects.create(
+            code="ticket.resolved" if obj.resolved else "ticket.reopened",
+            actor=request.user,
+        )
+
+    list_display = ("topic", "abuse", "email", "created", "resolved")
+    list_filter = ("resolved", "abuse")
 
 
 @admin.register(Event)
@@ -68,17 +168,44 @@ class Usage(Events):
 
 
 @admin.register(File)
-class Moderation(admin.ModelAdmin):
+class Moderation(Projection):
     list_display = ("id", "user", "kind", "access", "trash", "updated")
     fields = ("id", "user", "kind", "access", "trash")
-    readonly_fields = ("id", "user", "kind", "access")
+    readonly_fields = fields
+    search_fields = ("=id",)
     actions = ["revoke"]
 
     def has_add_permission(self, *args):
         return False
 
+    def has_revoke_permission(self, request):
+        return self.has_view_permission(request) and request.user.has_perm(
+            "academy.change_file"
+        )
+
+    @admin.action(
+        permissions=["revoke"],
+        description="Revoke shared links and close live sessions",
+    )
+    @transaction.atomic
     def revoke(self, request, q):
-        q.update(link=None, access="private")
+        if not self.has_revoke_permission(request):
+            raise PermissionDenied
+        files = list(
+            q.select_for_update()
+            .filter(link__isnull=False)
+            .only("pk")
+            .order_by("pk")[:101]
+        )
+        if len(files) > 100:
+            raise PermissionDenied
+        for item in files:
+            Cursor.objects.filter(file=item).delete()
+            EditBatch.objects.filter(file=item).delete()
+            File.objects.filter(pk=item.pk).update(link=None, access="private")
+            self.log_change(request, item, "share.revoked")
+            Operation.objects.create(actor=request.user, code="share.revoked")
+        self.message_user(request, f"Revoked {len(files)} active links.")
 
 
 from .models import Operation, Institution, Order
@@ -97,7 +224,7 @@ class Orders(Events):
 
 
 @admin.register(Institution)
-class Organizations(admin.ModelAdmin):
+class Organizations(Protected):
     list_display = ("name", "mark", "user", "limit")
     readonly_fields = ("user", "limit")
 
@@ -130,3 +257,52 @@ class Catalog(admin.ModelAdmin):
     list_display = ("path", "active", "guidance")
     list_filter = ("active",)
     search_fields = ("path", "guidance")
+
+
+@admin.register(PlanPolicy)
+class Plans(admin.ModelAdmin):
+    list_display = (
+        "plan",
+        "storage",
+        "classes",
+        "conversions",
+        "progress",
+        "profiles",
+        "return_batch",
+        "usd",
+        "inr",
+    )
+    fieldsets = (
+        (
+            "Plan",
+            {
+                "fields": ("plan",),
+                "description": "Leave values blank to inherit deployment defaults. Delete this override to restore all defaults.",
+            },
+        ),
+        (
+            "Entitlements",
+            {
+                "fields": (
+                    "storage",
+                    "classes",
+                    "conversions",
+                    "progress",
+                    "profiles",
+                    "return_batch",
+                    "organizations",
+                    "seats",
+                )
+            },
+        ),
+        (
+            "Indicative monthly prices",
+            {
+                "fields": ("usd", "inr"),
+                "description": "These appear on the comparison page. Only Paddle controls checkout totals and existing contracts.",
+            },
+        ),
+    )
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("plan",) if obj else ()

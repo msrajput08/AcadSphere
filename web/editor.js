@@ -1578,7 +1578,7 @@ export async function start() {
   // Avoid exposing an editable document before collaboration is available.
   // A slow chunk fetch used to let the first input become the sync baseline.
   if (user && !slides && file?.mode === "edit") await import("./live.js");
-  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? (slides ? "" : icon("Share2", "Share")) + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
+  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${shared ? '<button id="reportLink">Report</button>' : ""}${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? (slides ? "" : icon("Share2", "Share")) + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
  <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="correctStyle">Format</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
  <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div>${!read && !slides ? '<details id="sourceShelf"><summary>Sources · <span id="sourceTotal"></span></summary><input id="findSource" type="search" autocomplete="off" aria-label="Filter sources" placeholder="Title or author"><div id="sources"></div><button type="button" id="manageSources">Manage citations</button></details>' : ""}</aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><ol id="bottomNotes" class="pageNotes"></ol><div id="endNotes"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
   editor = new Editor({
@@ -1679,6 +1679,32 @@ export async function start() {
   on("#Share2", share);
   on("#History", historyList);
   on("#comments", comments);
+  if (shared)
+    on("#reportLink", () =>
+      ask(
+        "Report this shared document",
+        "<p>Staff receive the file identifier and your explanation. Omit private coursework and share links.</p>" +
+          select("topic", "Reason", [
+            "Harassment",
+            "Private information",
+            "Academic misconduct",
+            "Other concern",
+          ]) +
+          field("email", "Contact email", "", "email", "required") +
+          field(
+            "details",
+            "What happened?",
+            "",
+            "area",
+            'required maxlength="4000"',
+          ),
+        async (d) => {
+          await api("contact", { ...d, report: link });
+          $("#saved").textContent = "Report received for staff review.";
+        },
+        "Send report",
+      ),
+    );
   on("#copyDoc", () =>
     ask(
       "Save a separate copy",

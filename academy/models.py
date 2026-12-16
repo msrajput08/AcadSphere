@@ -26,6 +26,7 @@ class SignInAttempt(m.Model):
 
 class Member(m.Model):
     github_id = m.PositiveBigIntegerField(null=True, unique=True, editable=False)
+    suspended = m.BooleanField(default=False, editable=False)
     awaiting_activation = m.BooleanField(default=False)
     user = m.OneToOneField(User, on_delete=m.CASCADE)
     role = m.CharField(default="student", max_length=20)
@@ -41,6 +42,9 @@ class Member(m.Model):
     effective_at = m.DateTimeField(null=True, editable=False)
 
     class Meta:
+        permissions = [
+            ("restrict_member", "Suspend or restore activated non-staff accounts")
+        ]
         constraints = [
             m.UniqueConstraint(
                 fields=["customer"],
@@ -134,6 +138,8 @@ class Submission(Record):
 
 
 class Ticket(Record):
+    reported_file = m.ForeignKey(File, on_delete=m.SET_NULL, null=True, editable=False)
+    abuse = m.BooleanField(default=False, editable=False)
     email = m.EmailField()
     topic = m.CharField(max_length=120)
     details = m.TextField()
@@ -253,3 +259,98 @@ class Publication(m.Model):
 
     def __str__(self):
         return self.path
+
+
+class PlanPolicy(m.Model):
+    """Sparse overrides. Payment product identity stays outside the database."""
+
+    from django.core.validators import MaxValueValidator, MinValueValidator
+    from decimal import Decimal
+
+    plan = m.CharField(
+        max_length=20,
+        choices=[
+            (key, key.title()) for key in ("free", "student", "teacher", "institution")
+        ],
+        unique=True,
+    )
+    storage = m.PositiveIntegerField(
+        "Storage (MB)",
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(1), MaxValueValidator(100000)],
+    )
+    conversions = m.PositiveIntegerField(
+        "Daily conversions",
+        blank=True,
+        null=True,
+        validators=[MaxValueValidator(10000)],
+    )
+    classes = m.PositiveIntegerField(
+        blank=True, null=True, validators=[MaxValueValidator(1000)]
+    )
+    profiles = m.PositiveIntegerField(
+        "Saved styles", blank=True, null=True, validators=[MaxValueValidator(100)]
+    )
+    return_batch = m.PositiveIntegerField(
+        "Submissions per return",
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(1), MaxValueValidator(50)],
+    )
+    progress = m.BooleanField("Progress analytics", null=True, blank=True)
+    organizations = m.PositiveIntegerField(
+        blank=True, null=True, validators=[MaxValueValidator(100)]
+    )
+    seats = m.PositiveIntegerField(
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(1), MaxValueValidator(1000)],
+    )
+    usd = m.DecimalField(
+        "Monthly display price (USD)",
+        max_digits=7,
+        decimal_places=2,
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    inr = m.PositiveIntegerField(
+        "Monthly display price (INR)",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(999999)],
+    )
+
+    def __str__(self):
+        return self.plan.title()
+
+    def overrides(self):
+        return {
+            k: str(v) if k == "usd" else v
+            for k in (
+                "storage",
+                "conversions",
+                "classes",
+                "profiles",
+                "return_batch",
+                "progress",
+                "organizations",
+                "seats",
+                "usd",
+                "inr",
+            )
+            if (v := getattr(self, k)) is not None
+        }
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if self.plan == "free" and (self.usd is not None or self.inr is not None):
+            raise ValidationError("The free plan must stay free.")
+        if (self.usd is None) != (self.inr is None):
+            raise ValidationError("Set both indicative currency amounts together.")
+        if not self.overrides():
+            raise ValidationError(
+                "Set a limit or delete the override to restore defaults."
+            )

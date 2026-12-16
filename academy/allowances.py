@@ -7,9 +7,24 @@ from django.utils.timezone import now
 from .models import Rate, Seat
 
 
+def direct(member):
+    """Apply a due stop even while the provider notification is delayed."""
+    if member.state not in ("active", "trialing") or member.suspended:
+        return "free"
+    if (
+        member.scheduled in ("cancel", "pause")
+        and member.effective_at
+        and member.effective_at <= now()
+    ):
+        return "free"
+    return (
+        member.plan if member.plan in ("student", "teacher", "institution") else "free"
+    )
+
+
 def licensed(member):
     """A seat lends individual allowances, never another team's admin rights."""
-    plan = member.plan
+    plan = direct(member)
     if plan == "institution":
         return plan
     roles = set(
@@ -17,8 +32,14 @@ def licensed(member):
             user_id=member.user_id,
             institution__user__is_active=True,
             institution__user__member__plan="institution",
+            institution__user__member__suspended=False,
             institution__user__member__state__in=("active", "trialing"),
-        ).values_list("role", flat=True)
+        )
+        .exclude(
+            institution__user__member__scheduled__in=("cancel", "pause"),
+            institution__user__member__effective_at__lte=now(),
+        )
+        .values_list("role", flat=True)
     )
     if roles & {"admin", "educator"}:
         return "teacher"
@@ -28,9 +49,9 @@ def licensed(member):
 
 
 def budget(identity, plan, reserve=False):
-    from .billing import PLANS
+    from .billing import catalog_plans
 
-    limit = PLANS[plan]["conversions"]
+    limit = catalog_plans()[plan]["conversions"]
     stamp = now()
     reset = (stamp + timedelta(days=1)).replace(
         hour=0, minute=0, second=0, microsecond=0

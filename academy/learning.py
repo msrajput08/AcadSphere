@@ -35,9 +35,9 @@ def deadlines(user):
 
 
 def progress_for(member):
-    from .billing import PLANS
+    from .billing import catalog_plans
 
-    if not PLANS[licensed(member)]["progress"]:
+    if not catalog_plans()[licensed(member)]["progress"]:
         raise PermissionDenied
     uid = member.user_id
     # Keep rubric labels scoped to each assignment. Identical wording across

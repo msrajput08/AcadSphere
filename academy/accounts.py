@@ -29,7 +29,7 @@ def field(d, k, n=200):
 def profile(u):
     if not u.is_authenticated:
         return None
-    from .allowances import licensed
+    from .allowances import licensed, direct
 
     p, _ = Member.objects.get_or_create(user=u)
     return dict(
@@ -39,7 +39,7 @@ def profile(u):
         email=u.email,
         name=u.first_name,
         role=p.role,
-        plan=p.plan,
+        plan=direct(p),
         state=p.state,
         staff=u.is_staff,
     )

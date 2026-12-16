@@ -7,7 +7,7 @@ from django.db.models import TextField, Sum, Q
 from django.utils.dateparse import parse_datetime
 from django.utils.timezone import is_aware
 import json, math
-from .billing import PLANS, storage
+from .billing import catalog_plans, storage
 
 
 def size(q):
@@ -48,7 +48,7 @@ def files(u, d):
         from .allowances import licensed
 
         p = Member.objects.select_for_update().get(user=u)
-        limit = PLANS[licensed(p)]["profiles"]
+        limit = catalog_plans()[licensed(p)]["profiles"]
         name = field(d, "name", 60)
         require(name not in ("constructor", "__proto__", "prototype"))
         if op == "format_remove":
@@ -132,7 +132,7 @@ def files(u, d):
                     text=c.text,
                     created=c.created,
                 )
-                for c in f.comment_set.select_related("user").order_by("created","pk")
+                for c in f.comment_set.select_related("user").order_by("created", "pk")
             ],
         )
     if (
@@ -349,7 +349,8 @@ def courses(u, d):
 
         p = Member.objects.select_for_update().get(user=u)
         require(
-            u.course_set.count() < PLANS[licensed(p)]["classes"], "Class limit reached."
+            u.course_set.count() < catalog_plans()[licensed(p)]["classes"],
+            "Class limit reached.",
         )
         return dict(
             id=Course.objects.create(
@@ -446,7 +447,7 @@ def courses(u, d):
         from .allowances import licensed
 
         require(
-            len(selected) <= PLANS[licensed(p)]["return_batch"],
+            len(selected) <= catalog_plans()[licensed(p)]["return_batch"],
             "Choose fewer submissions for this plan.",
         )
         feedback = field(d, "feedback", 6000)
