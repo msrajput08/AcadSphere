@@ -17,7 +17,17 @@ with sync_playwright() as w:
         executable_path=os.getenv("BROWSER") or None, args=["--no-sandbox"]
     )
     people = []
-    for creds in accounts[:count]:
+    for index, creds in enumerate(accounts[:count]):
+        # Every page shares localhost. Respect the auth budget even in
+        # larger trials, and start timing only once all editors are online.
+        if index % 15 == 0 and count > 15:
+            check_output(
+                [
+                    os.getenv("DJANGO_PYTHON", sys.executable),
+                    "tests/quota_window.py",
+                    str(min(15, count - index)),
+                ]
+            )
         _, address, pw = creds.split()
         p = browser.new_page(viewport=dict(width=1100, height=830))
         setup(p)

@@ -47,26 +47,56 @@ def replay(file, revision):
     return rows
 
 
-def validate_step(item):
-    require(
-        isinstance(item, dict)
-        and item.get("stepType")
-        in {
-            "replace",
-            "replaceAround",
-            "addMark",
-            "removeMark",
-            "addNodeMark",
-            "removeNodeMark",
-            "attr",
-            "docAttr",
-        }
-    )
+# Names in the editor schema. Reject unknown shapes before persisting a
+# replay batch. Clients still apply the operation against their document.
+NODES = frozenset(
+    "paragraph heading text hardBreak horizontalRule blockquote bulletList orderedList listItem codeBlock table tableRow tableHeader tableCell image inlineMath blockMath academic".split()
+)
+MARKS = frozenset("bold italic underline strike code link textStyle".split())
+FORBIDDEN_KEYS = frozenset(("__proto__", "prototype", "constructor"))
 
-    def walk(x):
+
+def validate_step(item):
+    def position(value):
+        require(type(value) is int and 0 <= value <= 4500000)
+        return value
+
+    def mark(data):
+        require(
+            isinstance(data, dict)
+            and data.get("type") in MARKS
+            and set(data) <= {"type", "attrs"}
+        )
+        if "attrs" in data:
+            require(isinstance(data["attrs"], dict))
+
+    def node(data, depth=0):
+        require(depth <= 64 and isinstance(data, dict) and data.get("type") in NODES)
+        require(set(data) <= {"type", "attrs", "marks", "text", "content"})
+        if "attrs" in data:
+            require(isinstance(data["attrs"], dict))
+        if data["type"] == "text":
+            require(
+                isinstance(data.get("text"), str)
+                and data["text"]
+                and "content" not in data
+            )
+        else:
+            require("text" not in data)
+        marks = data.get("marks", [])
+        require(isinstance(marks, list) and len(marks) <= len(MARKS))
+        for value in marks:
+            mark(value)
+        children = data.get("content", [])
+        require(isinstance(children, list))
+        for child in children:
+            node(child, depth + 1)
+
+    def walk(x, depth=0):
+        require(depth <= 160)
         if isinstance(x, dict):
             for k, v in x.items():
-                require(k not in ("__proto__", "prototype", "constructor"))
+                require(k not in FORBIDDEN_KEYS)
                 if k == "src":
                     require(
                         isinstance(v, str)
@@ -79,11 +109,77 @@ def validate_step(item):
                         isinstance(v, str)
                         and v.startswith(("https://", "http://", "#", "mailto:"))
                     )
-                walk(v)
-        if isinstance(x, list):
+                walk(v, depth + 1)
+        elif isinstance(x, list):
             for v in x:
-                walk(v)
+                walk(v, depth + 1)
 
+    require(isinstance(item, dict))
+    op = item.get("stepType")
+    require(
+        op
+        in (
+            "replace",
+            "replaceAround",
+            "addMark",
+            "removeMark",
+            "addNodeMark",
+            "removeNodeMark",
+            "attr",
+            "docAttr",
+        )
+    )
+    allowed = {"stepType"}
+    if op in ("replace", "replaceAround", "addMark", "removeMark"):
+        start = position(item.get("from"))
+        end = position(item.get("to"))
+        require(start <= end)
+        allowed.update(("from", "to"))
+    elif op != "docAttr":
+        position(item.get("pos"))
+        allowed.add("pos")
+    if op in ("replace", "replaceAround"):
+        allowed.update(("slice", "structure"))
+        require(type(item.get("structure", False)) is bool)
+        fragment = item.get("slice", {})
+        require(
+            isinstance(fragment, dict)
+            and set(fragment) <= {"content", "openStart", "openEnd"}
+        )
+        content = fragment.get("content", [])
+        require(isinstance(content, list))
+        for n in content:
+            node(n)
+        for key, direction in (("openStart", 0), ("openEnd", -1)):
+            depth = position(fragment.get(key, 0))
+            require(depth <= 64)
+            children = content
+            for _ in range(depth):
+                require(children and children[direction]["type"] != "text")
+                children = children[direction].get("content", [])
+        if op == "replaceAround":
+            allowed.update(("gapFrom", "gapTo", "insert"))
+            require(
+                start
+                <= position(item.get("gapFrom"))
+                <= position(item.get("gapTo"))
+                <= end
+            )
+            position(item.get("insert"))
+    elif op in ("attr", "docAttr"):
+        allowed.update(("attr", "value"))
+        name = item.get("attr")
+        require(
+            isinstance(name, str)
+            and 0 < len(name) <= 64
+            and name not in FORBIDDEN_KEYS
+            and "value" in item
+        )
+        walk({name: item["value"]})
+    else:
+        allowed.add("mark")
+        mark(item.get("mark"))
+    require(set(item) <= allowed)
     walk(item)
 
 
@@ -109,6 +205,7 @@ def sync(u, d):
     client = str(uuid.UUID(d["client"]))
     revision = d["revision"]
     require(type(revision) is int and 1 <= revision <= f.revision)
+    require(type(d.get("offset")) is int and 0 <= d["offset"] <= 4500000)
     peers = Cursor.objects.filter(file=f)
     fresh = now() - timedelta(seconds=8)
     if not peers.filter(user=u, client=client, touched__gte=fresh).exists():

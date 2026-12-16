@@ -13,7 +13,8 @@ from .accounts import auth, profile, field, require, validate_email
 from .workspace import courses, files
 from .billing import billing, catalog_plans
 
-_bundles = json.loads((settings.BASE_DIR / "static/dist/preload.json").read_text())
+_manifest = settings.BASE_DIR / "static/dist/preload.json"
+_bundles = json.loads(_manifest.read_text())
 
 
 def preload(kind):
@@ -31,7 +32,15 @@ def preload(kind):
         ),
         None,
     )
-    return list(dict.fromkeys(_bundles["app"] + _bundles.get(group, [])))
+    bundles = _bundles
+    if settings.DEBUG:
+        # npm run build replaces hashed chunks while runserver may stay open.
+        # Preloading is optional during the brief manifest replacement window.
+        try:
+            bundles = json.loads(_manifest.read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            return []
+    return list(dict.fromkeys(bundles["app"] + bundles.get(group, [])))
 
 
 def health(r):

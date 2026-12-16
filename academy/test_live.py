@@ -174,3 +174,135 @@ class SharedHistory(TestCase):
         with self.assertRaises(File.DoesNotExist):
             files(AnonymousUser(), dict(action="get", link=link))
         self.assertFalse(self.file.comment_set.filter(text="Leak").exists())
+
+    def test_malformed_operations_never_persist_or_advance(self):
+        replace = {"stepType": "replace", "from": 1, "to": 1}
+        mark = {"stepType": "addMark", "from": 1, "to": 4}
+        actions = [
+            {**replace, "from": -1},
+            {**replace, "to": False},
+            {**replace, "from": 3, "to": 2},
+            {**replace, "structure": "true"},
+            {**replace, "slice": {"openEnd": 1}},
+            {**replace, "slice": {"content": [{"type": "unknown"}]}},
+            {**replace, "slice": {"content": [{"type": "text", "text": 13}]}},
+            {
+                **replace,
+                "slice": {
+                    "content": [
+                        {"type": "text", "text": "ok", "marks": [{"type": "unknown"}]}
+                    ]
+                },
+            },
+            {
+                **replace,
+                "slice": {
+                    "content": [
+                        {"type": "image", "attrs": {"src": "https://example.invalid"}}
+                    ]
+                },
+            },
+            {
+                **replace,
+                "stepType": "replaceAround",
+                "gapFrom": 1,
+                "gapTo": 9,
+                "insert": 0,
+            },
+            {**mark, "mark": {"type": "link", "attrs": {"href": "file:///example"}}},
+            {**mark, "mark": {"type": "notAMark"}},
+            {
+                "stepType": "attr",
+                "pos": 1,
+                "attr": "src",
+                "value": "https://example.invalid",
+            },
+            {"stepType": "attr", "pos": 1, "attr": "__proto__", "value": "x"},
+            {"stepType": "replace", "from": 1, "to": 2, "metadata": {}},
+        ]
+        for action in actions:
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                sync(
+                    self.other,
+                    dict(
+                        self.address,
+                        body={"html": "<p>changed</p>"},
+                        steps=[action],
+                        title="Invalid",
+                    ),
+                )
+        for offset in (-1, True, "3", 4500001):
+            with self.assertRaises(ValueError):
+                sync(self.other, dict(self.address, offset=offset))
+        self.file.refresh_from_db()
+        self.assertEqual(self.file.revision, 1)
+        self.assertFalse(
+            self.file.history.exists()
+            or Cursor.objects.exists()
+            or EditBatch.objects.exists()
+        )
+
+    def test_lost_confirmation_and_structured_edit_replay(self):
+        from .live import validate_step
+
+        for action in [
+            {"stepType": "attr", "pos": 1, "attr": "colspan", "value": 2},
+            {"stepType": "addNodeMark", "pos": 2, "mark": {"type": "italic"}},
+            {
+                "stepType": "replaceAround",
+                "from": 0,
+                "to": 10,
+                "gapFrom": 1,
+                "gapTo": 9,
+                "insert": 1,
+                "slice": {"content": [{"type": "paragraph"}]},
+            },
+            {
+                "stepType": "replace",
+                "from": 0,
+                "to": 0,
+                "slice": {
+                    "content": [
+                        {
+                            "type": "table",
+                            "content": [
+                                {
+                                    "type": "tableRow",
+                                    "content": [
+                                        {
+                                            "type": "tableCell",
+                                            "content": [{"type": "paragraph"}],
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ]
+                },
+            },
+        ]:
+            validate_step(action)
+        steps = [
+            {
+                "stepType": "replace",
+                "from": 1,
+                "to": 1,
+                "slice": {
+                    "content": [
+                        {"type": "text", "text": "New ", "marks": [{"type": "bold"}]}
+                    ]
+                },
+            }
+        ]
+        request = dict(
+            self.address,
+            title="Report",
+            steps=steps,
+            body={"html": "<p><strong>New </strong>Experiment</p>"},
+        )
+        self.assertTrue(sync(self.other, request)["accepted"])
+        repeated = sync(self.other, request)
+        self.assertNotIn("accepted", repeated)
+        self.assertEqual(repeated["batches"][0]["steps"], steps)
+        self.assertEqual(self.file.history.count(), 1)
+        self.assertEqual(EditBatch.objects.count(), 1)

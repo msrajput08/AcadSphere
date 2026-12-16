@@ -110,3 +110,22 @@ class Discoverability(TestCase):
                     page.select_one('script[type="application/ld+json"]').string
                 )
                 self.assertNotIn("private-document-id", json.dumps(schema))
+
+    @override_settings(DEBUG=True)
+    def test_development_preloads_follow_chunk_replacement(self):
+        from .views import preload
+
+        with patch("academy.views._manifest") as manifest:
+            manifest.read_text.side_effect = [
+                '{"app":["common.js"],"editor":["old.js"]}',
+                FileNotFoundError(),
+                '{"app":',
+                '{"app":["common.js"],"editor":["new.js"]}',
+            ]
+            self.assertEqual(preload("editor"), ["common.js", "old.js"])
+            self.assertEqual(preload("editor"), [])
+            self.assertEqual(preload("editor"), [])
+            self.assertEqual(preload("editor"), ["common.js", "new.js"])
+        with self.settings(DEBUG=False), patch("academy.views._manifest") as manifest:
+            self.assertTrue(preload("editor"))
+            manifest.read_text.assert_not_called()
