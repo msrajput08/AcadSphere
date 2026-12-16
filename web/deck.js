@@ -23,6 +23,54 @@ export function identifySlides(slides) {
   });
 }
 
+// Keep shared text edits local to unchanged paragraphs or lines. Do not
+// splice HTML, attributes, entities or graphemes. Structural edits still go
+// through the conservative conflict path when both peers change a field.
+function joinEdits(before, ours, theirs, key) {
+  if (before === ours || ours === theirs) return theirs;
+  if (before === theirs) return ours;
+  const row = /^<(p|h[1-6])>[^<>]*<\/\1>$/u;
+  function split(value) {
+    if (value.length > 200000) throw Error(key);
+    if (key === "notes") return value.split("\n");
+    const blocks = value.split(/(?<=\>)(?=<(?:p|h[1-6])>)/);
+    if (blocks.some((b) => !row.test(b))) throw Error(key);
+    return blocks;
+  }
+  const old = split(before),
+    left = split(ours),
+    right = split(theirs);
+  if (
+    old.length !== left.length ||
+    old.length !== right.length ||
+    old.length > 1000
+  )
+    throw Error(key);
+  // A moved or duplicated line is ambiguous without paragraph IDs.
+  if (new Set(old).size !== old.length) throw Error(key);
+  const values = new Set(old);
+  return old
+    .map((original, i) => {
+      const a = left[i],
+        b = right[i];
+      if (
+        (a !== original && values.has(a)) ||
+        (b !== original && values.has(b))
+      )
+        throw Error(key);
+      if (
+        key === "html" &&
+        (original.match(row)[1] !== a.match(row)[1] ||
+          original.match(row)[1] !== b.match(row)[1])
+      )
+        throw Error(key);
+      if (a === original || a === b) return b;
+      if (b === original) return a;
+      throw Error(key);
+    })
+    .join(key === "notes" ? "\n" : "");
+}
+
 // Separate order from content so a change of position cannot redirect an edit.
 // A single slide's speaker notes and body are independently mergeable fields.
 export function mergeDeck(base, local, remote) {
@@ -34,11 +82,18 @@ export function mergeDeck(base, local, remote) {
       ),
     };
   }
-  const { pages, ...merged } = mergeMetadata(
-    keyed(base),
-    keyed(local),
-    keyed(remote),
-  );
+  const old = keyed(base),
+    left = keyed(local),
+    right = keyed(remote);
+  for (const [id, slide] of Object.entries(old.pages)) {
+    const a = left.pages[id],
+      b = right.pages[id];
+    if (!a || !b) continue;
+    for (const key of ["html", "notes"]) {
+      a[key] = b[key] = joinEdits(slide[key], a[key], b[key], key);
+    }
+  }
+  const { pages, ...merged } = mergeMetadata(old, left, right);
   const ids = (items) =>
     items.slides.map((s) => s.id).filter((id) => pages["slide-" + id]);
   const previous = ids(base),

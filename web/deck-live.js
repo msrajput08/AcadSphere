@@ -1,4 +1,5 @@
 import { identifySlides, mergeDeck } from "./deck.js";
+import { sameRecord } from "./merge.js";
 import { $, api } from "./ui.js";
 
 // A revision check and an atomic whole-deck write share the same server lock.
@@ -27,12 +28,20 @@ export function connectDeck({
     if (closed) return;
     closed = true;
     clearInterval(timer);
+    window.removeEventListener("online", resume);
     label.remove();
     onClose(reason);
   }
   async function exchange() {
     for (let attempt = 0; attempt < 6 && !closed; attempt++) {
-      const local = dirty() && !uncertain ? read() : null;
+      if (!navigator.onLine) {
+        onStatus(false);
+        return;
+      }
+      const current = dirty() && !uncertain ? read() : null;
+      // The previous request can have committed while the tab was losing
+      // connectivity. Check the server revision before publishing again.
+      const local = current && !sameRecord(current, base) ? current : null;
       if (local) uncertain = local;
       const data = await api("sync", {
         ...address(),
@@ -80,7 +89,10 @@ export function connectDeck({
                 remote,
               )
             : remote;
-          install(merged);
+          // The editor writes directly into its slide array on each keystroke
+          // and reorder. A shared reference here lets a local edit mutate its
+          // own confirmed ancestor, so the next poll can falsely mark it saved.
+          install(structuredClone(merged));
           base = remote;
         } catch {
           return stop(
@@ -90,7 +102,7 @@ export function connectDeck({
       }
       uncertain = null;
       file.revision = data.revision;
-      if (!dirty() || JSON.stringify(read()) === JSON.stringify(base)) {
+      if (!dirty() || sameRecord(read(), base)) {
         onStatus(true);
         return;
       }
@@ -103,11 +115,15 @@ export function connectDeck({
       });
     return pending;
   }
-  const timer = setInterval(() => {
-    if (!document.hidden && !pending)
+  function resume() {
+    if (!pending && !closed)
       sync().catch(() => {
         if (!closed) onStatus(false);
       });
+  }
+  window.addEventListener("online", resume);
+  const timer = setInterval(() => {
+    if (!document.hidden || dirty()) resume();
   }, 1000);
   return { stop, sync };
 }

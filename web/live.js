@@ -1,4 +1,4 @@
-import { mergeMetadata } from "./merge.js";
+import { mergeMetadata, sameRecord } from "./merge.js";
 import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
 import { Step } from "@tiptap/pm/transform";
 import { EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
@@ -101,7 +101,7 @@ export function connect(
     label.remove();
     onClose(reason);
   }
-  const different = (x, y) => JSON.stringify(x) !== JSON.stringify(y);
+  const different = (x, y) => !sameRecord(x, y);
   async function exchange() {
     for (let tries = 0; tries < 8 && !closed; tries++) {
       const local = sendableSteps(ed.state),
@@ -191,7 +191,7 @@ export function connect(
           }
           // If the server document still equals our confirmed ancestor, its
           // intervening changes are metadata-only. Keep unconfirmed steps.
-          setMeta(merged);
+          setMeta(structuredClone(merged));
           confirmed = next;
           base = { ...base, ...remote };
         } catch {
@@ -266,7 +266,7 @@ export function connect(
           );
           return;
         }
-        setMeta(merged);
+        setMeta(structuredClone(merged));
         base = { ...ancestor, ...remote };
       }
       uncertain = null;

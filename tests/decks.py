@@ -80,9 +80,61 @@ def exercise(browser, a, c):
     note(a, "Compare slopes")
     assert "Measurements in kelvin" in c.inner_text(".tiptap")
     assert c.locator("[data-slide='0'].active").count()
+
+    # Establish independent regions on the same slide. Force the second
+    # participant to miss a complete polling cycle before either reconnects.
+    def regions(page, heading, body):
+        page.locator(".tiptap").evaluate(
+            "(el,t) => el.editor.commands.setContent('<h2>'+t[0]+'</h2><p>'+t[1]+'</p>')",
+            [heading, body],
+        )
+
+    # A remote deck just became the owner’s confirmed ancestor. Hold the
+    # next idle response while a keystroke changes the installed slide.
+    a.evaluate("""()=>{
+        const original=window.fetch;
+        const hold=new Promise(resolve=>window.releaseIdle=resolve);
+        window.fetch=async (...args)=>{
+          const response=await original(...args);
+          if(!window.idleHeld && String(args[0]).includes('/api/sync') &&
+             !JSON.parse(args[1].body).body){
+              window.idleHeld=true;
+              await hold;
+          }
+          return response;
+        }
+    }""")
+    a.wait_for_function("()=>window.idleHeld===true")
+    regions(a, "Measurements in kelvin", "Period")
+    a.evaluate("window.releaseIdle()")
+    revision = saved_after(a, revision)
+    c.wait_for_selector(".tiptap p:has-text('Period')")
+    c.evaluate("""()=>{
+        const original=window.fetch;
+        window.offlineWrites=0;
+        window.fetch=(...args)=>{
+            if(!navigator.onLine && String(args[0]).includes('/api/sync') && JSON.parse(args[1].body).body)window.offlineWrites++;
+            return original(...args)
+        }
+    }""")
+    c.context.set_offline(True)
+    regions(c, "Measurements in kelvin", "Time and position")
+    c.wait_for_selector("#saved:has-text('Reconnect to sync edits')")
+    assert c.evaluate("!navigator.onLine && window.offlineWrites===0")
+    regions(a, "Measurements in seconds", "Period")
+    revision = saved_after(a, revision)
+    c.context.set_offline(False)
+    revision = saved_after(c, revision)
+    for peer in (a, c):
+        peer.wait_for_selector(".tiptap h2:has-text('Measurements in seconds')")
+        peer.wait_for_selector(".tiptap p:has-text('Time and position')")
+    assert c.evaluate("window.offlineWrites===0")
+    print("PASS offline write suppression and two independent edits on one slide")
     # Both replace the same title while disconnected. Neither may be discarded.
     c.context.set_offline(True)
     content(c, "My independent observation")
+    c.wait_for_selector("#saved:has-text('Reconnect to sync edits')")
+    assert c.evaluate("!navigator.onLine && window.offlineWrites===0")
     content(a, "Agreed group observation")
     revision = saved_after(a, revision)
     c.context.set_offline(False)

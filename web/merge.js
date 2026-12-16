@@ -1,6 +1,25 @@
+// JSONB and JavaScript can return the same object with different key order.
+// Array order still matters for sources and slides.
+export function sameRecord(a, b) {
+  if (a === b) return true;
+  if (
+    !a ||
+    !b ||
+    typeof a !== "object" ||
+    typeof b !== "object" ||
+    Array.isArray(a) !== Array.isArray(b)
+  )
+    return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((k) => Object.hasOwn(b, k) && sameRecord(a[k], b[k]))
+  );
+}
+
 // Merge independent fields. Never guess when a deletion competes with an edit.
 export function mergeMetadata(base, local, remote) {
-  const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const equal = sameRecord;
   const object = (v) => v && typeof v === "object" && !Array.isArray(v);
   function merge(before, ours, theirs, path) {
     if (equal(before, ours) || equal(ours, theirs)) return theirs;

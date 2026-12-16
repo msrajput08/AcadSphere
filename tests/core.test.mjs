@@ -588,3 +588,48 @@ import {
     "PASS path boundaries, project and class reminders, Unicode calendar folding and line injection prevention",
   );
 }
+
+import { sameRecord } from "../web/merge.js";
+{
+  assert.ok(
+    sameRecord(
+      { title: "A", refs: [{ id: 1, name: "B" }] },
+      { refs: [{ name: "B", id: 1 }], title: "A" },
+    ),
+  );
+  assert.ok(!sameRecord(["a", "b"], ["b", "a"]));
+  assert.ok(!sameRecord({ a: 1 }, { b: 1 }));
+  const deck = (html, notes) => ({ slides: [{ html, notes, id: "week1" }] });
+  const rows = (title, body) => "<h2>" + title + "</h2><p>" + body + "</p>";
+  const old = deck(rows("Week 1", "Period"), "Compare\nDiscuss"),
+    a = deck(rows("Week 2", "Period"), "Measure\nDiscuss"),
+    b = deck(rows("Week 1", "Time &amp; position"), "Compare\nConclude");
+  const snapshot = structuredClone([old, a, b]);
+  for (const [left, right] of [
+    [a, b],
+    [b, a],
+  ]) {
+    assert.deepEqual(
+      mergeDeck(old, left, right),
+      deck(rows("Week 2", "Time &amp; position"), "Measure\nConclude"),
+    );
+  }
+  assert.deepEqual([old, a, b], snapshot);
+  for (const value of [
+    rows("Week 3", "Period"),
+    "<h1>Week 1</h1><p>Force</p>",
+    "<h2>Week 1</h2><p><b>Force</b></p>",
+    rows("Week 1", "Period") + "<p>New</p>",
+  ]) {
+    assert.throws(() => mergeDeck(old, a, deck(value, "Compare\nDiscuss")));
+  }
+  assert.throws(() =>
+    mergeDeck(old, a, deck(old.slides[0].html, "Test\nDiscuss")),
+  );
+  assert.throws(() =>
+    mergeDeck(deck("A", "A\nA"), deck("A", "A\nB"), deck("A", "B\nA")),
+  );
+  console.log(
+    "PASS same-slide paragraph and line merges, reordered JSON keys, structural and overlapping edits",
+  );
+}
