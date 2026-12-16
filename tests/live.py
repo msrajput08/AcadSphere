@@ -255,3 +255,7 @@ with sync_playwright() as w:
     from decks import exercise
 
     exercise(b, a, c)
+
+    from checkpoint import exercise as catch_up
+
+    catch_up(a, c)

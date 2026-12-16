@@ -256,9 +256,15 @@ def sync(u, d):
     if revision != f.revision:
         rows = replay(f, revision)
         if rows is None:
-            return {"expired": True}
+            # Legacy clients stop here. A current tab can request one bounded
+            # snapshot under the same row lock and edit permission as a poll.
+            # Never apply a publication based on an expired revision.
+            if d.get("catchUp") is not True:
+                return {"expired": True}
+            response["checkpoint"] = f.body.get("html", "")
+        else:
+            response["batches"] = rows
         response.update(
-            batches=rows,
             title=f.title,
             meta={k: v for k, v in f.body.items() if k in ("layout", "refs", "rules")},
         )

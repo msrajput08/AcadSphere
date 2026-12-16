@@ -1,7 +1,7 @@
 import { mergeMetadata } from "./merge.js";
 import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
 import { Step } from "@tiptap/pm/transform";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { api, $ } from "./ui.js";
 const key = new PluginKey("peerCursors");
@@ -69,6 +69,7 @@ export function connect(
   address,
   snapshot,
   meta,
+  readCheckpoint,
   setMeta,
   onRemote,
   onClose,
@@ -80,8 +81,10 @@ export function connect(
   ed.registerPlugin(plugin);
   ed.registerPlugin(presence);
   let base = meta(),
+    confirmed = ed.state.doc,
     running,
     uncertain,
+    reconnecting = false,
     closed = false,
     lastPeers = "";
   const label = document.createElement("small");
@@ -102,15 +105,25 @@ export function connect(
   async function exchange() {
     for (let tries = 0; tries < 8 && !closed; tries++) {
       const local = sendableSteps(ed.state),
+        published = ed.state.doc,
         captured = meta();
       // A lost response may hide a committed write. Poll the revision before
       // trying to publish more work, including title-only edits with no steps.
-      const publish = !uncertain && (local || different(captured, base));
+      // Probe after a failed poll before sending changes. A known outage
+      // must not turn a local edit into a write with unknown delivery.
+      const publish =
+        !reconnecting && !uncertain && (local || different(captured, base));
       if (publish)
-        uncertain = { meta: captured, count: local?.steps.length || 0 };
+        uncertain = {
+          doc: published,
+          meta: captured,
+          count: local?.steps.length || 0,
+        };
+      reconnecting = true;
       const data = await api("sync", {
         ...address(),
         revision: file.revision,
+        catchUp: true,
         client,
         offset: ed.state.selection.head,
         ...(publish
@@ -121,6 +134,7 @@ export function connect(
             }
           : {}),
       });
+      reconnecting = false;
       if (closed) return;
       if (data.closed) {
         stop(
@@ -143,7 +157,47 @@ export function connect(
               local.steps.map(() => client),
             ),
           );
+        confirmed = published;
         base = captured;
+      } else if (typeof data.checkpoint === "string") {
+        // Re-read local state after the round trip. In particular, a tab can
+        // start typing while a read-only poll is waiting for its response.
+        if (ed.view.composing || (uncertain && !publish)) {
+          stop(
+            "History moved past this tab. Keep a private copy before reopening.",
+          );
+          return;
+        }
+        const remote = { ...data.meta, title: data.title };
+        try {
+          const merged = mergeMetadata(base, meta(), remote);
+          const next = readCheckpoint(data.checkpoint);
+          next.check();
+          if (!next.eq(confirmed)) {
+            if (sendableSteps(ed.state) || !ed.state.doc.eq(confirmed)) {
+              stop(
+                "Both drafts changed while disconnected. Your draft is preserved here.",
+              );
+              return;
+            }
+            // Do not represent a checkpoint as a new local edit. Drop the
+            // stale undo stack so Undo cannot replace another writer's work.
+            const state = EditorState.create({
+              doc: next,
+              plugins: ed.state.plugins,
+            });
+            onRemote(() => ed.view.updateState(state));
+            lastPeers = "";
+          }
+          // If the server document still equals our confirmed ancestor, its
+          // intervening changes are metadata-only. Keep unconfirmed steps.
+          setMeta(merged);
+          confirmed = next;
+          base = { ...base, ...remote };
+        } catch {
+          stop("Could not reconcile the latest version. Keep a private copy.");
+          return;
+        }
       } else if (data.batches) {
         const remote = { ...data.meta, title: data.title };
         const first = data.batches[0];
@@ -192,7 +246,19 @@ export function connect(
               );
               return;
             }
+            // Undo pending changes, apply peer steps, then reapply local
+            // steps. Retain the immutable document just before that last phase.
+            const reapplied =
+              expected && steps.length > (ours ? first.steps.length : 0)
+                ? expected
+                : 0;
+            const ancestorDoc = reapplied
+              ? transaction.docs[transaction.steps.length - reapplied]
+              : ours && steps.length === first.steps.length
+                ? uncertain.doc
+                : transaction.doc;
             onRemote(() => ed.view.dispatch(transaction));
+            confirmed = ancestorDoc;
           }
         } catch {
           stop(

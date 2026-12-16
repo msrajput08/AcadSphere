@@ -55,6 +55,38 @@ class SharedHistory(TestCase):
             sync(self.other, dict(stale, id=self.file.pk, link="")), {"closed": True}
         )
 
+    def test_stale_catch_up_is_scoped_read_only_and_checks_revocation(self):
+        self.file.revision = HISTORY_LIMIT + 2
+        self.file.body.update(private="excluded", rules={"headings": "Results"})
+        self.file.save()
+        request = dict(
+            self.address,
+            catchUp=True,
+            steps=[],
+            title="Ignored",
+            body={"html": "<p>Late edit</p>"},
+        )
+        reply = sync(self.other, request)
+        self.assertEqual(reply["checkpoint"], "<p>Experiment</p>")
+        self.assertEqual(reply["meta"], {"rules": {"headings": "Results"}})
+        self.assertEqual(reply["title"], "Report")
+        self.assertEqual(reply["revision"], HISTORY_LIMIT + 2)
+        self.assertEqual(
+            set(reply), {"checkpoint", "title", "revision", "meta", "peers"}
+        )
+        self.file.refresh_from_db()
+        self.assertEqual(self.file.title, "Report")
+        self.assertFalse(self.file.history.exists())
+        self.assertEqual(
+            sync(self.other, dict(request, catchUp="true")), {"expired": True}
+        )
+        self.assertEqual(
+            sync(self.other, dict(request, id=self.file.id, link="")), {"closed": True}
+        )
+        self.file.access = "view"
+        self.file.save()
+        self.assertEqual(sync(self.other, request), {"closed": True})
+
     def test_exact_window_order_missing_revision_and_expiration(self):
         for i in range(2, HISTORY_LIMIT + 2):
             record_batch(self.file, i, self.address["client"], [])

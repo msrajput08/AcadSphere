@@ -12,7 +12,7 @@ import {
   noteList,
   indexLabels,
 } from "./fields.js";
-import { Editor } from "@tiptap/core";
+import { Editor, createDocument } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { TableKit } from "@tiptap/extension-table";
 import Image from "@tiptap/extension-image";
@@ -647,6 +647,7 @@ async function beginLive() {
       key,
       snapshot,
       metadata,
+      (html) => createDocument(clean(html || "<p></p>"), editor.schema),
       (m) => {
         $("#title").value = m.title;
         layout = m.layout;
@@ -1851,6 +1852,23 @@ export async function start() {
     return;
   }
   cacheKey = "draft-" + (user?.id || "guest") + page.path;
+  if (shared) {
+    // A second /shared/#… link can be a same-document navigation. Never
+    // display or save the old draft under a different sharing capability.
+    window.addEventListener("hashchange", () => {
+      if (location.hash.slice(1) === link) return;
+      if (dirty || busy || editor?.view.composing) {
+        history.replaceState(
+          null,
+          "",
+          location.pathname + location.search + "#" + link,
+        );
+        toast("Finish saving this draft before opening another shared file.");
+        return;
+      }
+      location.reload();
+    });
+  }
   if (shared || id) file = await files("get", key());
   if (
     file &&
