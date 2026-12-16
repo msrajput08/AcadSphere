@@ -8,7 +8,7 @@ Run a numerical experiment, move the figure and observations into a report, chec
 
 ## Try the application locally
 
-Use Linux, Python 3.12, Node 24 and npm. SQLite and file email work without cloud credentials. Conversions use Unix resource controls. Choose an isolated database for all tests. The scanned PDF path uses Tesseract English and PDFium. On Debian or Ubuntu install tesseract-ocr-eng and fonts-dejavu-core. The ClamD integration test requires clamav-daemon. Review [scanner isolation and setup](SECURITY.md#upload-screening) before importing any untrusted content.
+Use Linux, Python 3.12, Node 24 and npm. SQLite and file email work without cloud credentials. Conversions use Unix resource controls. Choose an isolated database for all tests. The scanned PDF path uses PDFium and libtesseract5. Install libseccomp2, libtesseract5, tesseract-ocr-eng and fonts-dejavu-core for the English fixture. The Debian image also installs tesseract-ocr-hin, tesseract-ocr-mar, tesseract-ocr-fra, tesseract-ocr-spa, tesseract-ocr-deu and fonts-lohit-deva. The container test renders and recognizes synthetic pages without network access. The ClamD integration test requires clamav-daemon. Review [scanner isolation and setup](SECURITY.md#upload-screening) before importing any untrusted content.
 
 ```bash
 git clone --branch build/integrated-workspace https://github.com/msrajput08/AcadSphere.git
