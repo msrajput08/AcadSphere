@@ -392,3 +392,145 @@ class WorkspaceFolder(Record):
         constraints = [
             m.UniqueConstraint(fields=("user", "path"), name="unique_personal_path")
         ]
+
+
+class CatalogRevision(Record):
+    """Immutable teaching content. Executable models stay in source control."""
+
+    path = m.CharField(max_length=240)
+    description = m.CharField(
+        max_length=190,
+        blank=True,
+        help_text="Optional page, search and social description.",
+    )
+    guidance = m.TextField(
+        max_length=1500,
+        blank=True,
+        help_text="Guidance for starting the document or using the model.",
+    )
+    headings = m.TextField(
+        max_length=2600,
+        blank=True,
+        help_text="Templates only. Enter one section heading per line in the order used by the editor.",
+    )
+    activity = m.CharField(
+        max_length=300,
+        blank=True,
+        help_text="Simulations only. Ask a practice question.",
+    )
+    answer = m.TextField(
+        max_length=1000,
+        blank=True,
+        help_text="Explain how to check the prediction against the model.",
+    )
+    reset = m.BooleanField(
+        default=False,
+        help_text="Restore the original course material. Leave all content fields empty.",
+    )
+    author = m.ForeignKey(
+        User, on_delete=m.SET_NULL, editable=False, null=True, related_name="+"
+    )
+    reviewer = m.ForeignKey(
+        User, on_delete=m.SET_NULL, editable=False, null=True, related_name="+"
+    )
+    reviewed = m.DateTimeField(null=True, editable=False)
+    predecessor = m.UUIDField(null=True, editable=False)
+    state = m.CharField(
+        max_length=12,
+        choices=[
+            (s, s.title()) for s in ("pending", "current", "archived", "declined")
+        ],
+        default="pending",
+        editable=False,
+    )
+
+    class Meta:
+        permissions = [
+            ("review_catalogrevision", "Review content for existing public lessons")
+        ]
+        constraints = [
+            m.UniqueConstraint(
+                fields=["path"],
+                condition=m.Q(state="current"),
+                name="one_current_lesson",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.path} · {self.state}"
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        from .registry import pages
+        from unicodedata import normalize
+
+        kind = pages.get(self.path, {}).get("type")
+        if kind not in ("template", "lab"):
+            raise ValidationError(
+                {"path": "Choose an existing template or simulation."}
+            )
+        for field in ("description", "guidance", "activity", "answer", "headings"):
+            value = normalize("NFC", getattr(self, field).strip())
+            if any(c in value for c in ("<", ">", "\u202e", "\u202d")) or any(
+                ord(c) < 32 and c not in "\r\n" for c in value
+            ):
+                raise ValidationError(
+                    {field: "Use plain text without markup or control characters."}
+                )
+            setattr(self, field, value)
+        if self.reset:
+            if any(
+                (
+                    self.description,
+                    self.guidance,
+                    self.activity,
+                    self.answer,
+                    self.headings,
+                )
+            ):
+                raise ValidationError("Clear content before restoring the original.")
+            return
+        if kind == "template":
+            sections = [
+                line.strip() for line in self.headings.splitlines() if line.strip()
+            ]
+            if self.activity or self.answer:
+                raise ValidationError("Only a simulation can have a practice question.")
+            if (
+                not 2 <= len(sections) <= 24
+                or max(map(len, sections)) > 90
+                or len({s.casefold() for s in sections}) != len(sections)
+            ):
+                raise ValidationError(
+                    {
+                        "headings": "Use 2 to 24 distinct headings, up to 90 characters each."
+                    }
+                )
+            self.headings = "\n".join(sections)
+        elif self.headings or not (self.activity and self.answer):
+            raise ValidationError(
+                "Enter both the practice question and its answer. Leave template headings empty."
+            )
+
+    def apply_to(self, item):
+        if self.state != "current" or self.path != item["path"] or self.reset:
+            return item
+        result = dict(item)
+        if self.headings:
+            result["sections"] = self.headings.splitlines()
+            result["desc"] = (
+                "Open the editable "
+                + item["title"].lower()
+                + " and adapt its sections to your course requirements."
+            )
+        else:
+            result["practice"] = [self.activity, self.answer]
+        if self.description:
+            result["desc"] = self.description
+        if self.guidance:
+            result["example"] = (
+                self.guidance
+                if self.headings
+                else item["example"] + " " + self.guidance
+            )
+        return result

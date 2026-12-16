@@ -8,7 +8,7 @@ from django.core.exceptions import PermissionDenied, ObjectDoesNotExist, Validat
 from django.db import connection, IntegrityError
 from django.db.models import F
 from .registry import pages, public
-from .models import Ticket, Visit, Publication
+from .models import Ticket, Visit, Publication, CatalogRevision
 from .accounts import auth, profile, field, require, validate_email
 from .workspace import courses, files
 from .billing import billing, catalog_plans
@@ -105,6 +105,18 @@ def page(r):
     if r.path in hidden:
         raise Http404
     p = pages[r.path]
+    # Fetch only reviewed overrides needed for the current route. Never
+    # mutate the per-process registry or include draft fields in page data.
+    revisions = {}
+    if p["type"] in ("template", "templates", "lab", "labs"):
+        current = CatalogRevision.objects.filter(state="current")
+        if p["type"] in ("lab", "template"):
+            current = current.filter(path=r.path)
+        else:
+            current = current.filter(path__startswith=r.path)
+        revisions = {item.path: item for item in current}
+        if r.path in revisions:
+            p = revisions[r.path].apply_to(p)
     if r.path in settings_by_path and settings_by_path[r.path].guidance:
         p = {**p, "example": p["example"] + " " + settings_by_path[r.path].guidance}
     kind = p["type"]
@@ -126,7 +138,11 @@ def page(r):
         or kind == "labs"
         and item["type"] == "lab"
     ]
-    listing = [x for x in listing if x["path"] not in hidden]
+    listing = [
+        revisions[x["path"]].apply_to(x) if x["path"] in revisions else x
+        for x in listing
+        if x["path"] not in hidden
+    ]
     links = [a for a in catalog if a["group"] and a["path"] != r.path]
     # Prefer the next experiment in a subject and an export destination.
     if kind == "lab":

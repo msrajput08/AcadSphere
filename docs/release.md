@@ -24,7 +24,9 @@ The [runtime correction](https://github.com/msrajput08/AcadSphere/actions/runs/4
 
 The [collision simulator](screenshots/collisions.webp) now shows motion before and after impact. Tests check momentum and kinetic energy at 121 times per trajectory across 243 input sets, including perfectly inelastic impacts. The [inheritance grid](screenshots/punnett-square.webp) shows all 16 equally likely cells for independent traits. Tests check 81 parental combinations. These tests cover the stated model assumptions.
 
-[Service health on mobile](screenshots/staff-health-mobile.webp) shows when the last scheduled checks failed or became overdue. [Alert tests](../academy/test_operations.py) cover cross-window duplicates, a crashed worker, a rejected message, a configuration error and a successful retry. [Retention tests](../academy/test_staff_operations.py) protect newly closed and reopened tickets. The final local Django run discovered 117 tests, with 115 passing and two PostgreSQL-only checks left to CI. The seven-read SQLite class aggregate median was 53.86 ms for 2,400 attempts. No external message was sent.
+[Service health on mobile](screenshots/staff-health-mobile.webp) shows when the last scheduled checks failed or became overdue. [Alert tests](../academy/test_operations.py) cover cross-window duplicates, a crashed worker, a rejected message, a configuration error and a successful retry. [Retention tests](../academy/test_staff_operations.py) protect newly closed and reopened tickets. The final local Django run discovered 121 tests, with 119 passing and two PostgreSQL-only checks left to CI. The seven-read SQLite class aggregate median was 53.86 ms for 2,400 attempts. No external message was sent.
+
+[Lesson authoring](screenshots/course-material.webp) gives staff a review queue for the 19 existing outlines and 87 simulation exercises. [Authorization and publication tests](../academy/test_material.py) exercise a private draft, two-person review, concurrent proposals, denial of self-approval, preserved visibility, metadata updates and restoration. A new route, executable model or offline notebook requires a code release.
 
 ### Local workload and reproduction
 
@@ -36,7 +38,7 @@ Run the build before starting a fresh test server. Use an empty local SQLite dat
 
 [Previous passing build](https://github.com/msrajput08/AcadSphere/actions/runs/49681803552) · [Owner decisions](owner-launch.md) · [Demonstration](pitch.html) · [Pilot script](evaluation.md) · [Scientific questions](lab-questions.txt)
 
-The 1,044 criteria now have a separate external dependency column. 45 of the 481 previously partial entries have direct evidence for the scoped behavior. 436 remain partial. The other statuses are 309 tested, 200 implemented, 74 documented, 21 external and four alternatives. These overlapping items are unsuitable for estimating a completion percentage.
+The 1,044 criteria now have a separate external dependency column. 46 of the 481 previously partial entries have direct evidence for the scoped behavior. 435 remain partial. The other statuses are 310 tested, 200 implemented, 74 documented, 21 external and four alternatives. These overlapping items are unsuitable for estimating a completion percentage.
 
 | Test scope | Observed locally with synthetic data |
 |---|---|

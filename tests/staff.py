@@ -8,7 +8,7 @@ fixture = """
 from django.conf import settings
 from django.contrib.auth.models import User, Permission
 from django.db import transaction
-from academy.models import Ticket
+from academy.models import Ticket,CatalogRevision
 from django_otp.plugins.otp_totp.models import TOTPDevice
 import os
 if not (settings.DEBUG and settings.ORIGIN=="http://127.0.0.1:8000" and settings.EMAIL_BACKEND.endswith("filebased.EmailBackend")):
@@ -21,8 +21,9 @@ if os.environ["FIXTURE_MODE"]=="setup":
         staff.user_permissions.add(*Permission.objects.filter(content_type__app_label="academy",codename__in=["view_member","view_file","view_visit","view_ticket","change_ticket","view_event"]))
 elif os.environ["FIXTURE_MODE"]=="grant_health":
     staff=User.objects.get(username=addr,is_superuser=False,is_staff=True)
-    staff.user_permissions.add(Permission.objects.get(content_type__app_label="academy",codename="view_operation"))
+    staff.user_permissions.add(*Permission.objects.filter(content_type__app_label="academy",codename__in=["view_operation","add_catalogrevision","view_catalogrevision"]))
 else:
+    CatalogRevision.objects.filter(author__username=addr,state="pending").delete()
     Ticket.objects.filter(email=addr).delete()
     User.objects.filter(username=addr,is_superuser=False,is_staff=True).delete()
 """
@@ -90,7 +91,7 @@ try:
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
         shot(p, "staff-overview-mobile")
         p.set_viewport_size({"width": 1366, "height": 900})
-        p.get_by_role("link",name=re.compile("Open requests")).click()
+        p.get_by_role("link", name=re.compile("Open requests")).click()
         p.wait_for_url("**/ticket/")
         for section in ["member", "file", "event", "visit", "ticket"]:
             response = p.goto(base + "/admin/academy/" + section + "/")
@@ -107,11 +108,35 @@ try:
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
         prepare("grant_health")
         p.goto(base + "/admin/")
-        for text in ("Service checks","Alert checks","Retention","No run recorded"):
-            assert text in p.inner_text("#operations"),text
+        for text in ("Service checks", "Alert checks", "Retention", "No run recorded"):
+            assert text in p.inner_text("#operations"), text
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        shot(p,"staff-health-mobile")
+        shot(p, "staff-health-mobile")
         print("PASS permission-scoped service checks and missed job visibility")
+        p.goto(base + "/admin/academy/catalogrevision/add/")
+        p.select_option("#id_path", "/templates/research-paper/")
+        p.fill(
+            "#id_description",
+            "Structure an experimental paper around research questions, measurement uncertainty and reproducible results.",
+        )
+        p.fill(
+            "#id_guidance",
+            "Explain your experimental design before listing observations.",
+        )
+        p.fill(
+            "#id_headings",
+            "Abstract\nResearch question\nMeasurement uncertainty\nAnalysis\nReferences",
+        )
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        p.set_viewport_size({"width": 1366, "height": 960})
+        shot(p, "course-material")
+        p.click("[name=_save]")
+        p.wait_for_url("**/catalogrevision/")
+        assert "Pending" in p.inner_text("#result_list")
+        assert not p.locator("option[value=approve]").count()
+        go(p, "/templates/research-paper/?new=1")
+        assert "Measurement uncertainty" not in p.inner_text(".tiptap")
+        print("PASS mobile lesson authoring, pending status and private outline")
         assert not errors, errors
         print(
             "PASS guest support request, scoped staff sign-in, five admin views, resolution and mobile width"

@@ -320,3 +320,144 @@ class Plans(admin.ModelAdmin):
 
     def get_readonly_fields(self, request, obj=None):
         return ("plan",) if obj else ()
+
+
+from .models import CatalogRevision
+from django.contrib import messages
+
+
+class RevisionForm(forms.ModelForm):
+    path = forms.ChoiceField(
+        choices=[("", "Choose a template or simulation")]
+        + sorted(
+            [
+                (p, item["title"])
+                for p, item in pages.items()
+                if item["type"] in ("template", "lab")
+            ],
+            key=lambda x: x[1],
+        )
+    )
+
+    class Meta:
+        model = CatalogRevision
+        fields = (
+            "path",
+            "description",
+            "guidance",
+            "headings",
+            "activity",
+            "answer",
+            "reset",
+        )
+        widgets = {
+            "headings": forms.Textarea(attrs={"rows": 8}),
+            "guidance": forms.Textarea(attrs={"rows": 4}),
+            "answer": forms.Textarea(attrs={"rows": 3}),
+        }
+
+
+@admin.register(CatalogRevision)
+class CourseMaterial(admin.ModelAdmin):
+    form = RevisionForm
+    actions = ["approve", "decline"]
+    list_display = ("path", "state", "created", "reviewed")
+    list_filter = ("state",)
+    search_fields = ("path", "description", "headings", "activity")
+    ordering = ("-created",)
+    fieldsets = (
+        (
+            "Lesson",
+            {
+                "fields": ("path", "description", "guidance"),
+                "description": "Submit plain text for a second staff member to review. Student files and scientific calculations are unchanged.",
+            },
+        ),
+        ("Document outline", {"fields": ("headings",)}),
+        ("Simulation practice", {"fields": ("activity", "answer")}),
+        ("Restore defaults", {"fields": ("reset",)}),
+    )
+
+    def get_fieldsets(self, request, obj=None):
+        if not obj:
+            return self.fieldsets
+        return (
+            ("Review", {"fields": ("state", "created", "reviewed", "predecessor")}),
+        ) + self.fieldsets
+
+    def has_delete_permission(self, *args):
+        return False
+
+    def has_change_permission(self, *args):
+        return False
+
+    def has_review_permission(self, request):
+        return request.user.has_perm(
+            "academy.review_catalogrevision"
+        ) and request.user.has_perm("academy.view_catalogrevision")
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return (
+            qs
+            if self.has_review_permission(request)
+            else qs.filter(author=request.user)
+        )
+
+    def save_model(self, request, obj, form, change):
+        if change or not self.has_add_permission(request):
+            raise PermissionDenied
+        obj.author = request.user
+        obj.predecessor = (
+            CatalogRevision.objects.filter(path=obj.path, state="current")
+            .values_list("pk", flat=True)
+            .first()
+        )
+        obj.save(force_insert=True)
+        Operation.objects.create(code="catalog.proposed", actor=request.user)
+
+    @admin.action(permissions=["review"], description="Approve selected revision")
+    def approve(self, request, queryset):
+        self.decide(request, queryset, True)
+
+    @admin.action(permissions=["review"], description="Decline selected revision")
+    def decline(self, request, queryset):
+        self.decide(request, queryset, False)
+
+    @transaction.atomic
+    def decide(self, request, queryset, approve):
+        if not self.has_review_permission(request):
+            raise PermissionDenied
+        chosen = list(queryset.select_for_update().order_by("pk")[:2])
+        if len(chosen) != 1 or chosen[0].state != "pending":
+            return self.message_user(
+                request, "Select one pending revision.", messages.ERROR
+            )
+        revision = chosen[0]
+        if not revision.author_id or revision.author_id == request.user.pk:
+            return self.message_user(
+                request,
+                "A different staff member must review the material.",
+                messages.ERROR,
+            )
+        if approve:
+            # Serialize even the first two competing reviews on an unconfigured page.
+            # Never change the existing publication switch on approval.
+            Publication.objects.select_for_update().get_or_create(path=revision.path)
+            prior = CatalogRevision.objects.filter(path=revision.path, state="current")
+            if prior.values_list("pk", flat=True).first() != revision.predecessor:
+                return self.message_user(
+                    request,
+                    "Content changed since submission. Review the latest version and submit again.",
+                    messages.ERROR,
+                )
+            revision.full_clean()
+            prior.update(state="archived")
+        revision.state = "current" if approve else "declined"
+        revision.reviewer = request.user
+        revision.reviewed = now()
+        revision.save(update_fields=["state", "reviewer", "reviewed"])
+        Operation.objects.create(code="catalog." + revision.state, actor=request.user)
+        self.message_user(
+            request, "Revision approved." if approve else "Revision declined."
+        )
