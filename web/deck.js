@@ -6,7 +6,7 @@ export function identifySlides(slides) {
   if (!Array.isArray(slides) || !slides.length || slides.length > 120)
     throw Error("A presentation needs 1–120 slides.");
   const ids = new Set();
-  return slides.map(({ id, html, notes = "" }, i) => {
+  return slides.map(({ id, html, notes = "", master }, i) => {
     id ??= "legacy-" + i;
     if (
       !/^[a-zA-Z0-9-]{1,64}$/.test(id) ||
@@ -17,7 +17,9 @@ export function identifySlides(slides) {
     )
       throw Error("Invalid slide data. Keep the original and review the file.");
     ids.add(id);
-    return { id, html, notes };
+    if (master && !["Lecture", "Seminar", "Section"].includes(master))
+      throw Error("Unknown slide layout.");
+    return { id, html, notes, ...(master ? { master } : {}) };
   });
 }
 

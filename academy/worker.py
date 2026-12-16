@@ -7,6 +7,10 @@ from documents import (
     read_pdf,
     office_table,
     table_grid,
+    A14,
+    OMML,
+    presentation_math,
+    resolve_slide_choices,
     native_math,
     read_math,
 )
@@ -16,6 +20,13 @@ resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
 from bs4 import BeautifulSoup
 import nh3
 from defusedxml.ElementTree import fromstring
+
+DECK_COLORS = {
+    "Forest": ("0E4C3E", "12735A"),
+    "Indigo": ("233D77", "4269B7"),
+    "Aubergine": ("622854", "994879"),
+    "Graphite": ("223040", "46596D"),
+}
 
 
 def clean(html):
@@ -467,13 +478,38 @@ def unpack(ext, data, language="eng"):
         from pptx import Presentation
 
         slides = []
+        math_seen = False
+        palette = None
+        running = {}
 
         def shape(sh):
+            nonlocal math_seen
             if sh.shape_type == 6:
                 return "".join(shape(child) for child in sh.shapes)
             if sh.has_table:
                 return office_table(sh.table, True)
-            if sh.has_text_frame and sh.text:
+            if sh.has_text_frame:
+                # Keep altered running text as ordinary editable content. Only
+                # restore fields written by this exporter, never infer them
+                # from unmarked numeric labels or arbitrary slide placeholders.
+                label = sh.name.split("/", 2)
+                if (
+                    master
+                    and len(label) == 3
+                    and label[0] == "AcademicDeck"
+                    and label[1] in ("header", "footer")
+                    and len(label[2]) <= 160
+                ):
+                    kind, pattern = label[1:]
+                    if kind not in running or running[kind] == pattern:
+                        expected = (
+                            pattern.replace("{page}", str(slide_number))
+                            .replace("{pages}", str(len(presentation.slides)))
+                            .replace("{title}", presentation.core_properties.title)
+                        )
+                        if sh.text == expected:
+                            running[kind] = pattern
+                            return ""
                 title = sh == s.shapes.title
                 lines = []
                 for index, paragraph in enumerate(sh.text_frame.paragraphs):
@@ -483,7 +519,20 @@ def unpack(ext, data, language="eng"):
                     from pptx.text.text import _Run
 
                     for child in paragraph._p:
-                        if child.tag == ppt("a:br"):
+                        if child.tag == A14 + "m":
+                            math_seen = True
+                            for node in child.iter(OMML + "oMath"):
+                                try:
+                                    formula = read_math(node)
+                                except (KeyError, ValueError):
+                                    formula = ""
+                                if formula:
+                                    fragments.append(
+                                        f'<span data-type="inline-math" data-latex="{e(formula)}"></span>'
+                                    )
+                                else:
+                                    fragments.append(e("".join(node.itertext())))
+                        elif child.tag == ppt("a:br"):
                             fragments.append("<br>")
                         elif child.tag == ppt("a:fld"):
                             fragments.append(
@@ -508,10 +557,25 @@ def unpack(ext, data, language="eng"):
                 return f'<img alt="{e(desc)}" src="data:{sh.image.content_type};base64,{base64.b64encode(sh.image.blob).decode()}">'
             return ""
 
-        for s in Presentation(stream).slides:
+        presentation = Presentation(stream)
+        for slide_number, s in enumerate(presentation.slides, 1):
+            resolve_slide_choices(s)
+            # Only restore app-owned presets. Do not infer a custom Office
+            # master's geometry from its localized layout name or position.
+            name = s._element.cSld.get("name", "").split("/")
+            master = None
+            if (
+                len(name) == 3
+                and name[0] == "AcademicDeck"
+                and name[1] in DECK_COLORS
+                and name[2] in ("Lecture", "Seminar", "Section")
+            ):
+                palette = name[1]
+                master = name[2]
             slides.append(
                 dict(
                     html="".join(shape(sh) for sh in s.shapes),
+                    **({"master": master} if master else {}),
                     notes=(
                         s.notes_slide.notes_text_frame.text
                         if s.has_notes_slide and s.notes_slide.notes_text_frame
@@ -523,8 +587,16 @@ def unpack(ext, data, language="eng"):
             raise ValueError
         return dict(
             slides=slides,
+            **({"layout": {"deckTheme": palette, **running}} if palette else {}),
             warnings=[
-                "Check fonts, charts, media and slide positioning. Master designs and animations are simplified."
+                "Check fonts, charts, media and slide positioning. Master designs and animations are simplified.",
+                *(
+                    [
+                        "Review imported equations against the original. Unsupported notation may be simplified."
+                    ]
+                    if math_seen
+                    else []
+                ),
             ],
             html="<hr>".join(x["html"] for x in slides),
         )
@@ -1042,6 +1114,11 @@ def export(d):
         from textwrap import wrap
 
         prs = Presentation()
+        prs.core_properties.title = d["title"][:255]
+        palette = layout.get("deckTheme", "Forest")
+        if not isinstance(palette, str) or palette not in DECK_COLORS:
+            raise ValueError
+        heading_color, accent_color = map(RGBColor.from_string, DECK_COLORS[palette])
         prs.slide_width = Inches(13.333)
         if not 1 <= len(d["slides"]) <= 120:
             raise ValueError
@@ -1057,13 +1134,19 @@ def export(d):
             frame.vertical_anchor = MSO_ANCHOR.TOP
             frame.word_wrap = True
             frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+            equations = []
             if isinstance(content, list):
                 frame.clear()
                 for ix, row in enumerate(content):
                     p = frame.add_paragraph() if ix else frame.paragraphs[0]
-                    for words, bold, italic, underline in row:
+                    for words, bold, italic, underline, expression in row:
                         run = p.add_run()
-                        run.text = words
+                        if expression is not None:
+                            code, native = expression
+                            equations.append((run._r, native))
+                            run.text = "$" + code + "$"
+                        else:
+                            run.text = words
                         run.font.bold = bold
                         run.font.italic = italic
                         run.font.underline = underline
@@ -1075,13 +1158,35 @@ def export(d):
                 paragraph.font.name = "Georgia" if heading else "Arial"
                 paragraph.font.color.rgb = color
                 paragraph.space_after = Pt(5)
+            presentation_math(shape, equations)
 
         for slide in d["slides"]:
-            body = soup(slide["html"])
+            from bs4 import NavigableString
+
+            body = BeautifulSoup(clean(slide["html"]), "html.parser")
+            expressions = {}
+            for element in list(body.select("[data-latex]")):
+                code = element["data-latex"]
+                try:
+                    if element.find_parent(["table", "h1", "h2", "h3"]):
+                        raise ValueError
+                    math = native_math(code)
+                except ValueError:
+                    element.replace_with(" $" + code + "$ ")
+                    continue
+                marker = NavigableString("\ufffc")
+                expressions[id(marker)] = (code, math)
+                if element.name == "div":
+                    element.clear()
+                    del element["data-latex"]
+                    element.append(marker)
+                else:
+                    element.replace_with(marker)
             title = body.find(["h1", "h2", "h3"])
             if (
                 not title
                 and body.p
+                and not any(id(x) in expressions for x in body.p.descendants)
                 and len(body.p.get_text(strip=True)) in range(1, 80)
             ):
                 title = body.p
@@ -1168,6 +1273,7 @@ def export(d):
                     bool({"b", "strong"} & parents),
                     bool({"i", "em"} & parents),
                     "u" in parents,
+                    expressions.get(id(item)),
                 ]
                 for piece in re.split(r"(\n)", str(item)):
                     if piece == "\n":
@@ -1182,10 +1288,12 @@ def export(d):
             if len(prs.slides) + total > 120:
                 raise ValueError
             for ix in range(total):
-                master = {"Lecture": 5, "Seminar": 1, "Section": 2}.get(
-                    layout.get("master"), 5
-                )
+                master_name = slide.get("master") or layout.get("master") or "Lecture"
+                if master_name not in ("Lecture", "Seminar", "Section"):
+                    raise ValueError
+                master = {"Lecture": 5, "Seminar": 1, "Section": 2}[master_name]
                 page = prs.slides.add_slide(prs.slide_layouts[master])
+                page._element.cSld.set("name", f"AcademicDeck/{palette}/{master_name}")
                 for placeholder in list(page.placeholders):
                     if placeholder != page.shapes.title:
                         node = placeholder._element
@@ -1200,7 +1308,11 @@ def export(d):
                     Inches(0.065),
                 )
                 rule.fill.solid()
-                rule.fill.fore_color.rgb = RGBColor(18, 115, 90)
+                rule.fill.fore_color.rgb = accent_color
+                if master_name == "Seminar":
+                    rule.width = Inches(3.25)
+                elif master_name == "Section":
+                    rule.left = (prs.slide_width - rule.width) // 2
                 rule.line.fill.background()
                 text_box(
                     page.shapes.title,
@@ -1208,9 +1320,15 @@ def export(d):
                     0.74,
                     1.38,
                     34 if len(head) < 45 else 26,
-                    RGBColor(14, 76, 62),
+                    heading_color,
                     heading=True,
                 )
+                if master_name == "Section":
+                    for part in page.shapes.title.text_frame.paragraphs:
+                        part.alignment = PP_ALIGN.CENTER
+                    if not text and not kind:
+                        page.shapes.title.top = Inches(2.95)
+                        rule.top = Inches(2.65)
                 if text:
                     box = page.shapes.add_textbox(0, 0, 0, 0)
                     text_box(
@@ -1244,7 +1362,7 @@ def export(d):
                             cell.text = value
                             cell.fill.solid()
                             cell.fill.fore_color.rgb = (
-                                RGBColor(14, 84, 68)
+                                heading_color
                                 if i == 0
                                 else (
                                     RGBColor(238, 246, 243)
@@ -1274,6 +1392,46 @@ def export(d):
                     image._element.nvPicPr.cNvPr.set("descr", obj.get("alt", "")[:1000])
                 if ix == 0:
                     page.notes_slide.notes_text_frame.text = slide.get("notes", "")
+        # Continuations have been allocated. The total now includes them.
+        # A native DrawingML field updates a page number after reordering in
+        # PowerPoint. Title and total are calculated at export.
+        from uuid import uuid4
+        from pptx.oxml.ns import qn as tag
+
+        for number, target_page in enumerate(prs.slides, 1):
+            for key, top in (("header", 0.08), ("footer", 7.05)):
+                pattern = layout.get(key, "")
+                if not pattern:
+                    continue
+                if (
+                    not isinstance(pattern, str)
+                    or len(pattern) > 160
+                    or any(x in pattern for x in ("\r", "\n"))
+                ):
+                    raise ValueError
+                box = target_page.shapes.add_textbox(
+                    Inches(0.72), Inches(top), Inches(11.85), Inches(0.36)
+                )
+                box.name = f"AcademicDeck/{key}/{pattern}"
+                frame = box.text_frame
+                frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+                frame.word_wrap = False
+                para = frame.paragraphs[0]
+                para.font.size = Pt(11)
+                para.font.color.rgb = heading_color
+                for piece in re.split(r"(\{page\}|\{pages\}|\{title\})", pattern):
+                    if not piece:
+                        continue
+                    run = para.add_run()
+                    run.text = {
+                        "{page}": str(number),
+                        "{pages}": str(len(prs.slides)),
+                        "{title}": d["title"],
+                    }.get(piece, piece)
+                    if piece == "{page}":
+                        run._r.tag = tag("a:fld")
+                        run._r.set("type", "slidenum")
+                        run._r.set("id", "{" + str(uuid4()).upper() + "}")
         prs.save(buf)
 
     else:

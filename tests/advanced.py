@@ -329,4 +329,7 @@ assert "After" in pages[-1].extract_text()
     print(
         "PASS phone keyboard commands, focus, active form preservation and subject search"
     )
+    from presentation_export import check as check_slides
+
+    check_slides(b)
     b.close()

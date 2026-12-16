@@ -310,7 +310,7 @@ def native_math(latex):
         tok = tokens[pos]
         pos += 1
         if tok == "{":
-            return expr(depth + 1, True)
+            return expr(depth + 1, "}")
         if tok in ("^", "_", "}", "&", "$", "\\"):
             raise ValueError
         if tok == r"\frac":
@@ -318,34 +318,38 @@ def native_math(latex):
                 elem("f", elem("num", *atom(depth + 1)), elem("den", *atom(depth + 1)))
             ]
         if tok == r"\sqrt":
+            degree = []
             if tokens[pos : pos + 1] == ["["]:
-                raise ValueError
+                pos += 1
+                degree = expr(depth + 1, "]")
             hide = elem("degHide")
-            hide.set(qn("m:val"), "1")
+            hide.set(qn("m:val"), "0" if degree else "1")
             return [
                 elem(
-                    "rad", elem("radPr", hide), elem("deg"), elem("e", *atom(depth + 1))
+                    "rad",
+                    elem("radPr", hide),
+                    elem("deg", *degree),
+                    elem("e", *atom(depth + 1)),
                 )
             ]
         if tok.startswith("\\"):
-            if (
-                tok[1:]
-                not in "alpha beta gamma delta theta pi sigma lambda mu rho omega times cdot pm le ge infty".split()
-            ):
-                raise ValueError
-            tok = dict(
+            symbols = dict(
                 zip(
-                    "alpha beta gamma delta theta pi sigma lambda mu rho omega times cdot pm le ge infty".split(),
-                    "αβγδθπσλμρω×·±≤≥∞",
+                    "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega times cdot pm le ge infty neq approx div partial nabla in notin subset subseteq cup cap rightarrow leftarrow to degree".split(),
+                    "αβγδεζηθικλμνξοπρστυϕχψωΓΔΘΛΞΠΣΥΦΨΩ×·±≤≥∞≠≈÷∂∇∈∉⊂⊆∪∩→←→°",
+                    strict=True,
                 )
-            )[tok[1:]]
+            )
+            if tok[1:] not in symbols:
+                raise ValueError
+            tok = symbols[tok[1:]]
         return [run(tok)]
 
-    def expr(depth, group=False):
+    def expr(depth, group=None):
         nonlocal pos
         out = []
         while pos < len(tokens):
-            if tokens[pos] == "}" and group:
+            if tokens[pos] == group:
                 pos += 1
                 if not out:
                     raise ValueError
@@ -406,11 +410,70 @@ def read_math(node):
                 + arg("e")
             )
         if key in ("sSup", "sSub", "sSubSup"):
+            base = inner(parts["e"])
+            # Keep scripts attached to the complete base, e.g. {xy}^{2}.
+            if len(base) > 1 and not (
+                base.startswith((r"\frac{", r"\sqrt")) and len(parts["e"]) == 1
+            ):
+                base = "{" + base + "}"
             return (
-                inner(parts["e"])
+                base
                 + ("_" + arg("sub") if "sub" in parts else "")
                 + ("^" + arg("sup") if "sup" in parts else "")
             )
         return "".join(inner(x) for x in n)
 
     return inner(node)
+
+
+# DrawingML extension for native Office math, MS-ODRAWXML section 3.5.
+A14 = "{http://schemas.microsoft.com/office/drawing/2010/main}"
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+OMML = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+DRAW = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+
+
+def presentation_math(shape, equations):
+    """Retain the complete text shape for readers without DrawingML math."""
+    from lxml import etree
+    from copy import deepcopy
+
+    if not equations:
+        return
+    xml = shape._element
+    fallback = deepcopy(xml)
+    for run, expression in equations:
+        wrapper = etree.Element(A14 + "m", nsmap={"a14": A14[1:-1], "m": OMML[1:-1]})
+        for entry in expression.iter(OMML + "r"):
+            style = etree.Element(DRAW + "rPr")
+            etree.SubElement(style, DRAW + "latin", typeface="Cambria Math")
+            entry.insert(0, style)
+        etree.SubElement(wrapper, OMML + "oMathPara").append(expression)
+        run.getparent().replace(run, wrapper)
+    alt = etree.Element(MC + "AlternateContent", nsmap={"mc": MC[1:-1]})
+    choice = etree.SubElement(
+        alt, MC + "Choice", Requires="a14", nsmap={"a14": A14[1:-1]}
+    )
+    xml.getparent().replace(xml, alt)
+    choice.append(xml)
+    etree.SubElement(alt, MC + "Fallback").append(fallback)
+
+
+def resolve_slide_choices(slide):
+    """Select one rendering only. Never treat a compatibility copy as new content."""
+    for alt in reversed(list(slide._element.iter(MC + "AlternateContent"))):
+        branch = next(
+            (
+                choice
+                for choice in alt.findall(MC + "Choice")
+                if any(True for _ in choice.iter(A14 + "m"))
+            ),
+            None,
+        )
+        if branch is None:
+            branch = alt.find(MC + "Fallback")
+        if branch is None:
+            continue
+        for item in list(branch):
+            alt.addprevious(item)
+        alt.getparent().remove(alt)

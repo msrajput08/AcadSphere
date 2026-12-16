@@ -168,8 +168,11 @@ function apply() {
     "--leading": layout.spacing,
   }))
     $(".sheet").style.setProperty(k, v);
-  $("#head").textContent = layout.header;
-  $("#foot").textContent = layout.footer;
+  if (slides) styleDeck($(".sheet"), deck[active]);
+  if (!slides) {
+    $("#head").textContent = layout.header;
+    $("#foot").textContent = layout.footer;
+  }
 }
 function format() {
   const sectionCount = slides
@@ -264,10 +267,23 @@ function format() {
       (slides
         ? select(
             "master",
-            "PowerPoint layout",
+            "Default layout for this presentation",
             ["Lecture", "Seminar", "Section"],
             layout.master,
-          )
+          ) +
+          select(
+            "slideMaster",
+            "Layout for slide " + (active + 1),
+            [["", "Use default"], "Lecture", "Seminar", "Section"],
+            deck[active].master || "",
+          ) +
+          select(
+            "deckTheme",
+            "Presentation colors",
+            ["Forest", "Indigo", "Aubergine", "Graphite"],
+            layout.deckTheme,
+          ) +
+          "<small>Lecture uses a title rule. Seminar emphasizes discussion prompts. Section centers the title. The color palette applies to the whole deck.</small>"
         : select("profileName", "Formatting profile", [
             "Current settings",
             ...profiles.keys(),
@@ -307,7 +323,7 @@ function format() {
           )
           .join("") +
         (slides
-          ? ""
+          ? "<small>Use {title}, {page} and {pages} in your header and footer. Keep each under 161 characters. PowerPoint stores title and total at export.</small>"
           : select(
               "paper",
               "Page size",
@@ -348,6 +364,7 @@ function format() {
     "#layout",
     async ({
       remember,
+      slideMaster,
       saveName,
       profileName,
       syncProfile,
@@ -409,6 +426,14 @@ function format() {
         });
         localStorage.setItem(pref, JSON.stringify([...custom].slice(-40)));
       }
+      if (slides) {
+        if (d.header.length > 160 || d.footer.length > 160)
+          throw Error(
+            "Limit the slide header and footer to 160 characters each.",
+          );
+        if (slideMaster) deck[active].master = slideMaster;
+        else delete deck[active].master;
+      }
       layout = { ...layout, ...d, sections };
       if (remember) localStorage.layout = JSON.stringify(d);
       apply();
@@ -420,7 +445,7 @@ function format() {
 function snapshot() {
   let html = editor.getHTML();
   if (slides)
-    deck[active] = { id: deck[active].id, html, notes: $("#notes").value };
+    deck[active] = { ...deck[active], html, notes: $("#notes").value };
   return {
     html,
     layout,
@@ -771,6 +796,10 @@ function sourceShelf() {
   );
 }
 function update() {
+  if (slides && deck?.length) {
+    $("#head").textContent = deckField(layout.header, active, deck.length);
+    $("#foot").textContent = deckField(layout.footer, active, deck.length);
+  }
   sourceShelf();
   if ($("#bottomNotes"))
     $("#bottomNotes").replaceChildren(noteList(editor, "footnote", editNote));
@@ -1267,6 +1296,11 @@ async function loadImport() {
       }
       if (slides && a.slides) {
         snapshot();
+        if (d.mode === "Replace" && a.layout?.deckTheme) {
+          layout.deckTheme = a.layout.deckTheme;
+          layout.header = a.layout.header || "";
+          layout.footer = a.layout.footer || "";
+        }
         const incomingSlides = a.slides.map((s) => ({
           ...s,
           id: crypto.randomUUID(),
@@ -1283,12 +1317,93 @@ async function loadImport() {
     "Import",
   );
 }
+function deckField(value, index, count) {
+  return String(value || "")
+    .replaceAll("{page}", index + 1)
+    .replaceAll("{pages}", count)
+    .replaceAll("{title}", () => title());
+}
+function styleDeck(container, slide) {
+  container.dataset.master = slide.master || layout.master || "Lecture";
+  container.dataset.palette = layout.deckTheme || "Forest";
+}
+async function printDeck(pages) {
+  const host = $("#print");
+  const css = document.createElement("style");
+  css.textContent = "@page deckSheet{size: 320mm 180mm; margin: 0}";
+  host.replaceChildren(css);
+  // Build independent pages so that printing never changes the active slide
+  // or broadcasts the traversal as collaborative editing.
+  for (const [index, slide] of pages.entries()) {
+    const panel = document.createElement("section");
+    panel.className = "slideprint";
+    styleDeck(panel, slide);
+    const field = (text) => deckField(text, index, pages.length);
+    const body = document.createElement("div");
+    body.className = "tiptap";
+    body.innerHTML = clean(slide.html);
+    for (const tag of body.querySelectorAll("[data-latex]")) {
+      const code = tag.dataset.latex;
+      try {
+        katex.render(code, tag, {
+          throwOnError: true,
+          displayMode: tag.dataset.type === "block-math",
+          maxSize: 10,
+          trust: false,
+        });
+      } catch {
+        tag.textContent = code;
+      }
+    }
+    const heading = document.createElement("small");
+    const footer = document.createElement("small");
+    heading.textContent = field(layout.header);
+    footer.textContent = field(layout.footer);
+    panel.append(heading, body, footer);
+    host.append(panel);
+  }
+  host.classList.add("preparingDeck");
+  try {
+    await Promise.all(
+      [...host.querySelectorAll("img")].map((img) => img.decode()),
+    );
+    await document.fonts.ready;
+    const excess = [...host.querySelectorAll(".slideprint")].flatMap((s, i) =>
+      s.scrollHeight > s.clientHeight + 1 ||
+      s.scrollWidth > s.clientWidth + 1 ||
+      [...s.querySelectorAll("table,pre,.katex-display")].some(
+        (el) => el.scrollWidth > el.clientWidth + 1,
+      )
+        ? [i + 1]
+        : [],
+    );
+    if (excess.length)
+      throw Error(
+        "Split long content before printing. Review slide " +
+          excess.join(", ") +
+          ".",
+      );
+  } catch (err) {
+    host.replaceChildren();
+    throw Error(
+      err.name === "EncodingError"
+        ? "An image could not be loaded. Replace it before printing."
+        : err.message,
+    );
+  } finally {
+    host.classList.remove("preparingDeck");
+  }
+  window.addEventListener("afterprint", () => host.replaceChildren(), {
+    once: true,
+  });
+  window.print();
+}
 async function exportFile() {
   let body = snapshot();
   const bundle = !slides && user && plans[user.benefit]?.research_export;
   modal(
     "Export a copy",
-    '<p>Use print preview to save a PDF. Word supports basic fractions, roots and scripts. Complex TeX and slide equations export as source text. Review layout before submitting. PowerPoint splits long slides, images and tables across slides. Notes stay on the first part. The exported deck can have up to 120 slides.</p><div class="actions">' +
+    '<p>Use print preview to save a PDF. Word and PowerPoint support fractions, indexed roots and scripts. Check the equations after export. Unsupported TeX and slide title or table equations use source text. Review layout before submitting. PowerPoint splits long slides, images and tables across slides. Notes stay on the first part. The exported deck can have up to 120 slides.</p><div class="actions">' +
       (slides
         ? ["pptx", "pdf"]
         : ["docx", "pdf", "md", "txt", "html", ...(bundle ? ["zip"] : [])]
@@ -1312,18 +1427,12 @@ async function exportFile() {
       const format = b.dataset.export;
       if (format === "pdf") {
         dialog.close();
-        if (slides)
-          $("#print").innerHTML = deck
-            .map(
-              (s) =>
-                '<section class="slideprint">' + clean(s.html) + "</section>",
-            )
-            .join("");
-        if (!slides) {
-          await (await import("./pagination.js")).paginate(layout);
+        if (slides) {
+          await printDeck(body.slides);
           return;
         }
-        window.print();
+        await (await import("./pagination.js")).paginate(layout);
+        return;
         return;
       }
       let blob =
@@ -1366,6 +1475,7 @@ function go(i, remember = true) {
     }),
   );
   $("#notes").value = deck[i].notes || "";
+  styleDeck($(".sheet"), deck[i]);
   slideList(i);
   update();
 }
@@ -2125,6 +2235,7 @@ export async function start() {
       rendered
         .querySelectorAll("[id]")
         .forEach((el) => el.removeAttribute("id"));
+      styleDeck(screen, deck[i]);
       screen.replaceChildren(rendered);
       screen.scrollTop = 0;
       viewer.querySelector("[role=status]").textContent =

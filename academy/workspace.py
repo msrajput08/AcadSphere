@@ -38,6 +38,10 @@ def validate_deck(body, *, live=False):
             and isinstance(page.get("notes", ""), str),
             "Invalid slide.",
         )
+        require(
+            page.get("master") in (None, "Lecture", "Seminar", "Section"),
+            "Invalid slide layout.",
+        )
         identity = page.get("id", None if live else f"legacy-{i}")
         require(
             isinstance(identity, str)

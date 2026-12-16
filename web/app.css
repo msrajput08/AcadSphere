@@ -2005,3 +2005,111 @@ dialog.presentation #plot svg,
 .audience button {
   min-height: 44px;
 }
+
+[data-palette] {
+  --deck-title: #0e4c3e;
+  --deck-rule: #12735a;
+}
+[data-palette="Indigo"] {
+  --deck-title: #233d77;
+  --deck-rule: #4269b7;
+}
+[data-palette="Aubergine"] {
+  --deck-title: #622854;
+  --deck-rule: #994879;
+}
+[data-palette="Graphite"] {
+  --deck-title: #223040;
+  --deck-rule: #46596d;
+}
+[data-palette] .tiptap > :is(h1, h2, h3):first-child {
+  color: var(--deck-title);
+  margin-block-start: 0;
+}
+[data-master="Section"] .tiptap > :is(h1, h2, h3):first-child {
+  text-align: center;
+}
+[data-palette] .tiptap > :is(h1, h2, h3):first-child::before {
+  content: "";
+  display: block;
+  height: 0.15em;
+  width: 1.65em;
+  background: var(--deck-rule);
+  margin-bottom: 0.5em;
+}
+[data-master="Seminar"] .tiptap > :is(h1, h2, h3):first-child::before {
+  width: 5.5em;
+}
+[data-master="Section"] .tiptap > :is(h1, h2, h3):first-child::before {
+  margin-inline: auto;
+}
+@media screen {
+  [data-theme="dark"] [data-palette] .tiptap > :is(h1, h2, h3):first-child {
+    color: var(--ink);
+  }
+  #print.preparingDeck {
+    position: fixed;
+    inset: 0 auto auto -5000px;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .preparingDeck .slideprint {
+    display: block;
+  }
+}
+.slideprint {
+  page: deckSheet;
+  width: 320mm;
+  height: 180mm;
+  padding: 14mm 20mm;
+  overflow-wrap: anywhere;
+  background: white;
+  color: #172523;
+  --ink: #172523;
+  --line: #cbcfd2;
+  print-color-adjust: exact;
+}
+.slideprint .tiptap {
+  font: 19pt/1.38 Arial, sans-serif;
+}
+.slideprint img {
+  max-height: 115mm;
+  object-fit: contain;
+}
+.slideprint table {
+  table-layout: fixed;
+  width: 100%;
+  font-size: 14pt;
+}
+.slideprint small {
+  display: block;
+  font-size: 11pt;
+  color: #46596d;
+}
+@media print {
+  .slideprint {
+    display: flex;
+    flex-direction: column;
+  }
+}
+.preparingDeck .slideprint {
+  display: flex;
+  flex-direction: column;
+}
+.slideprint .tiptap {
+  flex: 1 0 auto;
+}
+.slideprint[data-master="Section"] .tiptap {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+.slideprint small:last-child {
+  border-top: 1px solid #b4bdc9;
+  margin-top: 0.7em;
+  padding-top: 0.65em;
+}
+.slideprint small:empty {
+  display: none;
+}

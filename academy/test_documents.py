@@ -342,3 +342,125 @@ class SectionGeometry(SimpleTestCase):
         ):
             with self.assertRaises(ValueError):
                 write("docx", "<p>Review</p>", layout={"sections": [broken]})
+
+
+class NativeSlideEquations(SimpleTestCase):
+    def test_projection_and_reimport_both_formats(self):
+        from defusedxml.ElementTree import fromstring
+        from .documents import A14, MC, OMML, DRAW
+
+        code = r"\frac{{xy}^{2}}{\sqrt[3]{2}}"
+        study = (
+            "<h2>Fractional powers</h2><p>Compare "
+            f'<span data-type="inline-math" data-latex="{code}"></span> '
+            r'and <span data-type="inline-math" data-latex="\alpha_{i}+\pi"></span>.</p>'
+            r'<div data-type="block-math" data-latex="\sqrt{x}"></div>'
+            r'<p>Reference <span data-latex="\unsupported{a}"></span></p>'
+        )
+        for ext in ("pptx", "docx"):
+            body = study
+            for cycle in range(2):
+                with self.subTest(ext=ext, cycle=cycle):
+                    data = write(
+                        ext, body, slides=[dict(html=body, notes="Check dimensions")]
+                    )
+                    with zipfile.ZipFile(io.BytesIO(data)) as package:
+                        xml = fromstring(
+                            package.read(
+                                "ppt/slides/slide1.xml"
+                                if ext == "pptx"
+                                else "word/document.xml"
+                            )
+                        )
+                    self.assertEqual(len(list(xml.iter(OMML + "oMath"))), 3)
+                    self.assertEqual(len(list(xml.iter(OMML + "rad"))), 2)
+                    self.assertEqual(len(list(xml.iter(OMML + "f"))), 1)
+                    if ext == "pptx":
+                        choice = next(xml.iter(MC + "Choice"))
+                        self.assertEqual(choice.get("Requires"), "a14")
+                        self.assertEqual(len(list(choice.iter(A14 + "m"))), 3)
+                        self.assertTrue(
+                            any(
+                                x.get("typeface") == "Cambria Math"
+                                for x in choice.iter(DRAW + "latin")
+                            )
+                        )
+                        fallback = next(xml.iter(MC + "Fallback"))
+                        self.assertIn("$" + code + "$", "".join(fallback.itertext()))
+                        self.assertNotIn("\ufffc", "".join(xml.itertext()))
+                    imported = load(ext, data)
+                    body = imported["html"]
+                    self.assertEqual(body.count("Compare"), 1)
+                    self.assertEqual(body.count(code), 1)
+                    self.assertIn("α_{i}+π", body)
+                    self.assertIn(r"\unsupported{a}", body)
+                    if ext == "pptx":
+                        self.assertEqual(
+                            imported["slides"][0]["notes"], "Check dimensions"
+                        )
+                        self.assertIn("equations", " ".join(imported["warnings"]))
+
+    def test_only_equation_and_literal_marker(self):
+        source = r'<div data-type="block-math" data-latex="x_{i}^{2}"></div>'
+        second = "<p>Literal \ufffc</p><p>Keep \ufffc</p>"
+        data = write("pptx", source, slides=[dict(html=source), dict(html=second)])
+        result = load("pptx", data)
+        self.assertIn('data-latex="x_{i}^{2}"', result["slides"][0]["html"])
+        self.assertIn("Keep \ufffc", result["slides"][1]["html"])
+
+    def test_invalid_math_stays_text(self):
+        from .documents import native_math
+
+        for bad in (
+            r"\sqrt[3{x}",
+            r"\sqrt[]{x}",
+            r"\sqrt[3]",
+            r"x^2^3",
+            r"\frac{a}",
+            "a" * 1501,
+        ):
+            with self.subTest(code=bad[:24]), self.assertRaises(ValueError):
+                native_math(bad)
+        source = r'<div data-latex="\sqrt[3{x}"></div>'
+        result = load("pptx", write("pptx", source, slides=[dict(html=source)]))
+        self.assertIn(r"$\sqrt[3{x}$", result["html"])
+
+    def test_deck_running_fields_and_presets(self):
+        from pptx import Presentation
+
+        source = "<h2>Discussion</h2><p>A time series.</p>"
+        settings = dict(
+            master="Seminar",
+            deckTheme="Aubergine",
+            header="{title}",
+            footer="Wave · {page} of {pages}",
+        )
+        slides = [dict(html=source, master="Section"), dict(html=source)]
+        data = write("pptx", source, slides=slides, layout=settings)
+        deck = Presentation(io.BytesIO(data))
+        self.assertEqual(deck.slides[0].slide_layout, deck.slide_layouts[2])
+        self.assertEqual(deck.slides[1].slide_layout, deck.slide_layouts[1])
+        for i, slide in enumerate(deck.slides, 1):
+            self.assertEqual(slide.shapes[-1].text, f"Wave · {i} of 2")
+            self.assertEqual(slide.shapes[-2].text, "Engineering report")
+        result = load("pptx", data)
+        self.assertEqual(
+            result["layout"], {k: v for k, v in settings.items() if k != "master"}
+        )
+        self.assertNotIn("Wave ·", result["html"])
+        self.assertEqual(
+            [s["master"] for s in result["slides"]], ["Section", "Seminar"]
+        )
+        # A locally changed footer is content. Do not discard it just because
+        # a user retained the original shape name when editing in Office.
+        deck.slides[0].shapes[-1].text = "Adjusted observation"
+        buf = io.BytesIO()
+        deck.save(buf)
+        self.assertIn("Adjusted observation", load("pptx", buf.getvalue())["html"])
+        for overrides in (
+            {"master": "Unknown"},
+            {"deckTheme": False},
+            {"header": "x" * 161},
+        ):
+            with self.assertRaises(ValueError):
+                write("pptx", source, slides=[dict(html=source)], layout=overrides)
