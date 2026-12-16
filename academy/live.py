@@ -191,7 +191,9 @@ def sync(u, d):
         raise PermissionDenied
     qs = File.objects.select_for_update().filter(
         trash=False,
-        kind__in=("document", "template"),
+        kind__in=(
+            ("slides",) if d.get("presentation") is True else ("document", "template")
+        ),
         access="edit",
         user__is_active=True,
     )
@@ -206,6 +208,8 @@ def sync(u, d):
     revision = d["revision"]
     require(type(revision) is int and 1 <= revision <= f.revision)
     require(type(d.get("offset")) is int and 0 <= d["offset"] <= 4500000)
+    if f.kind == "slides":
+        require(d["offset"] < 120 and "steps" not in d)
     peers = Cursor.objects.filter(file=f)
     fresh = now() - timedelta(seconds=8)
     if not peers.filter(user=u, client=client, touched__gte=fresh).exists():
@@ -235,6 +239,20 @@ def sync(u, d):
         ],
         "revision": f.revision,
     }
+    if f.kind == "slides":
+        if revision != f.revision:
+            response.update(
+                deck=f.body,
+                title=f.title,
+                confirmed=EditBatch.objects.filter(
+                    file=f, version=revision + 1, client=client
+                ).exists(),
+            )
+        elif "body" in d:
+            saved = files(u, {**d, "action": "save"})
+            record_batch(f, saved["revision"], client, [])
+            response.update(accepted=True, revision=saved["revision"])
+        return response
     if revision != f.revision:
         rows = replay(f, revision)
         if rows is None:

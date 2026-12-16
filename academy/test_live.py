@@ -306,3 +306,62 @@ class SharedHistory(TestCase):
         self.assertEqual(repeated["batches"][0]["steps"], steps)
         self.assertEqual(self.file.history.count(), 1)
         self.assertEqual(EditBatch.objects.count(), 1)
+
+    def test_deck_sync_confirms_lost_response_without_repeating_write(self):
+        self.file.kind = "slides"
+        self.file.body = {"slides": [{"html": "<p>Title</p>"}]}
+        self.file.save()
+        deck = {
+            "slides": [{"id": "legacy-0", "html": "<p>Findings</p>", "notes": "Units"}]
+        }
+        change = dict(
+            self.address, presentation=True, offset=0, body=deck, title="Report"
+        )
+        self.assertTrue(sync(self.other, change)["accepted"])
+        stale = sync(self.other, change)
+        self.assertEqual(stale["revision"], 2)
+        self.assertTrue(stale["confirmed"])
+        self.assertEqual(stale["deck"], deck)
+        self.assertFalse(
+            sync(self.other, dict(change, client=str(uuid.uuid4())))["confirmed"]
+        )
+        self.assertEqual(self.file.history.count(), 1)
+        # The read/write protocol cannot be confused with a text document.
+        self.assertEqual(sync(self.other, self.address), {"closed": True})
+        files(self.owner, dict(action="share", id=self.file.pk, access="view"))
+        self.assertEqual(sync(self.other, change), {"closed": True})
+        self.file.refresh_from_db()
+        self.assertEqual(
+            sync(self.other, dict(change, link=self.file.link)), {"closed": True}
+        )
+        with self.assertRaises(PermissionDenied):
+            files(
+                self.other, dict(change, action="save", revision=2, link=self.file.link)
+            )
+        self.assertFalse(Cursor.objects.filter(file=self.file).exists())
+
+    def test_deck_protocol_bounds_and_ownership(self):
+        edit = dict(self.address, presentation=True, offset=0, title="Report")
+        self.assertEqual(sync(self.other, edit), {"closed": True})
+        self.file.kind = "slides"
+        self.file.save()
+        self.assertEqual(
+            sync(self.other, dict(edit, id=self.file.pk, link="")), {"closed": True}
+        )
+        page = {"id": "a", "html": "<p>Test</p>"}
+        for invalid in (
+            [],
+            [page, page],
+            [{"html": ""}],
+            [dict(page, notes=42)],
+            [dict(page, id="")],
+            [dict(page, id=str(i)) for i in range(121)],
+        ):
+            with self.subTest(length=len(invalid)), self.assertRaises(ValueError):
+                sync(self.other, dict(edit, body={"slides": invalid}))
+        for extra in ({"steps": []}, {"offset": 120}, {"offset": -1}):
+            with self.assertRaises(ValueError):
+                sync(self.other, {**edit, **extra})
+        self.file.refresh_from_db()
+        self.assertEqual(self.file.revision, 1)
+        self.assertFalse(self.file.history.exists())

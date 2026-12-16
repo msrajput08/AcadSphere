@@ -494,3 +494,40 @@ import { questionEvidence } from "../web/evidence.js";
     "PASS structured question papers, opt-in rubric evidence, author-year keys, ambiguity and missing response guards",
   );
 }
+
+import { identifySlides, mergeDeck } from "../web/deck.js";
+{
+  const a = { id: "a", html: "Title", notes: "Intro" };
+  const b = { id: "b", html: "Figure", notes: "Units" };
+  const c = { id: "c", html: "Results", notes: "" };
+  const deck = (...slides) => ({ title: "Seminar", slides });
+  const base = deck(a, b);
+  assert.equal(identifySlides([{ html: "Title" }])[0].id, "legacy-0");
+  assert.throws(() => identifySlides([a, a]));
+  assert.throws(() => identifySlides([{ html: "Notes", notes: 2 }]));
+  assert.deepEqual(
+    mergeDeck(
+      base,
+      deck({ ...a, notes: "New" }, b),
+      deck(b, { ...a, html: "Overview" }),
+    ).slides,
+    [b, { ...a, html: "Overview", notes: "New" }],
+  );
+  assert.deepEqual(
+    mergeDeck(base, deck(a, b, c), deck(a, b, { ...c, id: "d" })).slides.map(
+      (s) => s.id,
+    ),
+    ["a", "b", "d", "c"],
+  );
+  assert.throws(() =>
+    mergeDeck(base, deck(a), deck(a, { ...b, notes: "Edited" })),
+  );
+  assert.throws(() => mergeDeck(base, deck(a), deck(b)));
+  assert.throws(() => mergeDeck(deck(a, b, c), deck(b, a, c), deck(a, c, b)));
+  assert.throws(() =>
+    mergeDeck(base, deck(a, { ...b, html: "X" }), deck(a, { ...b, html: "Y" })),
+  );
+  console.log(
+    "PASS slide identity, concurrent appends, notes, reorders, conflicting changes and deletion",
+  );
+}

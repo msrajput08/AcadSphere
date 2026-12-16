@@ -251,3 +251,7 @@ with sync_playwright() as w:
     a.wait_for_selector("[data-seat]", state="detached")
     assert not errors, errors
     print("PASS team membership, shared copy and removal")
+
+    from decks import exercise
+
+    exercise(b, a, c)

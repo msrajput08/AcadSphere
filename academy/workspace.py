@@ -6,7 +6,7 @@ from django.db.models.functions import Length, Cast
 from django.db.models import TextField, Sum, Q
 from django.utils.dateparse import parse_datetime
 from django.utils.timezone import is_aware
-import json, math
+import json, math, re
 from .billing import catalog_plans, storage
 
 
@@ -22,6 +22,36 @@ def validate(body):
         "Document too large or invalid (4.5 MB encoded limit).",
     )
     return body
+
+
+def validate_deck(body, *, live=False):
+    pages = body.get("slides")
+    require(
+        isinstance(pages, list) and 1 <= len(pages) <= 120,
+        "A presentation needs 1–120 slides.",
+    )
+    identities = set()
+    for i, page in enumerate(pages):
+        require(
+            isinstance(page, dict)
+            and isinstance(page.get("html"), str)
+            and isinstance(page.get("notes", ""), str),
+            "Invalid slide.",
+        )
+        identity = page.get("id", None if live else f"legacy-{i}")
+        require(
+            isinstance(identity, str)
+            and re.fullmatch(r"[a-zA-Z0-9-]{1,64}", identity)
+            and identity not in identities,
+            "Slide identifiers must be unique.",
+        )
+        identities.add(identity)
+    require(
+        isinstance(body.get("layout", {}), dict)
+        and isinstance(body.get("rules", {}), dict)
+        and isinstance(body.get("refs", []), list),
+        "Invalid presentation settings.",
+    )
 
 
 def describe(f):
@@ -97,6 +127,8 @@ def files(u, d):
             in ("document", "slides", "template", "simulation", "rubric", "references")
         )
         b = validate(d["body"])
+        if d["kind"] == "slides":
+            validate_deck(b)
         require(
             used + len(json.dumps(b)) <= quota and u.file_set.count() < 1000,
             "Storage limit reached. Empty trash or reduce file size.",
@@ -149,6 +181,8 @@ def files(u, d):
             "Version conflict. Download your work or save a separate copy before refreshing.",
         )
         b = validate(d["body"])
+        if f.kind == "slides":
+            validate_deck(b, live=f.access == "edit")
         p = Member.objects.select_for_update().get(user=f.user)
         require(
             size(f.user.file_set.exclude(pk=f.pk)) + len(json.dumps(b))

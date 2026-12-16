@@ -1,3 +1,5 @@
+import { identifySlides } from "./deck.js";
+import { EditorState } from "@tiptap/pm/state";
 import { suggestions } from "./suggestions.js";
 import { closeHistory } from "@tiptap/pm/history";
 import {
@@ -87,8 +89,8 @@ const clean = (html) =>
     ],
     FORBID_ATTR: ["id", "name"],
   });
-const slides = page.type === "slides",
-  shared = page.path === "/shared/";
+let slides = page.type === "slides";
+const shared = page.path === "/shared/";
 let editor,
   file,
   active = 0,
@@ -417,7 +419,8 @@ function format() {
 }
 function snapshot() {
   let html = editor.getHTML();
-  if (slides) deck[active] = { html, notes: $("#notes").value };
+  if (slides)
+    deck[active] = { id: deck[active].id, html, notes: $("#notes").value };
   return {
     html,
     layout,
@@ -480,7 +483,7 @@ function offerRescue() {
   on("#rescue", async () => {
     await files("create", {
       title: (draft.title || "Draft").slice(0, 165) + " (recovered)",
-      kind: "document",
+      kind: slides ? "slides" : "document",
       body: draft.body,
     });
     clear();
@@ -491,7 +494,12 @@ function pauseSharedDraft(reason) {
   lostAccess = true;
   clearTimeout(timer);
   editor.setEditable(false, false);
+  editor.view.dom.setAttribute("aria-readonly", "true");
   $("#title").readOnly = true;
+  if (slides) {
+    $("#notes").readOnly = true;
+    for (const b of all("#addSlide,#up,#down,#remove")) b.hidden = true;
+  }
   for (const control of all(
     ".toolbar, #save, #sourceShelf, #Share2, #comments",
   ))
@@ -515,7 +523,7 @@ function pauseSharedDraft(reason) {
       try {
         const copy = await files("create", {
           title: name,
-          kind: "document",
+          kind: slides ? "slides" : "document",
           body: JSON.parse(draft),
         });
         if (JSON.stringify(snapshot()) === draft) {
@@ -548,55 +556,92 @@ function pauseSharedDraft(reason) {
   panel.scrollIntoView({ block: "nearest" });
 }
 async function beginLive() {
-  if (live || !user || slides || !file || file.mode !== "edit") return;
-  const { connect } = await import("./live.js");
+  if (live || !user || !file || file.mode !== "edit") return;
   const metadata = () =>
     JSON.parse(
       JSON.stringify({ title: title(), layout, refs, rules: reviewRules }),
     );
   offerRescue();
-  live = connect(
-    editor,
-    file,
-    key,
-    snapshot,
-    metadata,
-    (m) => {
-      $("#title").value = m.title;
-      layout = m.layout;
-      refs = m.refs;
-      reviewRules = m.rules;
-      apply();
-      update();
-    },
-    (fn) => {
-      merging = true;
+  const onClose = (reason) => {
+    live = null;
+    if (reason) pauseSharedDraft(reason);
+  };
+  const onStatus = (ok) => {
+    if (!ok && !dirty) {
+      $("#saved").textContent = "Offline · waiting to reconnect";
+      return;
+    }
+    if (ok) {
       try {
-        fn();
-      } finally {
-        merging = false;
-      }
-    },
-    (reason) => {
-      live = null;
-      if (reason) pauseSharedDraft(reason);
-    },
-    (ok) => {
-      if (!ok && !dirty) {
-        $("#saved").textContent = "Offline · waiting to reconnect";
-        return;
-      }
-      if (ok) {
+        sessionStorage.removeItem(rescueKey);
+      } catch {}
+    } else saveRescue();
+    dirty = !ok;
+    $("#saved").textContent = ok
+      ? "Saved · v" + file.revision
+      : "Reconnect to sync edits";
+  };
+  if (slides) {
+    const { connectDeck } = await import("./deck-live.js");
+    live = connectDeck({
+      file,
+      address: key,
+      position: () => active,
+      dirty: () => dirty,
+      onClose,
+      onStatus,
+      read: () => ({
+        ...metadata(),
+        slides: structuredClone(snapshot().slides),
+      }),
+      install(m) {
+        const current = deck[active];
+        const next = m.slides.findIndex((s) => s.id === current.id);
+        const i = next < 0 ? Math.min(active, m.slides.length - 1) : next;
+        deck = m.slides;
+        if (title() !== m.title) $("#title").value = m.title;
+        layout = m.layout;
+        refs = m.refs;
+        reviewRules = m.rules;
+        if (next < 0 || current.html !== deck[i].html) go(i, false);
+        else {
+          active = i;
+          if ($("#notes").value !== deck[i].notes)
+            $("#notes").value = deck[i].notes;
+          slideList(i);
+        }
+        apply();
+        update();
+      },
+    });
+  } else {
+    const { connect } = await import("./live.js");
+    live = connect(
+      editor,
+      file,
+      key,
+      snapshot,
+      metadata,
+      (m) => {
+        $("#title").value = m.title;
+        layout = m.layout;
+        refs = m.refs;
+        reviewRules = m.rules;
+        apply();
+        update();
+      },
+      (fn) => {
+        merging = true;
         try {
-          sessionStorage.removeItem(rescueKey);
-        } catch {}
-      } else saveRescue();
-      dirty = !ok;
-      $("#saved").textContent = ok
-        ? "Saved · v" + file.revision
-        : "Reconnect to sync edits";
-    },
-  );
+          fn();
+        } finally {
+          merging = false;
+        }
+      },
+      onClose,
+      onStatus,
+    );
+  }
   try {
     await live.sync();
   } catch {
@@ -1222,7 +1267,13 @@ async function loadImport() {
       }
       if (slides && a.slides) {
         snapshot();
-        deck = d.mode === "Replace" ? a.slides : deck.concat(a.slides);
+        const incomingSlides = a.slides.map((s) => ({
+          ...s,
+          id: crypto.randomUUID(),
+        }));
+        deck = identifySlides(
+          d.mode === "Replace" ? incomingSlides : deck.concat(incomingSlides),
+        );
         go(0, false);
       } else if (d.mode === "Replace")
         editor.commands.setContent(clean(a.html));
@@ -1307,7 +1358,18 @@ function go(i, remember = true) {
   if (remember) snapshot();
   active = i;
   editor.commands.setContent(clean(deck[i].html), { emitUpdate: false });
+  // Undo must never restore another slide, including after a peer update.
+  editor.view.updateState(
+    EditorState.create({
+      doc: editor.state.doc,
+      plugins: editor.state.plugins,
+    }),
+  );
   $("#notes").value = deck[i].notes || "";
+  slideList(i);
+  update();
+}
+function slideList(i) {
   $("#slides").innerHTML = deck
     .map(
       (s, j) =>
@@ -1321,7 +1383,6 @@ function go(i, remember = true) {
     )
     .join("");
   all("[data-slide]").forEach((b, j) => (b.onclick = () => go(j)));
-  update();
 }
 async function share() {
   if (!file || shared) return toast("Save to your own account first.");
@@ -1334,7 +1395,7 @@ async function share() {
         '"></label>'
       : "Private";
   modal(
-    "Share document",
+    slides ? "Share presentation" : "Share document",
     form(
       "shareForm",
       select(
@@ -1343,6 +1404,9 @@ async function share() {
         ["private", "view", "comment", "edit"],
         file.mode,
       ) +
+        (slides
+          ? "<p>Anyone with access can read the speaker notes. Edit different slides together. Changes to the same slide text may need review.</p>"
+          : "") +
         "<p>Changing access replaces the previous link. Choose Private to revoke it. Writing requires sign-in.</p>",
       "Apply permission",
     ) +
@@ -1352,8 +1416,10 @@ async function share() {
   );
   submit("#shareForm", async (d) => {
     await save();
-    if (lostAccess)
-      throw Error("Reopen the shared document before changing access.");
+    if (lostAccess || busy || dirty)
+      throw Error(
+        "Save your changes or reopen the shared document before changing access.",
+      );
     let x = await files("share", { id, ...d });
     live?.stop();
     file.link = x.link;
@@ -1643,9 +1709,11 @@ function load(body) {
   refs = body.refs || [];
   reviewRules = body.rules || { headings: page.sections?.join("\n") || "" };
   if (slides) {
-    deck = body.slides || [
-      { html: body.html || "<h1>Presentation title</h1><p></p>", notes: "" },
-    ];
+    deck = identifySlides(
+      body.slides || [
+        { html: body.html || "<h1>Presentation title</h1><p></p>", notes: "" },
+      ],
+    );
     go(0, false);
   } else
     editor.commands.setContent(clean(body.html || "<p></p>"), {
@@ -1691,13 +1759,23 @@ export async function start() {
           : "",
       },
     };
-  if (shared && file.kind !== "document" && file.kind !== "template")
+  if (shared && file.kind === "slides") {
+    slides = true;
+    document.body.classList.add("slides");
+    $(".page-title h1").textContent = "Shared presentation";
+    $(".page-title p").textContent =
+      user && file.access === "edit"
+        ? "Collaborate on slides and speaker notes. Use Present for an audience view."
+        : "Browse slides and speaker notes. Present hides the notes.";
+  }
+  if (shared && !slides && file.kind !== "document" && file.kind !== "template")
     throw Error("This share type is not supported.");
   const read = shared && (!user || file.access !== "edit");
   // Avoid exposing an editable document before collaboration is available.
   // A slow chunk fetch used to let the first input become the sync baseline.
-  if (user && !slides && file?.mode === "edit") await import("./live.js");
-  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${shared ? '<button id="reportLink">Report</button>' : ""}${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? (slides ? "" : icon("Share2", "Share")) + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
+  if (user && file?.mode === "edit")
+    await (slides ? import("./deck-live.js") : import("./live.js"));
+  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${shared ? '<button id="reportLink">Report</button>' : ""}${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? icon("Share2", "Share") + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
  <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="correctStyle">Format</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
  <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div>${!read && !slides ? '<details id="sourceShelf"><summary>Sources · <span id="sourceTotal"></span></summary><input id="findSource" type="search" autocomplete="off" aria-label="Filter sources" placeholder="Title or author"><div id="sources"></div><button type="button" id="manageSources">Manage citations</button></details>' : ""}</aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><ol id="bottomNotes" class="pageNotes"></ol><div id="endNotes"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
   const tracking = suggestions();
@@ -1723,6 +1801,7 @@ export async function start() {
         "aria-label": "Document body",
         role: "textbox",
         "aria-multiline": "true",
+        "aria-readonly": String(read),
       },
     },
     onUpdate: changed,
@@ -1771,6 +1850,10 @@ export async function start() {
     });
   } else if (incoming) changed();
   on("#title", changed, "input");
+  if (slides && read) {
+    $("#notes").readOnly = true;
+    for (const b of all("#addSlide,#up,#down,#remove")) b.hidden = true;
+  }
   on("#notes", changed, "input");
   for (let [id, command] of Object.entries({
     Undo2: "undo",
@@ -1885,7 +1968,7 @@ export async function start() {
   );
   await beginLive();
   window.addEventListener("pagehide", saveRescue);
-  if (file && !slides) {
+  if (file) {
     setInterval(async () => {
       if (
         live ||
@@ -1990,7 +2073,13 @@ export async function start() {
   });
   on("#addSlide", () => {
     snapshot();
-    deck.push({ html: "<h2>New slide</h2><p></p>", notes: "" });
+    if (deck.length >= 120)
+      return toast("A deck can contain up to 120 slides.");
+    deck.push({
+      id: crypto.randomUUID(),
+      html: "<h2>New slide</h2><p></p>",
+      notes: "",
+    });
     go(deck.length - 1, false);
     changed();
   });
@@ -2013,18 +2102,73 @@ export async function start() {
       go(i, false);
       changed();
     });
-  on("#present", () => $(".stage").requestFullscreen());
+  on("#present", () => {
+    // Keep the editor and speaker notes outside the audience surface.
+    const viewer = document.createElement("dialog");
+    viewer.className = "presentation";
+    viewer.setAttribute("aria-label", "Presentation");
+    viewer.innerHTML =
+      '<div class="audience"><article class="screen" aria-label="Slide" tabindex="0"></article><div class="actions"><button data-prev>Previous</button><span role="status"></span><button data-next>Next</button><button data-end>End</button></div></div>';
+    document.body.append(viewer);
+    const surface = viewer.firstElementChild;
+    const screen = viewer.querySelector("article");
+    const show = (i) => {
+      if (!deck[i]) return;
+      if (i !== active) go(i);
+      const rendered = $(".stage .tiptap").cloneNode(true);
+      rendered.removeAttribute("aria-label");
+      rendered.removeAttribute("role");
+      rendered.removeAttribute("tabindex");
+      rendered.removeAttribute("aria-multiline");
+      rendered.removeAttribute("aria-readonly");
+      rendered.setAttribute("contenteditable", "false");
+      rendered
+        .querySelectorAll("[id]")
+        .forEach((el) => el.removeAttribute("id"));
+      screen.replaceChildren(rendered);
+      screen.scrollTop = 0;
+      viewer.querySelector("[role=status]").textContent =
+        "Slide " + (i + 1) + " of " + deck.length;
+      viewer.querySelector("[data-prev]").disabled = i === 0;
+      viewer.querySelector("[data-next]").disabled = i === deck.length - 1;
+    };
+    const end = () => {
+      if (document.fullscreenElement === surface)
+        document.exitFullscreen().catch(() => {});
+      viewer.close();
+    };
+    viewer.onclose = () => {
+      viewer.remove();
+      $("#present").focus();
+    };
+    viewer.querySelector("[data-prev]").onclick = () => show(active - 1);
+    viewer.querySelector("[data-next]").onclick = () => show(active + 1);
+    viewer.querySelector("[data-end]").onclick = end;
+    viewer.onkeydown = (ev) => {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) {
+        ev.preventDefault();
+        show(
+          ev.key === "Home"
+            ? 0
+            : ev.key === "End"
+              ? deck.length - 1
+              : active + (ev.key === "ArrowRight" ? 1 : -1),
+        );
+      }
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        end();
+      }
+    };
+    viewer.showModal();
+    show(active);
+    screen.focus();
+    // The modal works on phones that do not support element fullscreen.
+    if (surface.requestFullscreen) surface.requestFullscreen().catch(() => {});
+  });
   on(
     document,
     (ev) => {
-      if (
-        slides &&
-        document.fullscreenElement === $(".stage") &&
-        ["ArrowLeft", "ArrowRight"].includes(ev.key)
-      ) {
-        let i = active + (ev.key === "ArrowRight" ? 1 : -1);
-        if (deck[i]) go(i);
-      }
       if (!read && (ev.metaKey || ev.ctrlKey) && ev.key === "s") {
         ev.preventDefault();
         save(true).catch((x) => toast(x.message));
