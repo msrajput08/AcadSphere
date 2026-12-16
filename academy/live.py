@@ -3,10 +3,48 @@
 import json, uuid
 from datetime import timedelta
 from django.db import transaction
+from django.db.models import Count, Sum, TextField
+from django.db.models.functions import Cast, Length
 from django.utils.timezone import now
 from django.core.exceptions import PermissionDenied
 from .accounts import require
 from .models import File, Cursor, EditBatch
+
+HISTORY_LIMIT = 60
+REPLAY_LIMIT = 6_000_000
+
+
+def record_batch(file, version, client, steps):
+    EditBatch.objects.create(file=file, client=client, steps=steps, version=version)
+    EditBatch.objects.filter(file=file, version__lte=version - HISTORY_LIMIT).delete()
+
+
+def replay(file, revision):
+    """Check the stored size before loading up to sixty potentially large edits."""
+    gap = file.revision - revision
+    if gap > HISTORY_LIMIT:
+        return None
+    batches = EditBatch.objects.filter(
+        file=file, version__gt=revision, version__lte=file.revision
+    )
+    # The parent file is locked throughout sync. The unique (file, version)
+    # constraint ensures a count equal to the gap means a continuous sequence.
+    totals = batches.aggregate(
+        count=Count("pk"), size=Sum(Length(Cast("steps", TextField())))
+    )
+    if totals["count"] != gap or totals["size"] > REPLAY_LIMIT:
+        return None
+    rows = []
+    size = 2
+    ordered = batches.order_by("version").values("client", "steps", "version")
+    for row in ordered.iterator(chunk_size=1):
+        # Databases encode JSON differently. Recheck escaped wire size as we
+        # stream, without creating a second serialized copy of the whole list.
+        size += len(json.dumps(row)) + (2 if rows else 0)
+        if size > REPLAY_LIMIT:
+            return None
+        rows.append(row)
+    return rows
 
 
 def validate_step(item):
@@ -101,12 +139,8 @@ def sync(u, d):
         "revision": f.revision,
     }
     if revision != f.revision:
-        rows = list(
-            EditBatch.objects.filter(file=f, version__gt=revision)
-            .order_by("version")
-            .values("client", "steps", "version")
-        )
-        if len(rows) != f.revision - revision or len(json.dumps(rows)) > 6000000:
+        rows = replay(f, revision)
+        if rows is None:
             return {"expired": True}
         response.update(
             batches=rows,
@@ -123,9 +157,6 @@ def sync(u, d):
         for step in steps:
             validate_step(step)
         saved = files(u, {**d, "action": "save"})
-        EditBatch.objects.create(
-            file=f, client=client, steps=steps, version=saved["revision"]
-        )
-        EditBatch.objects.filter(file=f, version__lte=saved["revision"] - 60).delete()
+        record_batch(f, saved["revision"], client, steps)
         response.update(accepted=True, revision=saved["revision"])
     return response

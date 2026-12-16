@@ -11,6 +11,12 @@ Evaluation only. Use synthetic data. Report concerns through a private channel a
 - Signed Paddle fixtures exercise timestamp checking, event deduplication and out-of-order delivery. Only sandbox API calls are configured. No live billing.
 - Signed-in administration uses Django staff permissions and admin change logs. Event records are read-only. File moderation excludes the body. No staff-wide academic content browser.
 
+## Collaboration boundaries
+
+A class invitation is a bearer link. Removing a learner replaces that link in the same database transaction. Distribute the new invitation privately to pending members. Previously sent copies and legitimate submissions are retained. The document-sharing grant is independent of class membership. Revoke it separately when required. A link holder may already have downloaded the shared content.
+
+The document server checks access and the revision on each update. It admits up to 32 active connections per document and replays up to 60 batches. The server checks database payload size before loading a backlog and verifies encoded size while streaming. See [boundary tests](academy/test_live.py). Browser conflict handling protects cooperating writers. A permitted editor can replace the content and the server does not prove snapshot equivalence against ProseMirror steps. Restrict editing to trusted collaborators until that check is implemented.
+
 ## Implemented boundaries and operator actions
 
 | Concern | Control and evidence | Remaining risk |

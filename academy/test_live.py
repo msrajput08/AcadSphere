@@ -1,0 +1,176 @@
+"""Replay boundaries and workspace mutations during live editing."""
+
+import json
+import uuid
+from unittest.mock import patch
+from django.core.exceptions import PermissionDenied
+from django.test import TestCase
+from .live import HISTORY_LIMIT, replay, sync, record_batch
+from .workspace import files
+from .models import User, Member, File, EditBatch, Cursor
+
+
+class SharedHistory(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user("report-owner")
+        Member.objects.create(user=self.owner)
+        self.other = User.objects.create_user("reviewer")
+        self.file = File.objects.create(
+            user=self.owner,
+            title="Report",
+            access="edit",
+            link="test-link",
+            body={"html": "<p>Experiment</p>"},
+        )
+        self.address = dict(
+            client=str(uuid.uuid4()), offset=3, revision=1, link=self.file.link
+        )
+
+    def test_workspace_rename_precedes_stale_editor_and_access_rotation(self):
+        change = dict(action="organize", title="  Final draft  ")
+        with self.assertRaises(PermissionDenied):
+            files(self.other, dict(change, link=self.file.link))
+        for _ in range(2):
+            files(self.owner, dict(change, id=self.file.pk))
+        stale = dict(self.address, body={"html": "Stale"}, steps=[], title="Report")
+        answer = sync(self.other, stale)
+        self.assertNotIn("accepted", answer)
+        self.assertEqual(answer["revision"], 2)
+        self.assertEqual(answer["title"], "Final draft")
+        self.assertEqual(
+            answer["batches"], [{"client": "workspace", "steps": [], "version": 2}]
+        )
+        self.file.refresh_from_db()
+        self.assertEqual(self.file.body["html"], "<p>Experiment</p>")
+        self.assertEqual(self.file.title, "Final draft")
+        with self.assertRaises(ValueError):
+            files(self.owner, dict(change, id=self.file.pk, title=" "))
+        new = files(self.owner, dict(action="share", id=self.file.pk, access="edit"))
+        self.assertFalse(Cursor.objects.exists() or EditBatch.objects.exists())
+        self.assertEqual(sync(self.other, stale), {"closed": True})
+        self.assertEqual(
+            sync(self.other, dict(stale, link=new["link"])), {"expired": True}
+        )
+        self.assertEqual(
+            sync(self.other, dict(stale, id=self.file.pk, link="")), {"closed": True}
+        )
+
+    def test_exact_window_order_missing_revision_and_expiration(self):
+        for i in range(2, HISTORY_LIMIT + 2):
+            record_batch(self.file, i, self.address["client"], [])
+        self.file.revision = HISTORY_LIMIT + 1
+        rows = replay(self.file, 1)
+        self.assertEqual(
+            [r["version"] for r in rows], list(range(2, HISTORY_LIMIT + 2))
+        )
+        self.file.revision += 1
+        record_batch(self.file, self.file.revision, self.address["client"], [])
+        self.assertEqual(EditBatch.objects.count(), HISTORY_LIMIT)
+        with self.assertNumQueries(0):
+            self.assertIsNone(replay(self.file, 1))
+        EditBatch.objects.filter(version=4).delete()
+        with self.assertNumQueries(1):
+            self.assertIsNone(replay(self.file, 2))
+
+    def test_replay_refuses_oversize_before_loading_and_counts_json_overhead(self):
+        self.file.revision = 3
+        for i in (2, 3):
+            record_batch(
+                self.file,
+                i,
+                self.address["client"],
+                [{"stepType": "replace", "from": 1, "to": 2}],
+            )
+        with patch("academy.live.REPLAY_LIMIT", 32), self.assertNumQueries(1):
+            self.assertIsNone(replay(self.file, 1))
+        rows = replay(self.file, 1)
+        size = len(json.dumps(rows))
+        with patch("academy.live.REPLAY_LIMIT", size):
+            self.assertEqual(replay(self.file, 1), rows)
+        with patch("academy.live.REPLAY_LIMIT", size - 1):
+            self.assertIsNone(replay(self.file, 1))
+
+    def test_presence_limit_reconnect_and_revocation(self):
+        for _ in range(32):
+            sync(self.other, dict(self.address, client=str(uuid.uuid4())))
+        with self.assertRaisesRegex(ValueError, "32 active editors"):
+            sync(self.other, self.address)
+        client = Cursor.objects.first().client
+        self.assertEqual(
+            len(sync(self.other, dict(self.address, client=client))["peers"]), 31
+        )
+        files(self.owner, dict(action="share", id=self.file.pk, access="private"))
+        self.assertEqual(sync(self.other, self.address), {"closed": True})
+        self.assertFalse(Cursor.objects.exists())
+
+    def test_public_projection_and_cross_document_comments(self):
+        from django.contrib.auth.models import AnonymousUser
+        from django.core.serializers.json import DjangoJSONEncoder
+        from .models import Comment
+
+        self.file.tags = "internal-notes"
+        self.file.folder = "department-drafts"
+        self.file.save()
+        hidden = File.objects.create(
+            user=self.owner, title="Unpublished marks", body={"html": "Private grades"}
+        )
+        foreign = hidden.comment_set.create(user=self.owner, text="Faculty only")
+        link = files(
+            self.owner, dict(action="share", id=self.file.pk, access="comment")
+        )["link"]
+        files(self.other, dict(action="comment", link=link, text="Check units"))
+        with self.assertRaises(Comment.DoesNotExist):
+            files(
+                self.other,
+                dict(action="comment", link=link, text="Leak", parent=foreign.pk),
+            )
+        root = self.file.comment_set.get()
+        files(
+            self.owner,
+            dict(action="comment", id=self.file.pk, text="Updated", parent=root.pk),
+        )
+        for actor in [AnonymousUser(), self.other]:
+            public = files(actor, dict(action="get", link=link, id=hidden.pk))
+            self.assertEqual(
+                set(public),
+                {
+                    "title",
+                    "revision",
+                    "kind",
+                    "id",
+                    "body",
+                    "access",
+                    "link",
+                    "mode",
+                    "comments",
+                },
+            )
+            self.assertEqual(public["id"], self.file.pk)
+            self.assertIsNone(public["link"])
+            self.assertEqual(len(public["comments"]), 2)
+            self.assertEqual(public["comments"][1]["parent"], root.pk)
+            for comment in public["comments"]:
+                self.assertEqual(
+                    set(comment), {"name", "created", "id", "parent", "text"}
+                )
+            encoded = json.dumps(public, cls=DjangoJSONEncoder)
+            for private in (
+                self.file.tags,
+                self.file.folder,
+                hidden.title,
+                "Private grades",
+                "Faculty only",
+                str(hidden.pk),
+                str(foreign.pk),
+                self.owner.username,
+            ):
+                self.assertNotIn(private, encoded)
+            for action in ("list", "history", "version", "share", "organize", "save"):
+                with self.assertRaises(PermissionDenied):
+                    files(actor, dict(action=action, id=hidden.pk, link=link))
+        with self.assertRaises(PermissionDenied):
+            files(AnonymousUser(), dict(action="comment", link=link, text="Anonymous"))
+        files(self.owner, dict(action="share", id=self.file.pk, access="private"))
+        with self.assertRaises(File.DoesNotExist):
+            files(AnonymousUser(), dict(action="get", link=link))
+        self.assertFalse(self.file.comment_set.filter(text="Leak").exists())

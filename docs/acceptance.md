@@ -9,7 +9,7 @@ This review covers the master brief through section 27, the final section confir
 * Partial identifies a functional or validation gap. Open means absent. Alternative records a technology decision where the brief allowed one.
 * External identifies an account, authorization or independent review dependency. Documented identifies a research or delivery artifact.
 
-The 1,044 entries include 253 tested, 211 implemented, 481 partial, 74 documented, 21 external and 4 technology alternatives. These are overlapping requirements with different weights. The counts do not define a launch score. Paths are relative to the repository root.
+The 1,044 entries include 259 tested, 205 implemented, 481 partial, 74 documented, 21 external and 4 technology alternatives. These are overlapping requirements with different weights. The counts do not define a launch score. Paths are relative to the repository root.
 
 | Section | Entries |
 |---|---:|

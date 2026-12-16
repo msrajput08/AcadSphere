@@ -121,3 +121,46 @@ class ConcurrentInvitationLocking(TransactionTestCase):
             self.assertEqual(pending.result(timeout=10), "revoked")
         self.assertFalse(learner.seat_set.exists())
         self.assertFalse(Invitation.objects.exists())
+
+    @skipUnlessDBFeature("has_select_for_update")
+    def test_concurrent_class_join_cannot_undo_teacher_removal(self):
+        from .models import Course
+        from .workspace import courses
+
+        teacher = User.objects.create_user("physics-teacher")
+        learner = User.objects.create_user("physics-learner")
+        Member.objects.create(user=teacher, role="teacher")
+        Member.objects.create(user=learner)
+        course = Course.objects.create(user=teacher, name="Optics", subject="Physics")
+        course.students.add(learner)
+        reached = ThreadEvent()
+        original = QuerySet.select_for_update
+
+        def record(queryset, *args, **kwargs):
+            if queryset.model is Course and current_thread() is not main_thread():
+                reached.set()
+            return original(queryset, *args, **kwargs)
+
+        def rejoin():
+            close_old_connections()
+            try:
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as cursor:
+                        cursor.execute("SET lock_timeout = '5s'")
+                try:
+                    courses(learner, dict(action="join", invite=course.invite))
+                except Course.DoesNotExist:
+                    return "expired"
+                return "joined"
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                Course.objects.select_for_update().get(pk=course.pk)
+                with patch.object(QuerySet, "select_for_update", record):
+                    pending = pool.submit(rejoin)
+                    self.assertTrue(reached.wait(5))
+                    courses(teacher, dict(action="remove", course=course.pk, uid=learner.pk))
+            self.assertEqual(pending.result(timeout=10), "expired")
+        self.assertFalse(course.students.filter(pk=learner.pk).exists())

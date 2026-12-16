@@ -132,7 +132,7 @@ def files(u, d):
                     text=c.text,
                     created=c.created,
                 )
-                for c in f.comment_set.select_related("user").order_by("created")
+                for c in f.comment_set.select_related("user").order_by("created","pk")
             ],
         )
     if (
@@ -214,6 +214,16 @@ def files(u, d):
         f.delete()
         return {}
     elif op == "organize":
+        if f.access == "edit" and "title" in d and not d.get("trash"):
+            # A rename from the file list must participate in live ordering.
+            # Otherwise a peer can overwrite it with a stale title on next save.
+            from .live import record_batch
+
+            title = field(d, "title")
+            if title != f.title:
+                f.revision += 1
+                record_batch(f, f.revision, "workspace", [])
+            d = {**d, "title": title}
         for k, n in [("folder", 250), ("tags", 200), ("title", 200)]:
             if k in d:
                 setattr(f, k, str(d[k])[:n])
@@ -347,18 +357,24 @@ def courses(u, d):
             ).pk
         )
     if op == "join":
-        c = Course.objects.get(invite=field(d, "invite"))
+        c = Course.objects.select_for_update().get(invite=field(d, "invite"))
         require(c.user != u, "You teach this class.")
         c.students.add(u)
         return {}
     if op in ("task", "rotate", "remove"):
-        c = u.course_set.get(pk=d["course"])
+        c = u.course_set.select_for_update().get(pk=d["course"])
         if op == "rotate":
             c.invite = token()
             c.save()
             return {}
         if op == "remove":
-            c.students.remove(int(d["uid"]))
+            uid = int(d["uid"])
+            require(c.students.filter(pk=uid).exists(), "Refresh the class roster.")
+            c.students.remove(uid)
+            # Revoke the old bearer invitation in the same transaction. A
+            # removed learner must not be able to rejoin using that link.
+            c.invite = token()
+            c.save(update_fields=["invite"])
             return {}
         due = parse_datetime(d["due"])
         require(due and is_aware(due), "Enter the deadline with timezone.")
@@ -445,7 +461,7 @@ def courses(u, d):
         Operation.objects.create(actor=u, code="class.return_set")
         return dict(returned=len(rows))
     if op in ("submit", "resource", "publish"):
-        t = Task.objects.select_for_update().get(pk=d["task"])
+        t = Task.objects.select_related("course").select_for_update().get(pk=d["task"])
         if op == "publish" and t.course.user == u:
             t.published = True
             t.save()

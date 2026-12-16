@@ -390,6 +390,66 @@ function offerRescue() {
     toast("Recovered copy saved in your workspace.");
   });
 }
+function pauseSharedDraft(reason) {
+  lostAccess = true;
+  clearTimeout(timer);
+  editor.setEditable(false, false);
+  $("#title").readOnly = true;
+  for (const control of all(
+    ".toolbar, #save, #sourceShelf, #Share2, #comments",
+  ))
+    control.hidden = true;
+  $("#saved").textContent = "Sync stopped";
+  const panel = document.createElement("div");
+  panel.className = "panel actions noprint";
+  panel.setAttribute("role", "alert");
+  panel.innerHTML = "<span>" + e(reason) + "</span>";
+  if (dirty) {
+    saveRescue();
+    const draft = JSON.stringify(snapshot());
+    const name = title().slice(0, 165) + " (recovered)";
+    const keep = document.createElement("button");
+    keep.id = "keepLocal";
+    keep.className = "primary";
+    keep.textContent = "Save my draft privately";
+    panel.append(keep);
+    on(keep, async () => {
+      keep.disabled = true;
+      try {
+        const copy = await files("create", {
+          title: name,
+          kind: "document",
+          body: JSON.parse(draft),
+        });
+        if (JSON.stringify(snapshot()) === draft) {
+          dirty = false;
+          try {
+            sessionStorage.removeItem(rescueKey);
+          } catch {}
+        }
+        const link = document.createElement("a");
+        link.id = "openPrivateDraft";
+        link.href = openFile(copy);
+        link.className = "btn primary";
+        link.textContent = "Open private copy";
+        link.target = "_blank";
+        link.rel = "noopener";
+        keep.replaceWith(link);
+        panel.querySelector("span").textContent =
+          "Private copy saved. The shared document is unchanged.";
+        link.focus();
+      } finally {
+        keep.disabled = false;
+      }
+    });
+  }
+  const reload = document.createElement("button");
+  reload.textContent = "Reload";
+  on(reload, () => location.reload());
+  panel.append(reload);
+  app.prepend(panel);
+  panel.scrollIntoView({ block: "nearest" });
+}
 async function beginLive() {
   if (live || !user || slides || !file || file.mode !== "edit") return;
   const { connect } = await import("./live.js");
@@ -422,14 +482,13 @@ async function beginLive() {
     },
     (reason) => {
       live = null;
-      if (reason) {
-        lostAccess = true;
-        editor.setEditable(false);
-        $("#saved").textContent = reason;
-        toast(reason);
-      }
+      if (reason) pauseSharedDraft(reason);
     },
     (ok) => {
+      if (!ok && !dirty) {
+        $("#saved").textContent = "Offline · waiting to reconnect";
+        return;
+      }
       if (ok) {
         try {
           sessionStorage.removeItem(rescueKey);
@@ -441,7 +500,14 @@ async function beginLive() {
         : "Reconnect to sync edits";
     },
   );
-  await live.sync();
+  try {
+    await live.sync();
+  } catch {
+    if (live) {
+      saveRescue();
+      $("#saved").textContent = "Waiting to reconnect";
+    }
+  }
 }
 function changed() {
   if (merging) {
@@ -1167,6 +1233,8 @@ async function share() {
   );
   submit("#shareForm", async (d) => {
     await save();
+    if (lostAccess)
+      throw Error("Reopen the shared document before changing access.");
     let x = await files("share", { id, ...d });
     live?.stop();
     file.link = x.link;
@@ -1359,39 +1427,95 @@ async function historyList() {
 
 async function comments() {
   if (!file) return toast("Save a document first.");
-  let { comments } = await files("get", key());
+  const { comments: entries, access } = await files("get", key());
+  const canWrite = user && access !== "view";
+  const byId = new Map(entries.map((c) => [c.id, c]));
+  const children = new Map();
+  for (const c of entries) {
+    const key = byId.has(c.parent) ? c.parent : null;
+    if (!children.has(key)) children.set(key, []);
+    children.get(key).push(c);
+  }
+  const threads = [];
+  for (const root of children.get(null) || []) {
+    const stack = [root];
+    const rows = [];
+    // Bound visual indentation and avoid recursion on long conversations.
+    while (stack.length) {
+      const c = stack.pop(),
+        parent = byId.get(c.parent);
+      rows.push(
+        '<article class="item feedbackEntry' +
+          (parent ? " replyEntry" : "") +
+          '">' +
+          '<div class="bar"><strong>' +
+          e(c.name) +
+          "</strong>" +
+          (canWrite
+            ? '<button type="button" data-reply="' +
+              e(c.id) +
+              '" aria-label="Reply to ' +
+              e(c.name) +
+              '">Reply</button>'
+            : "") +
+          "</div>" +
+          (parent
+            ? "<small>In reply to " +
+              e(parent.name) +
+              " · " +
+              e(parent.text.slice(0, 66)) +
+              (parent.text.length > 66 ? "…" : "") +
+              "</small>"
+            : "") +
+          "<p>" +
+          e(c.text) +
+          "</p></article>",
+      );
+      const replies = children.get(c.id) || [];
+      for (let i = replies.length - 1; i >= 0; i--) stack.push(replies[i]);
+    }
+    threads.push(
+      '<section class="discussion" aria-label="Thread by ' +
+        e(root.name) +
+        '">' +
+        rows.join("") +
+        "</section>",
+    );
+  }
   modal(
     "Comments",
-    comments
-      .map(
-        (c) =>
-          '<div class="item">' +
-          (c.parent ? "↳ " : "") +
-          "<strong>" +
-          e(c.name) +
-          "</strong> " +
-          e(c.text) +
-          "</div>",
-      )
-      .join("") +
-      (user && file.access !== "view"
+    (threads.join("") || "<p>No comments yet.</p>") +
+      (canWrite
         ? form(
             "comment",
             select("parent", "Thread", [
               ["", "New comment"],
-              ...comments.map((c) => [c.id, c.text.slice(0, 40)]),
+              ...entries.map((c) => [
+                c.id,
+                c.name + " · " + c.text.slice(0, 40),
+              ]),
             ]) +
-              field("text", "Feedback or suggestion", "", "area", "required"),
+              field(
+                "text",
+                "Feedback or suggestion",
+                "",
+                "area",
+                'required maxlength="4000"',
+              ),
             "Post comment",
           )
         : "<p>Read-only session</p>"),
   );
+  for (const button of all("dialog [data-reply]"))
+    on(button, () => {
+      $("#comment [name=parent]").value = button.dataset.reply;
+      $("#comment [name=text]").focus();
+    });
   submit("#comment", async (d) => {
     await files("comment", { ...key(), ...d });
-    await commentsRefresh();
+    await comments();
   });
 }
-const commentsRefresh = () => comments();
 function load(body) {
   layout = {
     ...defaults,
@@ -1451,6 +1575,9 @@ export async function start() {
   if (shared && file.kind !== "document" && file.kind !== "template")
     throw Error("This share type is not supported.");
   const read = shared && (!user || file.access !== "edit");
+  // Avoid exposing an editable document before collaboration is available.
+  // A slow chunk fetch used to let the first input become the sync baseline.
+  if (user && !slides && file?.mode === "edit") await import("./live.js");
   app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? (slides ? "" : icon("Share2", "Share")) + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
  <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="correctStyle">Format</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
  <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div>${!read && !slides ? '<details id="sourceShelf"><summary>Sources · <span id="sourceTotal"></span></summary><input id="findSource" type="search" autocomplete="off" aria-label="Filter sources" placeholder="Title or author"><div id="sources"></div><button type="button" id="manageSources">Manage citations</button></details>' : ""}</aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><ol id="bottomNotes" class="pageNotes"></ol><div id="endNotes"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;

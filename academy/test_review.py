@@ -39,6 +39,42 @@ class ClassroomReview(TestCase):
             "feedback": "Revise method",
         }
 
+    def test_class_link_removal_rejects_reuse_and_protects_resources(self):
+        person = self.users[1]
+        request = dict(action="remove", course=self.course.pk, uid=person.pk)
+        lesson = dict(action="resource", task=self.task.pk)
+        self.task.resource = {"html": "Illustrated lab guide"}
+        self.task.save()
+        self.assertEqual(courses(person, lesson), self.task.resource)
+        snapshot = courses(person, {"action": "list"})["items"][0]
+        self.assertIsNone(snapshot["invite"])
+        self.assertEqual(snapshot["students"], [])
+        prior = self.course.invite
+        with self.assertRaises(Course.DoesNotExist):
+            courses(self.other, request)
+        with self.assertRaises(Course.DoesNotExist):
+            courses(person, dict(action="rotate", course=self.course.pk))
+        courses(self.owner, request)
+        self.course.refresh_from_db()
+        self.assertNotEqual(prior, self.course.invite)
+        for actor in (person, self.other):
+            with self.assertRaises(Course.DoesNotExist):
+                courses(actor, dict(action="join", invite=prior))
+            with self.assertRaises(PermissionDenied):
+                courses(actor, lesson)
+            with self.assertRaises(PermissionDenied):
+                courses(actor, dict(action="submit", task=self.task.pk))
+            self.assertEqual(courses(actor, {"action": "list"})["items"], [])
+        self.assertTrue(self.task.submission_set.filter(user=person).exists())
+        with self.assertRaises(ValueError):
+            courses(self.owner, request)
+        courses(person, dict(action="join", invite=self.course.invite))
+        self.assertEqual(courses(person, lesson), self.task.resource)
+        courses(self.owner, dict(action="rotate", course=self.course.pk))
+        with self.assertRaises(Course.DoesNotExist):
+            courses(self.other, dict(action="join", invite=self.course.invite))
+        self.assertTrue(self.course.students.filter(pk=person.pk).exists())
+
     def test_atomic_review_and_feedback(self):
         work = courses(self.owner, dict(self.base, action="review_set"))
         self.assertEqual(set(work["work"]), set(self.base["ids"]))

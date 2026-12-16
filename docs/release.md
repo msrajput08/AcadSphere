@@ -1,6 +1,6 @@
 # StudyQuire · release review
 
-15 December 2026 · [Development branch](https://github.com/msrajput08/AcadSphere/tree/build/integrated-workspace) · [Revisions](https://github.com/msrajput08/AcadSphere/commits/build/integrated-workspace/) · [Branch checks](https://github.com/msrajput08/AcadSphere/actions/workflows/ci.yml?query=branch%3Abuild%2Fintegrated-workspace)
+16 December 2026 · [Development branch](https://github.com/msrajput08/AcadSphere/tree/build/integrated-workspace) · [Revisions](https://github.com/msrajput08/AcadSphere/commits/build/integrated-workspace/) · [Branch checks](https://github.com/msrajput08/AcadSphere/actions/workflows/ci.yml?query=branch%3Abuild%2Fintegrated-workspace)
 
 **Decision — hold commercial launch.** This is an internal evaluation build with synthetic users. No live application URL, production payments, public indexing, real enrolments, release to main or purchases. The [baseline](https://github.com/msrajput08/AcadSphere/commit/ab631ade353c748e6e44c48fb20cdbc1af305ca1) and [earlier passing continuation](https://github.com/msrajput08/AcadSphere/actions/runs/49225988463) are historical checks. Match the latest run to the head SHA in the delivery message. The report is versioned before the run and cannot certify its own future result.
 
@@ -25,6 +25,14 @@ The [27-section requirement matrix](acceptance.md) contains 1,044 entries includ
 | 13. Budget | [Runtime assumptions](deployment.md) | ₹0 additional purchases. No new hosting, domains, subscriptions, external AI usage or paid transactions. Existing third-party platform billing is outside this repository. |
 | 14. Launch materials | [Audience and channel copy](evaluation.md), [interactive pitch](pitch.html), [product captures](screenshots/), [demo account command](../academy/management/commands/sample_class.py) | Private drafts and six-screen product tour verified by [keyboard and print tests](../tests/tour.py). No campaigns sent. Public claims and terms require approval. |
 | 15. Test expansion | [Workflow](../.github/workflows/ci.yml), [extended tests](../academy/test_extended.py), [browser tests](../tests/browser.py) | Incremental coverage and failure cases. No disabled baseline tests. High load, physical devices, human participants and actual payment flows remain outside automated verification. |
+
+## Collaboration and class access · 16 December
+
+A [two-browser regression](../tests/live.py) reproduced a lost edit when one person deleted a passage that another was revising offline. The [editor](../web/live.js) now checks replacement ranges before applying remote changes. If text would be lost, it keeps the local document visible and offers a [private copy](screenshots/shared-document-conflict.webp). Tests cover both publication orders, competing titles, lost acknowledgements and revocation. [Server checks](../academy/test_live.py) cover file-list renames, link rotation, the active-client limit and database-side rejection of oversized replay requests. Text merging still assumes cooperating clients. The server does not independently reconstruct a document from the supplied steps.
+
+In one local [12-client trial](../tests/peer_group.py), separate Chromium contexts converged in 1.411 seconds including polling, retained every marker once through reload, then merged a title and page margin changed by different writers. This is a functional check on a single machine. The 32-presence limit is tested separately, without claiming 32-browser performance.
+
+The [classroom](../academy/workspace.py) now replaces the invitation during removal and serializes changes against joins. [Access tests](../academy/test_review.py) check old links and reference materials. [Browser tests](../tests/browser.py) exercise cancellation and confirmation, revision feedback and [nested discussion on a phone](screenshots/class-feedback-threads.webp). The [preceding run](https://github.com/msrajput08/AcadSphere/actions/runs/49679943691) passed all 25 steps for the verification and rubric changes.
 
 ## Evidence from the 15 December implementation
 

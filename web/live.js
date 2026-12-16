@@ -36,6 +36,33 @@ function cursors() {
     props: { decorations: (s) => key.getState(s) },
   });
 }
+// ProseMirror first undoes the pending steps in reverse order, then applies
+// peers' steps and replays each local step. Mirror pairs identify which
+// replacements survived and what they would remove from the remote draft.
+function preservesEdits(transaction, pending, remoteCount) {
+  if (!pending || !remoteCount) return true;
+  for (let undo = 0; undo < pending; undo++) {
+    const replay = transaction.mapping.getMirror(undo);
+    if (replay == null) return false;
+    const original = transaction.steps[undo].invert(transaction.docs[undo]);
+    const mapped = transaction.steps[replay];
+    if (
+      original.from < original.to &&
+      (original.slice || original.gapFrom != null)
+    ) {
+      const removed = transaction.docs[undo + 1].slice(
+        original.from,
+        original.to,
+      );
+      const replacement = transaction.docs[replay].slice(
+        mapped.from,
+        mapped.to,
+      );
+      if (!removed.eq(replacement)) return false;
+    }
+  }
+  return true;
+}
 export function connect(
   ed,
   file,
@@ -54,6 +81,7 @@ export function connect(
   ed.registerPlugin(presence);
   let base = meta(),
     running,
+    uncertain,
     closed = false,
     lastPeers = "";
   const label = document.createElement("small");
@@ -64,8 +92,9 @@ export function connect(
     if (closed) return;
     closed = true;
     clearInterval(timer);
-    ed.unregisterPlugin(plugin.key);
-    ed.unregisterPlugin(presence.key);
+    // Tiptap appends a suffix to string names. Supply the actual keys so a
+    // revoked or rotated session cannot leave stale cursors or collab state.
+    ed.unregisterPlugin([plugin.spec.key, key]);
     label.remove();
     onClose(reason);
   }
@@ -74,7 +103,11 @@ export function connect(
     for (let tries = 0; tries < 8 && !closed; tries++) {
       const local = sendableSteps(ed.state),
         captured = meta();
-      const publish = local || different(captured, base);
+      // A lost response may hide a committed write. Poll the revision before
+      // trying to publish more work, including title-only edits with no steps.
+      const publish = !uncertain && (local || different(captured, base));
+      if (publish)
+        uncertain = { meta: captured, count: local?.steps.length || 0 };
       const data = await api("sync", {
         ...address(),
         revision: file.revision,
@@ -113,47 +146,64 @@ export function connect(
         base = captured;
       } else if (data.batches) {
         const remote = { ...data.meta, title: data.title };
+        const first = data.batches[0];
+        const ours = first?.client === client;
+        // At most one publication from this tab can be in flight at a revision.
+        if (
+          (ours && (!uncertain || uncertain.count !== first.steps.length)) ||
+          data.batches.slice(1).some((batch) => batch.client === client)
+        ) {
+          stop("The server could not confirm your edits. Keep a private copy.");
+          return;
+        }
+        const ancestor = ours ? uncertain.meta : base;
         let merged;
         try {
-          merged = mergeMetadata(base, meta(), remote);
+          merged = mergeMetadata(ancestor, meta(), remote);
         } catch (error) {
           stop(
-            "Concurrent change to " +
-              error.message +
-              ". Make a copy and review both versions.",
+            "Concurrent change to " + error.message + ". Review both versions.",
           );
           return;
         }
-        const steps = [],
-          ids = [];
-        for (const b of data.batches)
-          for (const delta of b.steps) {
-            steps.push(Step.fromJSON(ed.schema, delta));
-            ids.push(b.client);
-          }
-        const pending = sendableSteps(ed.state)?.steps.length || 0;
         try {
-          if (steps.length)
-            onRemote(() =>
-              ed.view.dispatch(receiveTransaction(ed.state, steps, ids)),
-            );
+          const steps = [],
+            ids = [];
+          for (const batch of data.batches)
+            for (const delta of batch.steps) {
+              steps.push(Step.fromJSON(ed.schema, delta));
+              ids.push(batch.client);
+            }
+          if (steps.length) {
+            const state = ed.state;
+            const pending = sendableSteps(state)?.steps.length || 0;
+            const expected = pending - (ours ? first.steps.length : 0);
+            const transaction = receiveTransaction(state, steps, ids);
+            if (
+              expected < 0 ||
+              !preservesEdits(
+                transaction,
+                expected,
+                steps.length - (ours ? first.steps.length : 0),
+              )
+            ) {
+              stop(
+                "You and a collaborator changed the same passage. Your draft is preserved here.",
+              );
+              return;
+            }
+            onRemote(() => ed.view.dispatch(transaction));
+          }
         } catch {
-          stop("Could not safely merge this edit. Download a copy and reopen.");
+          stop(
+            "Could not safely merge this edit. Keep a private copy and reopen.",
+          );
           return;
         }
         setMeta(merged);
-        base = { ...base, ...remote };
-        if (
-          pending &&
-          pending > (sendableSteps(ed.state)?.steps.length || 0) &&
-          !ids.includes(client)
-        ) {
-          stop(
-            "A concurrent deletion affected your changes. Review history before continuing.",
-          );
-          return;
-        }
+        base = { ...ancestor, ...remote };
       }
+      uncertain = null;
       file.revision = data.revision;
       if (different(lastPeers, data.peers)) {
         ed.view.dispatch(
@@ -181,7 +231,10 @@ export function connect(
     }
   }
   const timer = setInterval(() => {
-    if (!running && !document.hidden) sync().catch(() => onStatus(false));
+    if (!running && !document.hidden)
+      sync().catch(() => {
+        if (!closed) onStatus(false);
+      });
   }, 750);
   label.textContent = "Connecting…";
   return { stop, sync };

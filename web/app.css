@@ -1891,3 +1891,26 @@ body.previewing #print {
     white-space: pre-wrap;
   }
 }
+
+.feedbackEntry {
+  overflow-wrap: anywhere;
+}
+.feedbackEntry p {
+  white-space: pre-wrap;
+  margin: 0.45rem 0;
+}
+.replyEntry {
+  margin-inline-start: clamp(0.6rem, 3vw, 1.5rem);
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--line);
+}
+.discussion + .discussion {
+  margin-top: 1rem;
+}
+#comment select {
+  max-width: 100%;
+  min-width: 0;
+}
+#comment label {
+  min-width: 0;
+}

@@ -1058,9 +1058,24 @@ async function classroom() {
       );
       on("#rotate", () => refresh("rotate", { course: c.id }));
       for (let s of c.students)
-        bind("drop", s.id, () =>
-          refresh("remove", { course: c.id, uid: s.id }),
-        );
+        bind("drop", s.id, () => {
+          modal(
+            "Remove student?",
+            "<p>Remove <strong>" +
+              e(s.first_name) +
+              "</strong> from " +
+              e(c.name) +
+              "? They will lose class access. Past submissions will remain on record.</p>" +
+              "<p>This will also replace the invitation for everyone. Send the new link to anyone who still needs to join.</p>" +
+              '<div class="actions"><button id="cancelDrop">Cancel</button><button id="confirmDrop">Remove and replace link</button></div>',
+          );
+          $("#cancelDrop").focus();
+          on("#cancelDrop", () => $('[data-invite="' + c.id + '"]').click());
+          on("#confirmDrop", async () => {
+            await refresh("remove", { course: c.id, uid: s.id });
+            toast("Student removed. The old invitation no longer works.");
+          });
+        });
     });
     bind("task", c.id, () => {
       const list = (kind) =>

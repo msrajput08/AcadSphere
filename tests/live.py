@@ -72,7 +72,9 @@ with sync_playwright() as w:
     )
     wait_storage(True)
     a.locator(".tiptap").evaluate("el=>el.editor.commands.insertContentAt(1,'Online ')")
-    a.wait_for_selector("#saved:has-text('Saved')")
+    a.wait_for_function(
+        "()=>document.querySelector('#saved').textContent.startsWith('Saved · v')"
+    )
     c.context.set_offline(False)
     for page in (a, c):
         page.wait_for_selector(
@@ -94,11 +96,129 @@ with sync_playwright() as w:
     c.wait_for_selector("#rescue", state="detached")
     assert "Recovered text" not in a.inner_text(".tiptap")
     print("PASS disconnected edit rebase and private recovery after reload")
+    # A response lost after commit must neither duplicate text nor reject
+    # the author's later title as a competing rename from a different editor.
+    c.wait_for_selector("#livePeers")
+    c.evaluate("""()=>{
+        const original=window.fetch;
+        let drop=true;
+        window.hold=new Promise(resolve=>window.release=resolve);
+        window.fetch=async (...args)=>{
+            if(!String(args[0]).includes("/api/sync"))return original(...args);
+            if(!drop)await window.hold;
+            const response=await original(...args);
+            if(drop && JSON.parse(args[1].body).title==="Draft A" &&
+               (await response.clone().json()).accepted){
+                drop=false;
+                window.lostAck=true;
+                throw new TypeError("Synthetic lost confirmation");
+            }
+            return response;
+        };
+    }""")
+    c.locator(".tiptap").evaluate("""el=>{
+        const title = document.querySelector('#title');
+        title.value="Draft A";
+        title.dispatchEvent(new Event("input"));
+        el.editor.commands.insertContentAt(1,"Measurement ");
+    }""")
+    c.wait_for_function("()=>window.lostAck===true")
+    c.fill("#title", "Draft B")
+    c.evaluate("window.release()")
+    for page in (c, a):
+        page.wait_for_function("()=>document.querySelector('#title').value==='Draft B'")
+        page.wait_for_selector(".tiptap:has-text('Measurement')")
+        assert page.inner_text(".tiptap").count("Measurement") == 1
+    wait_storage(False)
+    print("PASS committed edit with a lost confirmation and a second rename")
+
+    # The remote deletion would consume the unconfirmed insertion. Never
+    # dispatch the rebased transaction until we know that draft will survive.
+    a.locator(".tiptap").evaluate(
+        "el=>el.editor.commands.insertContentAt(1,'Lens setup: ')"
+    )
+    c.wait_for_selector(".tiptap:has-text('Lens setup: ')")
+    c.context.set_offline(True)
+    c.locator(".tiptap").evaluate(
+        "el=>el.editor.commands.insertContentAt(5,' calibration')"
+    )
+    wait_storage(True)
+    a.locator(".tiptap").evaluate("el=>el.editor.commands.deleteRange({from:1,to:13})")
+    a.wait_for_function(
+        "()=>document.querySelector('#saved').textContent.startsWith('Saved · v')"
+    )
+    c.context.set_offline(False)
+    c.wait_for_selector(".tiptap[contenteditable=false]", timeout=15000)
+    assert "calibration" in c.inner_text(".tiptap"), "Unsent edit disappeared"
+    assert "calibration" not in a.inner_text(".tiptap")
+    assert not c.locator(".peerCaret").count()
+    assert not c.locator(".toolbar").is_visible()
+    assert not c.locator("#save").is_visible()
+    shot(c, "protected-draft")
+    c.click("#keepLocal")
+    c.wait_for_selector("#openPrivateDraft")
+    wait_storage(False)
+    with c.expect_popup() as opened:
+        c.click("#openPrivateDraft")
+    private = opened.value
+    setup(private)
+    private.wait_for_selector(".tiptap:has-text('calibration')")
+    assert not private.locator("#livePeers").count()
+    private.close()
+    c.reload()
+    c.wait_for_selector("#livePeers")
+    assert "calibration" not in c.inner_text(".tiptap")
+    print("PASS overlapping deletion preserves the local draft and private recovery")
+
+    # Reverse the publication order. An unpublished deletion cannot grow
+    # to erase new text that arrived from another writer.
+    c.context.set_offline(True)
+    c.locator(".tiptap").evaluate("el=>el.editor.commands.deleteRange({from:1,to:13})")
+    wait_storage(True)
+    a.locator(".tiptap").evaluate(
+        "el=>el.editor.commands.insertContentAt(12,' uncertainty')"
+    )
+    a.wait_for_function(
+        "()=>document.querySelector('#saved').textContent.startsWith('Saved · v')"
+    )
+    c.context.set_offline(False)
+    c.wait_for_selector("#keepLocal", timeout=15000)
+    c.click("#keepLocal")
+    c.wait_for_selector("#openPrivateDraft")
+    c.reload()
+    c.wait_for_selector(".tiptap:has-text('uncertainty')")
+    assert "uncertainty" in a.inner_text(".tiptap")
+    print("PASS stale deletion cannot consume a concurrent insertion")
+
+    c.wait_for_selector("#livePeers:has-text('Editing with')")
+    c.context.set_offline(True)
+    c.fill("#title", "Analysis with estimates")
+    wait_storage(True)
+    a.fill("#title", "Reviewed measurements")
+    a.wait_for_function(
+        "()=>document.querySelector('#saved').textContent.startsWith('Saved · v')"
+    )
+    c.context.set_offline(False)
+    c.wait_for_selector("#keepLocal", timeout=15000)
+    assert c.input_value("#title") == "Analysis with estimates"
+    assert a.input_value("#title") == "Reviewed measurements"
+    c.click("#keepLocal")
+    c.wait_for_selector("#openPrivateDraft")
+    c.reload()
+    c.wait_for_function(
+        "()=>document.querySelector('#title')?.value==='Reviewed measurements'"
+    )
+    c.wait_for_selector("#livePeers")
+    print("PASS simultaneous title conflict kept both versions separate")
+
     a.click("#Share2")
     a.select_option("[name=access]", "private")
     a.click("#shareForm button")
     a.wait_for_selector("#linkResult:has-text('Private')")
     c.wait_for_selector(".tiptap[contenteditable=false]")
+    assert not c.locator(".peerCaret, #livePeers").count()
+    assert not c.locator("#save").is_visible()
+    assert not a.locator(".peerCaret, #livePeers").count()
     a.reload()
     a.wait_for_selector(".tiptap:has-text('First Findings revised')")
     assert not errors, errors

@@ -1,4 +1,4 @@
-"""Four independent sessions insert at the same offset before any client publishes."""
+"""Independent sessions insert at the same offset before any client publishes."""
 
 import sys
 from browser import *
@@ -57,12 +57,13 @@ with sync_playwright() as w:
     def read(p):
         return p.locator(".tiptap").evaluate("el=>el.editor.getText().trim()")
 
+    expected_length = len("Experiment") + sum(len(f"[{i}]") for i in range(count))
     for _ in range(34):
         state = [read(p) for p in people]
-        if len(set(state)) == 1 and len(state[0]) == 10 + 3 * count:
+        if len(set(state)) == 1 and len(state[0]) == expected_length:
             break
         p.wait_for_timeout(500)
-    assert len(state[0]) == 10 + 3 * count, state
+    assert len(state[0]) == expected_length, state
     assert len(set(state)) == 1
     for i in range(count):
         assert state[0].count(f"[{i}]") == 1
@@ -82,3 +83,30 @@ with sync_playwright() as w:
     print(
         f"PASS {count} concurrent inserts at the same position converged, persisted and reloaded"
     )
+    # Hold publications again, this time while two independent metadata
+    # fields change. Every connected tab and the persisted version must agree.
+    writers = people[1:3]
+    a.wait_for_selector("#livePeers:has-text('Editing with')")
+    for page in writers:
+        page.evaluate("()=>{window.gate=new Promise(r=>window.openGate=r)}")
+    writers[0].fill("#title", "Lens calibration")
+    writers[1].click("#layoutBtn")
+    writers[1].fill("#layout [name=margin]", "31")
+    writers[1].click("#layout button")
+    for page in writers:
+        page.evaluate("window.openGate()")
+
+    def check_metadata(page):
+        page.wait_for_function(
+            """()=>document.querySelector("#title")?.value==="Lens calibration" &&
+            Math.abs(parseFloat(document.querySelector(".sheet")?.style.getPropertyValue("--pad"))*2.1 - 31)<0.001""",
+            timeout=15000,
+        )
+        assert read(page) == state[0]
+
+    for page in people:
+        check_metadata(page)
+    a.reload()
+    check_metadata(a)
+    assert not errors, errors
+    print(f"PASS {count} clients merged title and margins, retained text and reloaded")
