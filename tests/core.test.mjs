@@ -531,3 +531,60 @@ import { identifySlides, mergeDeck } from "../web/deck.js";
     "PASS slide identity, concurrent appends, notes, reorders, conflicting changes and deletion",
   );
 }
+
+import {
+  localTime,
+  instant,
+  events,
+  alertFor,
+  includesPath,
+  calendarText,
+} from "../web/agenda.js";
+{
+  const due = "2027-01-09T14:30:00.000Z",
+    now = Date.parse(due) - 21600000;
+  const task = { id: "1", title: "Math", due };
+  const project = {
+    id: "2",
+    project: true,
+    path: "Motion / Samples",
+    lead: 6,
+    due,
+  };
+  assert.equal(instant(localTime(due)), due);
+  assert.throws(() => instant("2027-02-29T21:30"));
+  assert.ok(includesPath("Lab / Results", "Lab"));
+  assert.ok(!includesPath("Laboratory", "Lab"));
+  assert.equal(alertFor(project, now), "Due soon");
+  assert.equal(alertFor(project, now - 1), "");
+  assert.equal(
+    alertFor({ ...task, status: "revision" }, now),
+    "Revision requested",
+  );
+  assert.equal(
+    alertFor({ ...task, status: "graded" }, now),
+    "Feedback available",
+  );
+  assert.equal(alertFor({ ...task, status: "submitted" }, now), "");
+  assert.equal(alertFor({ ...task, owner: true }, now + 21600001), "");
+  assert.equal(alertFor({ ...project, complete: true }, now), "");
+  const list = events([task], [project, { id: "no-date", project: true }]);
+  assert.equal(list.length, 2);
+  const cal = calendarText(
+    [...list, { ...task, title: "गणित".repeat(40) + ",x;\r\nBEGIN:VALARM" }],
+    now,
+  );
+  assert.equal(cal.split("\r\nBEGIN:VALARM").length, 4);
+  assert.ok(
+    cal.includes("TRIGGER:-PT6H") && cal.includes("DTSTART:20270109T143000Z"),
+  );
+  assert.ok(cal.split("\r\n").every((line) => Buffer.byteLength(line) <= 75));
+  assert.ok(
+    cal
+      .replaceAll("\r\n ", "")
+      .includes("गणित".repeat(40) + "\\,x\\; BEGIN:VALARM"),
+  );
+  console.log(
+    "PASS path boundaries, project and class reminders, Unicode calendar folding and line injection prevention",
+  );
+}

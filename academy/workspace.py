@@ -78,6 +78,12 @@ def files(u, d):
     share_token = d.get("link")
     if not share_token and not u.is_authenticated:
         raise PermissionDenied
+    from . import projects
+
+    if op in ("folder_create", "folder_change", "folder_remove"):
+        return projects.manage(u, d)
+    if op == "organize" and "folder" in d and not share_token:
+        projects.lock_owner(u)
     if op in ("format_save", "format_remove") and not share_token:
         from .allowances import licensed
 
@@ -123,6 +129,7 @@ def files(u, d):
                 items=[
                     describe(f) for f in u.file_set.order_by("-updated").defer("body")
                 ],
+                folders=projects.listing(u),
                 used=used,
                 quota=quota,
             )
@@ -243,6 +250,10 @@ def files(u, d):
     if op == "version":
         return f.history.values("title", "body").get(number=d["number"])
     if op == "share":
+        require(
+            d["access"] == "private" or d.get("revision", f.revision) == f.revision,
+            "This file changed. Review the latest version before sharing.",
+        )
         require(d["access"] in ["view", "edit", "comment", "private"] and not f.trash)
         Cursor.objects.filter(file=f).delete()
         EditBatch.objects.filter(file=f).delete()
@@ -262,13 +273,22 @@ def files(u, d):
                 f.revision += 1
                 record_batch(f, f.revision, "workspace", [])
             d = {**d, "title": title}
-        for k, n in [("folder", 250), ("tags", 200), ("title", 200)]:
+        if "folder" in d:
+            require(
+                d.get("previousFolder", f.folder) == f.folder,
+                "This file moved. Reload your workspace.",
+            )
+            if f.folder != d["folder"]:
+                f.folder = projects.place(u, d["folder"])
+        for k, n in [("tags", 200), ("title", 200)]:
             if k in d:
                 setattr(f, k, str(d[k])[:n])
         for k in ["trash", "favorite"]:
             if k in d:
                 setattr(f, k, bool(d[k]))
         if f.trash:
+            # Restore must never silently reinstate a team publication.
+            Resource.objects.filter(file=f).delete()
             Cursor.objects.filter(file=f).delete()
             EditBatch.objects.filter(file=f).delete()
             f.link = None
@@ -276,7 +296,7 @@ def files(u, d):
     else:
         raise ValueError()
     f.save()
-    return dict(link=f.link)
+    return dict(link=f.link, folder=f.folder) if op == "organize" else dict(link=f.link)
 
 
 def rubric(items):

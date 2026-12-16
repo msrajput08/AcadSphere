@@ -220,6 +220,7 @@ def auth(r, d):
                 )
             ),
             formatting=u.member.formatting,
+            folders=list(u.workspacefolder_set.values()),
             files=list(
                 u.file_set.values(
                     *[f.attname for f in File._meta.fields if f.name != "link"]

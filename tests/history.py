@@ -67,4 +67,7 @@ with sync_playwright() as w:
     print(
         "PASS autosave, preview, private copy, revision restore, reload and undo restore"
     )
+    from projects import exercise
+
+    exercise(p)
     b.close()

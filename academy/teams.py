@@ -299,8 +299,56 @@ def teams(u, d):
             "department_classes",
         ):
             department_change(org, seat, d)
+        elif op == "publish_selection" and educator:
+            from .projects import within
+
+            group = u.workspacefolder_set.select_for_update().get(pk=d["folder"])
+            require(
+                type(d.get("version")) is int and group.version == d["version"],
+                "This folder changed. Refresh and review your selection.",
+            )
+            selected = d.get("selection")
+            require(
+                isinstance(selected, list) and 1 <= len(selected) <= 25,
+                "Choose one to 25 files.",
+            )
+            expected = {}
+            for choice in selected:
+                require(
+                    isinstance(choice, dict) and type(choice.get("revision")) is int
+                )
+                key = UUID(field(choice, "id", 36))
+                require(key not in expected, "Select a file only once.")
+                expected[key] = (choice["revision"], choice.get("title"))
+            source = list(
+                u.file_set.select_for_update()
+                .filter(pk__in=expected, trash=False)
+                .only("pk", "title", "folder", "revision")
+                .order_by("pk")
+            )
+            require(
+                len(source) == len(expected)
+                and all(
+                    within(row.folder, group.path)
+                    and (row.revision, row.title) == expected[row.pk]
+                    for row in source
+                ),
+                "A file changed or is unavailable. Refresh and review the entire selection.",
+            )
+            existing = set(
+                org.resource_set.filter(file__in=source).values_list(
+                    "file_id", flat=True
+                )
+            )
+            Resource.objects.bulk_create(
+                [
+                    Resource(institution=org, file=row)
+                    for row in source
+                    if row.pk not in existing
+                ]
+            )
         elif op == "publish" and educator:
-            f = u.file_set.get(pk=d["file"], trash=False)
+            f = u.file_set.select_for_update().get(pk=d["file"], trash=False)
             org.resource_set.get_or_create(file=f)
         elif op == "withdraw":
             r = org.resource_set.get(pk=d["resource"])

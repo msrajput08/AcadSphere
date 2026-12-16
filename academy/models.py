@@ -368,3 +368,19 @@ class PlanPolicy(m.Model):
             raise ValidationError(
                 "Set a limit or delete the override to restore defaults."
             )
+
+
+class WorkspaceFolder(Record):
+    user = owner()
+    path = m.CharField(max_length=250)
+    project = m.BooleanField(default=False)
+    goal = m.CharField(max_length=700, blank=True)
+    due = m.DateTimeField(null=True, blank=True)
+    lead = m.PositiveSmallIntegerField(default=24)
+    complete = m.BooleanField(default=False)
+    version = m.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(fields=("user", "path"), name="unique_personal_path")
+        ]

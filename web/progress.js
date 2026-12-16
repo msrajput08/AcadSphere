@@ -1,3 +1,4 @@
+import { calendarText } from "./agenda.js";
 import { latestWork, classInsights } from "./insights.js";
 import { api, e, on, csv, table, download } from "./ui.js";
 function summary(t, c) {
@@ -140,38 +141,7 @@ export function progress(section, c) {
   );
 }
 export function reminders(tasks) {
-  const date = (x) =>
-    new Date(x)
-      .toISOString()
-      .replace(/[-:]/g, "")
-      .replace(/\.\d{3}/, "");
-  const text = (s) =>
-    s
-      .replaceAll("\\", "\\\\")
-      .replace(/[\r\n]+/g, " ")
-      .replaceAll(",", "\\,")
-      .replaceAll(";", "\\;");
-  let lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//StudyQuire//Deadlines//EN",
-  ];
-  for (let t of tasks)
-    lines.push(
-      "BEGIN:VEVENT",
-      "UID:" + t.id + "@studyquire",
-      "DTSTAMP:" + date(Date.now()),
-      "DTSTART:" + date(t.due),
-      "SUMMARY:Due - " + text(t.title),
-      "BEGIN:VALARM",
-      "TRIGGER:-PT24H",
-      "ACTION:DISPLAY",
-      "DESCRIPTION:Assignment due tomorrow",
-      "END:VALARM",
-      "END:VEVENT",
-    );
-  lines.push("END:VCALENDAR", "");
-  download("deadlines.ics", lines.join("\r\n"), "text/calendar");
+  download("deadlines.ics", calendarText(tasks), "text/calendar");
 }
 export function insight(root) {
   const box = document.createElement("section");

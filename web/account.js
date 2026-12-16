@@ -1,3 +1,4 @@
+import { includesPath, events } from "./agenda.js";
 import { reminders, insight } from "./progress.js";
 import {
   $,
@@ -203,10 +204,12 @@ async function profile() {
     });
   });
 }
-async function workspace() {
-  let { items, used, quota } = await files("list"),
+async function workspace(path = "") {
+  const { organizeProjects } = await import("./projects.js");
+  let { items, used, quota, folders } = await files("list"),
     recent = recentTools();
   const { items: due } = await api("classes", { action: "deadlines" });
+  const schedule = events(due, folders);
   let action =
     user.role === "teacher"
       ? ["/classes/", "Manage classes"]
@@ -220,44 +223,62 @@ async function workspace() {
      .filter(Boolean)
      .map((x) => '<a href="' + x.path + '">' + e(x.title) + "</a>")
      .join("") || '<a href="/tools/">Discover tools</a>'
- }<h3>Class deadlines</h3>${
-   due
-     .filter((t) => Date.parse(t.due) > Date.now())
+ }<h3>Schedule</h3><div class="actions"><button id="openAgenda">Calendar</button><button id="openAlerts">Notifications</button></div>${
+   schedule
+     .filter((t) => !t.complete && Date.parse(t.due) > Date.now())
      .slice(0, 5)
      .map(
        (t) =>
-         '<a href="/classes/">' +
+         (t.project
+           ? '<button class="projectJump" data-jump="' + e(t.path) + '">'
+           : '<a href="/classes/">') +
          e(t.title) +
          "<br><small>" +
          new Date(t.due).toLocaleString() +
          " · " +
          e(t.owner ? "Teaching" : t.status || "Open") +
-         "</small></a>",
+         (t.project ? "</small></button>" : "</small></a>"),
      )
      .join("") || '<a href="/classes/">Open classes</a>'
- }${due.length ? '<button id="calendar">Export deadlines (.ics)</button>' : ""}<small>${(used / 1e6).toFixed(2)} / ${quota / 1e6} MB in current files</small><progress aria-label="Storage used" value="${used}" max="${quota}"></progress></div>
- <div class="panel"><div class="row"><input class="grow" aria-label="Find files" id="term" placeholder="Search files, folders and tags"><select class="grow" id="filterFiles" aria-label="View files">${options(
+ }${schedule.length ? '<button id="calendar">Export deadlines (.ics)</button>' : ""}<small>${(used / 1e6).toFixed(2)} / ${quota / 1e6} MB in current files</small><progress aria-label="Storage used" value="${used}" max="${quota}"></progress></div>
+ <div class="panel filesPanel"><div class="bar"><h3>Files</h3><div class="actions"><button id="newFolder">New folder</button><button id="newProject">New project</button></div></div><div class="row"><input class="grow" aria-label="Find files" id="term" placeholder="Search files, folders and tags"><select class="grow" id="filterFiles" aria-label="View files">${options(
    [
      "All files",
      "Favorites",
      "Trash",
      ...new Set(
-       items
-         .map((f) => f.folder)
+       [...folders.map((f) => f.path), ...items.map((f) => f.folder)]
          .filter(Boolean)
          .map((x) => "Folder / " + x),
      ),
    ],
- )}</select></div><div id="items"></div></div></div>`;
-  on("#calendar", () => reminders(due));
+ )}</select></div><div id="folderDetails"></div><div id="items"></div></div></div>`;
+  const showFolders = organizeProjects(
+    folders,
+    items,
+    schedule,
+    workspace,
+    render,
+  );
+  on("#calendar", () => reminders(schedule));
+  if (path && folders.some((f) => f.path === path))
+    $("#filterFiles").value = "Folder / " + path;
+  for (const btn of all("[data-jump]"))
+    on(btn, () => {
+      $("#term").value = "";
+      $("#filterFiles").value = "Folder / " + btn.dataset.jump;
+      render();
+      $("#filterFiles").focus();
+    });
   if (plans[user.benefit].progress && due.some((x) => !x.owner)) insight(app);
   function render() {
+    showFolders();
     let v = $("#filterFiles").value;
     let filtered = items.filter(
       (f) =>
         f.trash === (v === "Trash") &&
         (v !== "Favorites" || f.favorite) &&
-        (!v.startsWith("Folder / ") || f.folder.startsWith(v.slice(9))) &&
+        (!v.startsWith("Folder / ") || includesPath(f.folder, v.slice(9))) &&
         [f.title, f.folder, f.tags]
           .join(" ")
           .toLowerCase()
@@ -273,9 +294,13 @@ async function workspace() {
       '<p class="gap">No files here. Create a document or change your filter.</p>';
     filtered.forEach((f) => {
       let change = async (d) => {
-        await files("organize", { id: f.id, ...d });
+        const changed = await files("organize", {
+          id: f.id,
+          previousFolder: f.folder,
+          ...d,
+        });
         dialog.close();
-        await workspace();
+        await workspace(d.folder ? changed.folder : "");
       };
       if (f.kind === "simulation")
         on('[data-open="' + f.id + '"]', async (ev) => {
@@ -306,13 +331,23 @@ async function workspace() {
           form(
             "organize",
             field("title", "Title", f.title, "text", "required") +
-              field("folder", "Folder path, e.g. Biology / Week 1", f.folder) +
+              field(
+                "folder",
+                "Folder or project path",
+                f.folder,
+                "text",
+                'maxlength="250" list="availablePaths" placeholder="Biology / Week 1"',
+              ) +
+              '<datalist id="availablePaths">' +
+              options(folders.map((row) => row.path)) +
+              "</datalist>" +
               field("tags", "Tags", f.tags) +
               '<label><input name="favorite" type="checkbox" ' +
               (f.favorite ? "checked" : "") +
               "> Favorite</label>",
             "Save",
-          ) + '<button id="trash">Move to trash</button>',
+          ) +
+            '<p>Moving a file to Trash revokes its link and removes it from Teams. Saved copies stay with their owners.</p><button id="trash">Move to trash</button>',
         );
         submit("#organize", (d) => change({ ...d, favorite: !!d.favorite }));
         on("#trash", () => change({ trash: true }));
