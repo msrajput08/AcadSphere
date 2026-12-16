@@ -190,7 +190,7 @@ for row in outlines.splitlines():
         "/templates/" + slug + "/",
         name + " Template",
         "template",
-        f'Prepare a {name.lower()} with editable sections for {", ".join(parts[:3]).lower()} and more.',
+        f'Use this {name.lower()} template with editable sections for {", ".join(parts[:3]).lower()} and more.',
         guide,
         group,
         faq,

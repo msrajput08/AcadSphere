@@ -448,3 +448,144 @@ console.log(
     "PASS 164 Kirchhoff and power balances, 118 electron totals, 7 reference configurations, 36 bond inventories and 4 more calculated angles",
   );
 }
+
+// Independent identities at and between the reference points. Distinguish
+// dimensional checks and conservation laws from the finite-value sweep.
+{
+  const rows = (key, ...args) => run(key, ...args).rows;
+  const end = (key, ...args) => rows(key, ...args).at(-1)[1];
+  const first = rows("projectile-motion").at(-1);
+  close(first[0], (24 ** 2 * Math.sin((84 * Math.PI) / 180)) / 9.81);
+  close(first[1], 0);
+  close(end("newtons-second-law", 2, -4, 10, 10), 0);
+  close(end("spring-mass", 1, Math.PI ** 2, 2), 2);
+  for (const [, y] of rows("interference", 4, 1, 180)) close(y, 0);
+  const standing = rows("standing-wave", 2, 2, 0);
+  close(standing[30][1], 2);
+  close(standing[60][1], 0);
+  close(end("doppler", 300, 98), 420);
+  const crit = rows("refraction", 2, 1).at(-1);
+  close(crit[0], 30);
+  close(crit[1], 90, 2e-6);
+  close(end("thin-lens", 5, 30), 6);
+  close(end("resistor-network", 12, 6, 12, 0), 2 / 3);
+  close(end("resistor-network", 12, 6, 12, 1), 3);
+  close(end("magnetic-field", 5), 1);
+  assert.equal(end("logic-gates", 1), 1);
+  close(end("ideal-gas", 300, 1), 124.71693927);
+  close(end("ph", 10), 2);
+  close(end("reaction-rate", 0.5, 0), 1 - Math.exp(-15));
+  close(end("stoichiometry", 2, 5, 2), 5);
+  close(end("quadratic", 1, 2, 0), 35);
+  close(rows("normal-distribution")[60][1], 1 / Math.sqrt(2 * Math.PI));
+  close(end("differential-equation", 0, 2), 2);
+  assert.deepEqual(rows("vectors", 3, 4).at(-1), [3, 4]);
+  close(rows("population-growth")[0][1], 10);
+  close(end("stellar-luminosity", 2, 5772), 4);
+  close(rows("sine-limit")[0][1], 1, 1e-7);
+  close(end("derivative", 1, 2), 6);
+  close(end("cell-surface-area", 10), 0.3);
+  assert.deepEqual(rows("algorithm-complexity").at(-1), [16, 256, 64, 65536]);
+  const H = (x, y) =>
+    0.01 * x - 0.5 * Math.log(x) + 0.03 * y - 0.6 * Math.log(y);
+  for (const [x0, y0] of [
+    [50, 20],
+    [80, 2],
+    [10, 30],
+    [40, 8],
+  ]) {
+    for (const [x, y] of rows("ecosystem", x0, y0)) {
+      assert.ok(x > 0 && y > 0);
+      close(H(x, y), H(x0, y0), 0.000003);
+      if (x0 === 50) {
+        close(x, 50);
+        close(y, 20);
+      }
+    }
+  }
+  for (const [name, position] of [
+    ["linear-search", 0],
+    ["binary-search", 2],
+  ]) {
+    assert.equal(
+      run(name, "7,2,3", 7).frames.at(-1).label,
+      "Found at index " + position,
+    );
+    assert.equal(run(name, "7,2,3", -1).frames.at(-1).label, "Not found");
+  }
+  assert.equal(run("hash-table", "1,8,-6").frames.at(-1).rows[1][1], 3);
+  const graph = "0 1 8, 0 2 1, 2 3 1, 3 1 1, 4 0 1";
+  for (const [name, result] of [
+    ["bfs", [0, 1, 1, 2, -1]],
+    ["dfs", [0, 3, 1, 2, -1]],
+    ["dijkstra", [0, 3, 1, 2, -1]],
+  ]) {
+    assert.deepEqual(
+      run(name, graph)
+        .frames.at(-1)
+        .rows.map((r) => r[1]),
+      result,
+    );
+    assert.throws(() => run(name, "0 1 0"));
+  }
+  for (const row of rows("kinetic-energy", 10, 0))
+    assert.ok(row.every((v) => v === 0));
+  close(end("kinetic-energy", 2, 8) / end("kinetic-energy", 2, 4), 4);
+  assert.throws(() => run("kinetic-energy", 0, 1));
+  let collisions = 0;
+  for (const m of [0.1, 2, 20])
+    for (const n of [0.1, 2, 20])
+      for (const u of [0, 8, 40])
+        for (const w of [0, 2, 40])
+          for (const e of [0, 0.5, 1]) {
+            const trace = rows("collisions", m, n, u, w, e),
+              incoming = m * u - n * w;
+            const [, , , a, b] = trace.at(-1);
+            close(b - a, e * (u + w));
+            close(trace[60][1], 0);
+            close(trace[60][2], 0);
+            for (const [t, x, y, v1, v2, P, K] of trace) {
+              close(P, incoming);
+              close(m * v1 + n * v2, incoming);
+              close(m * x + n * y, incoming * (t - 1));
+              const expected =
+                (m * u * u + n * w * w) / 2 -
+                (t < 1
+                  ? 0
+                  : ((((1 - e * e) * m * n) / (m + n)) * (u + w) ** 2) / 2);
+              close(K, expected);
+            }
+            collisions++;
+          }
+  assert.throws(() => run("collisions", 1, 1, 3, 2, 1.1));
+  assert.throws(() => run("collisions", 1, 1, 3, NaN));
+  let crosses = 0;
+  for (const x of [0, 1, 2])
+    for (const y of [0, 1, 2])
+      for (const u of [0, 1, 2])
+        for (const v of [0, 1, 2]) {
+          const cross = run("punnett-square", x, y, 1, u, v);
+          const a = (1 - x / 2) * (1 - y / 2),
+            b = (1 - u / 2) * (1 - v / 2);
+          assert.equal(cross.rows.length, 16);
+          assert.equal(
+            cross.rows.reduce((s, r) => s + r.at(-1), 0),
+            100,
+          );
+          assert.deepEqual(
+            Object.values(cross.stats).map(parseFloat),
+            [(1 - a) * (1 - b), (1 - a) * b, a * (1 - b), a * b].map(
+              (x) => 100 * x,
+            ),
+          );
+          crosses++;
+        }
+  assert.throws(() => run("punnett-square", 1, 0.5));
+  console.log(
+    "PASS",
+    collisions,
+    "collision traces and",
+    crosses,
+    "independent two-trait grids, resting energy, phase invariant, optics, algorithm and analytical controls",
+  );
+}

@@ -48,6 +48,113 @@ export function illustration(d, i, exporting) {
   let s = "",
     alt = "";
   const [u, v] = d.frames ? d.frames[i].rows[0] : d.rows[i];
+  if (d.visual === "collision") {
+    const [t, x, y, a, b, _, energy] = d.rows[i],
+      position = (value) => 280 + (value * 205) / d.spread;
+    const height = (value) => 188 - (value * 54) / d.spread;
+    alt =
+      "At " +
+      fmt(t) +
+      " seconds the first body is at " +
+      fmt(x) +
+      " metres, the target at " +
+      fmt(y) +
+      " metres. Kinetic energy " +
+      fmt(energy) +
+      " joules.";
+    s +=
+      label(280, 19, fmt(t) + " s · " + fmt(energy) + " J") +
+      line(44, 65, 516, 65, grid, 2) +
+      line(280, 36, 280, 244, grid, 1) +
+      dot(position(x) - 13, 65, 13, accent) +
+      label(position(x) - 13, 69, "1", "middle", 12, paper) +
+      dot(position(y) + 13, 65, 13, ink) +
+      label(position(y) + 13, 69, "2", "middle", 12, paper) +
+      label(48, 105, "1 · " + fmt(a) + " m/s", "start", 13, accent) +
+      label(512, 105, "2 · " + fmt(b) + " m/s", "end") +
+      line(48, 188, 512, 188, grid) +
+      label(41, 139, fmt(d.spread), "end", 11) +
+      label(41, 245, fmt(-d.spread), "end", 11) +
+      label(280, 121, "Position (m)", "middle", 12);
+    for (const c of [1, 2]) {
+      const path = d.rows
+        .map((r) => 48 + 232 * r[0] + "," + height(r[c]))
+        .join(" ");
+      s +=
+        '<polyline fill="none" stroke="' +
+        (c === 1 ? accent : ink) +
+        '" stroke-width="2.5" ' +
+        (c === 2 ? 'stroke-dasharray="6 4"' : "") +
+        ' points="' +
+        path +
+        '"/>';
+    }
+    s +=
+      line(48 + 232 * t, 132, 48 + 232 * t, 245, ink, 1) +
+      label(48, 266, "0 s") +
+      label(280, 266, "1 s · contact") +
+      label(512, 266, "2 s");
+  }
+  if (d.visual === "punnett") {
+    const n = d.left.length,
+      w = 348 / n,
+      h = 208 / n;
+    alt =
+      "Outcome " +
+      (i + 1) +
+      " of " +
+      d.rows.length +
+      ": " +
+      u +
+      ". Cell probability " +
+      d.rows[i].at(-1) +
+      " percent. Parent 1 on rows and parent 2 on columns.";
+    s +=
+      label(280, 16, "Parent 2 · columns") +
+      label(18, 34, "Parent 1", "start", 12);
+    for (let j = 0; j < n; j++) {
+      s +=
+        label(106 + w * (j + 0.5), 39, d.top[j], "middle", 14) +
+        label(87, 47 + h * (j + 0.5) + 5, d.left[j], "end", 14);
+    }
+    d.rows.forEach(([gene], j) => {
+      const x = 106 + w * (j % n),
+        y = 47 + h * Math.floor(j / n);
+      s +=
+        '<rect x="' +
+        x +
+        '" y="' +
+        y +
+        '" width="' +
+        (w - 3) +
+        '" height="' +
+        (h - 3) +
+        '" rx="5" stroke="' +
+        (j === i ? accent : grid) +
+        '" fill="' +
+        (j === i ? accent : paper) +
+        '"/>' +
+        label(
+          x + w / 2,
+          y + h / 2 + 4,
+          gene,
+          "middle",
+          16,
+          j === i ? paper : ink,
+        );
+    });
+    s += label(
+      280,
+      278,
+      "Outcome " +
+        (i + 1) +
+        " of " +
+        d.rows.length +
+        " · " +
+        d.rows[i].at(-1) +
+        "% per cell",
+    );
+  }
   if (d.visual === "lens") {
     const { f, u: distance, v: image } = d.lens,
       outgoing = d.rows[i][0],

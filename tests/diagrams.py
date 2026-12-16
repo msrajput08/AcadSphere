@@ -10,6 +10,8 @@ with sync_playwright() as w:
     p = browser.new_page(viewport={"width": 1366, "height": 900})
     setup(p)
     for name in [
+        "punnett-square",
+        "collisions",
         "thin-lens-ray-diagram",
         "dc-circuit-builder",
         "molecular-geometry",
@@ -33,6 +35,14 @@ with sync_playwright() as w:
         go(p, "/simulations/" + name + "/")
         expect = p.locator("#plot svg")
         expect.wait_for()
+        if name == "punnett-square":
+            p.select_option("#p2", "1")
+            assert "56.25%" in p.inner_text("#stats")
+            assert "of 16" in expect.get_attribute("aria-label")
+        if name == "collisions":
+            p.fill("#p3", "2")
+            p.fill("#p4", "0.5")
+            assert "25 J" in p.inner_text("#stats")
         if name == "molecular-geometry":
             p.select_option("#p0", "4")
             assert "104.5" in p.inner_text("#stats")

@@ -225,28 +225,97 @@ curve(
   "Object (cm)",
   10,
 );
-curve(
+add(
   "kinetic-energy",
   "Kinetic Energy & Momentum",
   [m, v],
   "K = mv²/2, p = mv",
-  "Double the speed to compare quadratic energy and linear momentum for a classical particle.",
-  "Energy (J)",
-  (_, v) => v || 1,
-  (x, m) => (m * x * x) / 2,
-  (m, v) => ({ Momentum: fmt(m * v) + " kg m/s" }),
-  "Speed (m/s)",
+  "Double the speed to compare quadratic energy and linear momentum for a classical particle. At rest both are zero.",
+  (mass, speed) => {
+    if (
+      !Number.isFinite(mass) ||
+      !Number.isFinite(speed) ||
+      mass < 0.1 ||
+      mass > 20 ||
+      speed < 0 ||
+      speed > 40
+    )
+      throw Error("Check mass and speed.");
+    const rows = points(0, speed, (x) => (mass * x * x) / 2).map(([x, k]) => [
+      x,
+      k,
+      mass * x,
+    ]);
+    return {
+      rows,
+      labels: ["Speed (m/s)", "Energy (J)", "Momentum (kg m/s)"],
+      stats: {
+        Momentum: fmt(mass * speed) + " kg m/s",
+        "Final value": fmt(rows.at(-1)[1]),
+      },
+    };
+  },
 );
-curve(
+add(
   "collisions",
   "Elastic Collision Simulator",
-  [m, p("Target mass (kg)", 1, 0.1, 20), v],
-  "v₁′ = v₁(m₁ − m₂)/(m₁ + m₂)",
-  "First mass strikes a stationary second mass in one dimension. Impact occurs at 1 s.",
-  "First position (m)",
-  () => 2,
-  (x, m, n, v) => (x < 1 ? v * (x - 1) : (v * (x - 1) * (m - n)) / (m + n)),
-  (m, n, v) => ({ "Target after": fmt((2 * m * v) / (m + n)) + " m/s" }),
+  [
+    m,
+    p("Target mass (kg)", 1, 0.1, 20),
+    v,
+    p("Target approach speed (m/s)", 0, 0, 40),
+    p("Restitution e", 1, 0, 1, 0.05),
+  ],
+  "m₁u₁ + m₂u₂ = m₁v₁ + m₂v₂, v₂ − v₁ = e(u₁ − u₂)",
+  "Two bodies approach along a line and meet at 1 s. Positive points right. Set e to 1 for elastic contact or 0 for a joined pair. No external impulse. Lost kinetic energy becomes other forms of energy.",
+  (m, n, u, left = 0, e = 1) => {
+    if (
+      ![m, n, u, left, e].every(Number.isFinite) ||
+      m < 0.1 ||
+      m > 20 ||
+      n < 0.1 ||
+      n > 20 ||
+      u < 0 ||
+      u > 40 ||
+      left < 0 ||
+      left > 40 ||
+      e < 0 ||
+      e > 1
+    )
+      throw Error("Check masses, speeds and restitution.");
+    const momentum = m * u - n * left,
+      opening = e * (u + left),
+      a = (momentum - n * opening) / (m + n),
+      b = (momentum + m * opening) / (m + n),
+      energy = (x, y) => (m * x * x + n * y * y) / 2,
+      loss = 0.5 * ((m * n) / (m + n)) * (1 - e * e) * (u + left) ** 2;
+    const rows = Array.from({ length: 121 }, (_, i) => {
+      const t = i / 60,
+        x = t < 1 ? u : a,
+        y = t < 1 ? -left : b;
+      return [t, x * (t - 1), y * (t - 1), x, y, m * x + n * y, energy(x, y)];
+    });
+    return {
+      visual: "collision",
+      rows,
+      labels: [
+        "Time (s)",
+        "First position (m)",
+        "Target position (m)",
+        "First velocity (m/s)",
+        "Target velocity (m/s)",
+        "Momentum (kg m/s)",
+        "Kinetic energy (J)",
+      ],
+      stats: {
+        "First after": fmt(a) + " m/s",
+        "Target after": fmt(b) + " m/s",
+        "Total momentum": fmt(momentum) + " kg m/s",
+        "Kinetic energy lost": fmt(loss) + " J",
+      },
+      spread: Math.max(1, u, left, Math.abs(a), Math.abs(b)),
+    };
+  },
 );
 category = "Electronics";
 const V = p("Supply (V)", 12, 1, 50),
@@ -463,21 +532,78 @@ add(
   [
     p("Parent 1 copies of A", 1, 0, 2, 1),
     p("Parent 2 copies of A", 1, 0, 2, 1),
+    {
+      ...p("Inheritance model", 0, 0, 1, 1),
+      choices: ["One trait", "Two independent traits"],
+    },
+    p("Parent 1 copies of B (two traits)", 1, 0, 2, 1),
+    p("Parent 2 copies of B (two traits)", 1, 0, 2, 1),
   ],
-  "Each parent contributes one allele.",
-  "Assume random segregation at one diploid locus and complete dominance. Heights show copies of A.",
-  (x, y) => {
-    let sets = ["aa", "Aa", "AA"];
-    let rows = [...sets[x]].flatMap((a) =>
-      [...sets[y]].map((b) => [a + b, +(a === "A") + +(b === "A")]),
+  "P(A and B) = P(A) × P(B) for independent traits.",
+  "Compare four or sixteen equally likely pairings per parent cross using the grid. Each cell is one possible outcome. Assume complete dominance and independent assortment for the two-trait model. No linkage or individual predictions.",
+  (x, y, two = 0, b1 = 1, b2 = 1) => {
+    if (
+      ![x, y, b1, b2].every((q) => Number.isInteger(q) && q >= 0 && q <= 2) ||
+      ![0, 1].includes(two)
+    )
+      throw Error("Use whole copy counts from 0 to 2.");
+    const copies = (k, key) => [
+      k >= 1 ? key : key.toLowerCase(),
+      k === 2 ? key : key.toLowerCase(),
+    ];
+    const gametes = (a, b) =>
+      copies(a, "A").flatMap((l) =>
+        two ? copies(b, "B").map((r) => l + r) : [l],
+      );
+    const left = gametes(x, b1),
+      top = gametes(y, b2);
+    const rows = left.flatMap((g) =>
+      top.map((h) => {
+        const a = Number(g[0] === "A") + Number(h[0] === "A"),
+          b = Number(g[1] === "B") + Number(h[1] === "B");
+        const label =
+          ["aa", "Aa", "AA"][a] + (two ? ["bb", "Bb", "BB"][b] : "");
+        return [
+          label,
+          a,
+          ...(two ? [b] : []),
+          g,
+          h,
+          100 / (left.length * top.length),
+        ];
+      }),
     );
+    const ratio = (a, b) =>
+      (100 *
+        rows.filter((r) => Boolean(r[1]) === a && (!two || Boolean(r[2]) === b))
+          .length) /
+        rows.length +
+      "%";
     return {
       rows,
+      visual: "punnett",
+      left,
+      top,
       bars: true,
-      labels: ["Genotype", "A copies"],
-      stats: {
-        "Dominant phenotype": rows.filter((r) => r[1]).length * 25 + "%",
-      },
+      labels: [
+        "Genotype",
+        "A copies",
+        ...(two ? ["B copies"] : []),
+        "Parent 1 allele(s)",
+        "Parent 2 allele(s)",
+        "Cell probability (%)",
+      ],
+      stats: two
+        ? {
+            "Both dominant": ratio(true, true),
+            "Only A dominant": ratio(true, false),
+            "Only B dominant": ratio(false, true),
+            "Both recessive": ratio(false, false),
+          }
+        : {
+            "Dominant phenotype": ratio(true),
+            "Recessive phenotype": ratio(false),
+          },
     };
   },
 );
