@@ -13,6 +13,8 @@ with sync_playwright() as w:
         "thin-lens-ray-diagram",
         "dc-circuit-builder",
         "molecular-geometry",
+        "chemical-bonding",
+        "atomic-structure",
         "hr-diagram",
         "light-reflection",
         "cell-structure",
@@ -32,12 +34,23 @@ with sync_playwright() as w:
         expect = p.locator("#plot svg")
         expect.wait_for()
         if name == "molecular-geometry":
+            p.select_option("#p0", "4")
+            assert "104.5" in p.inner_text("#stats")
             p.select_option("#p0", "3")
             assert "Octahedral" in p.inner_text("#stats")
             p.select_option("#p0", "2")
         if name == "dc-circuit-builder":
             p.fill("#p1", "80+20,200,100+100")
             assert "240 mA" in p.inner_text("#stats")
+            p.fill("#p1", "1-2:100,2-0:100,1-3:100,3-0:100,2-3:50")
+            assert "120 mA" in p.inner_text("#stats")
+            assert "Node 2 at 6 V" in expect.get_attribute("aria-label")
+            shot(p, "bridge")
+            p.fill("#p1", "80+20,200,100+100")
+        if name == "chemical-bonding":
+            p.select_option("#p0", "5")
+            p.click("#step")
+            assert "6 pooled electrons" in expect.get_attribute("aria-label")
         before = expect.get_attribute("aria-label")
         p.click("#step")
         assert before != expect.get_attribute("aria-label")

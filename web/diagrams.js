@@ -539,6 +539,139 @@ export function illustration(d, i, exporting) {
       d.stats.Shape + " · " + v + "° between adjacent bonds",
     );
   }
+  if (d.visual === "shells") {
+    const counts = d.shells.map(() => 0);
+    for (const [key, n] of d.rows.slice(0, i + 1)) counts[+key[0] - 1] += n;
+    alt =
+      "Z " +
+      d.z +
+      ". Through " +
+      u +
+      ", shell populations " +
+      counts.join(", ") +
+      ".";
+    s +=
+      dot(178, 143, 19, accent) +
+      label(178, 147, "+" + d.z, "middle", 12, paper);
+    counts.forEach((n, j) => {
+      const radius = 35 + 16 * j;
+      s += dot(178, 143, radius, "none", grid);
+      for (let t = 0; t < n; t++) {
+        const a = (2 * Math.PI * t) / n + j;
+        s += dot(
+          178 + radius * Math.cos(a),
+          143 + radius * Math.sin(a),
+          4.6,
+          j === +u[0] - 1 ? "#df762a" : accent,
+        );
+      }
+      s +=
+        label(364, 62 + j * 27, "Shell " + (j + 1), "start") +
+        label(494, 62 + j * 27, n + " / " + d.shells[j], "end");
+    });
+    s +=
+      label(364, 32, "Through " + u, "start", 17) +
+      label(364, 268, d.rows[i][3] + " of " + d.z + " counted", "start");
+  }
+  if (d.visual === "bonds") {
+    alt =
+      d.stats.Material +
+      " · " +
+      u +
+      " units, " +
+      d.rows[i][2] +
+      " shared pairs and " +
+      d.rows[i][3] +
+      " pooled electrons.";
+    for (let n = 0; n < u; n++) {
+      const x = 98 + (n % 3) * 182,
+        y = 86 + 105 * Math.floor(n / 3);
+      if (d.metal) {
+        s +=
+          dot(x, y, 24, accent) +
+          label(x, y + 5, d.symbol + " " + d.k + "+", "middle", 14, paper);
+      } else {
+        for (const offset of [-54, 54])
+          s +=
+            dot(x + offset, y, 23, accent) +
+            label(x + offset, y + 5, d.symbol, "middle", 16, paper);
+        for (let k = 0; k < d.k; k++) {
+          const lineY = y + (k - (d.k - 1) / 2) * 15;
+          s +=
+            line(x - 30, lineY, x + 30, lineY, ink, 1.5) +
+            dot(x - 6, lineY, 5, "#df762a") +
+            dot(x + 6, lineY, 5, "#df762a");
+        }
+      }
+    }
+    if (d.metal) {
+      const sites = [
+        [56, 40],
+        [230, 64],
+        [424, 37],
+        [174, 114],
+        [344, 141],
+        [515, 115],
+        [52, 147],
+        [223, 198],
+        [388, 215],
+        [136, 224],
+        [315, 55],
+        [460, 135],
+        [135, 132],
+        [400, 94],
+        [287, 157],
+        [33, 187],
+        [521, 206],
+        [205, 31],
+      ];
+      for (const pos of sites.slice(0, d.rows[i][3]))
+        s += dot(...pos, 6, "#df762a");
+    }
+    s += label(
+      280,
+      266,
+      d.metal
+        ? "Common pool · " + d.rows[i][3] + " valence electrons"
+        : "Shared pairs · " + d.rows[i][2],
+    );
+  }
+  if (d.visual === "nodal") {
+    const row = d.rows[i],
+      pos = {};
+    d.nodes.forEach((n, j) => {
+      const angle = (2 * Math.PI * j) / d.nodes.length;
+      pos[n] = [166 + 120 * Math.cos(angle), 141 + 104 * Math.sin(angle)];
+    });
+    alt =
+      "At " +
+      fmt(u) +
+      " V, source current " +
+      fmt(v) +
+      " mA. " +
+      d.nodes
+        .map((n, j) => "Node " + n + " at " + fmt(row[2 + j]) + " V")
+        .join(". ") +
+      ".";
+    s += label(326, 18, "Branch · Ω · mA", "start", 13);
+    for (const [j, [a, b, r]] of d.edges.entries()) {
+      const ma = row[2 + d.nodes.length + j],
+        y = 36 + j * 15;
+      s += line(...pos[a], ...pos[b], accent, 2);
+      s +=
+        label(326, y, a + "→" + b, "start", 12) +
+        label(433, y, r, "end", 12) +
+        label(541, y, fmt(ma), "end", 12);
+    }
+    for (const [j, n] of d.nodes.entries()) {
+      const [x, y] = pos[n];
+      s +=
+        dot(x, y, 19, paper, accent) +
+        label(x, y - 2, n, "middle", 13) +
+        label(x, y + 10, fmt(row[2 + j]) + "V", "middle", 9);
+    }
+    s += label(166, 281, "Total · " + fmt(v) + " mA");
+  }
   if (d.visual === "network") {
     const spacing = 230 / d.branches.length;
     alt =

@@ -378,6 +378,7 @@ export async function start() {
     let elements = (await import("./elements.json")).default;
     app.innerHTML =
       '<div class="stack"><input id="find" type="search" aria-label="Find element" placeholder="Search elements"><div class="panel" id="atom" aria-live="polite"></div><div class="elements"></div></div>';
+    const { structure } = await import("./atoms.js");
     function show([n, s, name, m]) {
       $("#atom").innerHTML =
         "<h2>" +
@@ -390,7 +391,11 @@ export async function start() {
           "Atomic mass (u)": m,
           Protons: n,
           "Electrons (neutral)": n,
-        });
+          ...structure(n).stats,
+        }) +
+        '<a href="/simulations/atomic-structure/?v=' +
+        encodeURIComponent(JSON.stringify([n])) +
+        '">Explore electron shells</a>';
     }
     function filter() {
       let hits = elements.filter((a) =>

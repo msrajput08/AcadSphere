@@ -347,3 +347,104 @@ for (const [expr, a, b, area] of [
 console.log(
   "PASS pendulum quadrature, shell totals, discrete moments, signed lens images, potential and plot integrals",
 );
+
+{
+  const bridge = "1-2:100,2-0:100,1-3:100,3-0:100,2-3:50";
+  const r = run("dc-circuit-builder", 12, bridge);
+  close(r.rows[0][1], 120);
+  close(r.rows[0].at(-1), 0);
+  close(r.rows[0][4], 6);
+  close(run("dc-circuit-builder", 12, "1-0:100,0-1:100").rows[0][1], 240);
+  for (const input of [
+    bridge,
+    bridge.replace("3-0:100", "3-0:350"),
+    "0-2:1,1-2:100000,2-9:23.5,9-1:10000",
+    "1-3:33,3-4:65,4-0:9,4-1:1,3-0:3,3-4:11",
+  ]) {
+    const net = run("dc-circuit-builder", 12, input);
+    for (const [source, current, ...rest] of net.rows) {
+      const potentials = Object.fromEntries(
+        net.nodes.map((n, j) => [n, rest[j]]),
+      );
+      const balances = Array(10).fill(0);
+      let energy = 0;
+      net.edges.forEach(([a, b, resistance], j) => {
+        const ma = rest[net.nodes.length + j];
+        close(ma, (1000 * (potentials[a] - potentials[b])) / resistance, 1e-8);
+        balances[a] += ma;
+        balances[b] -= ma;
+        energy += (ma / 1000) ** 2 * resistance;
+      });
+      balances.forEach((ma, j) =>
+        close(ma, j === 0 ? -current : j === 1 ? current : 0, 1e-8),
+      );
+      close(energy, (source * current) / 1000, 1e-9);
+    }
+  }
+  for (const bad of [
+    "1-2:2",
+    "0-1:3,3-4:2",
+    "1-1:34,1-0:2",
+    "1-0:0",
+    "1-0:1e6",
+    "1-0:1,3-0:-4",
+    Array(17).fill("1-0:3").join(","),
+  ])
+    assert.throws(() => run("dc-circuit-builder", 12, bad));
+  for (const v of [0, 25, NaN, Infinity])
+    assert.throws(() => run("dc-circuit-builder", v, bridge));
+  for (const [j, angle, pairs] of [
+    [4, 104.5, 2],
+    [5, 107, 1],
+    [6, 90, 2],
+    [7, 90, 0],
+  ]) {
+    const d = run("molecular-geometry", j, -60),
+      [x, y] = d.points;
+    close(
+      (Math.acos(x.reduce((s, a, k) => s + a * y[k], 0)) * 180) / Math.PI,
+      angle,
+    );
+    assert.equal(d.stats["Lone pairs"], pairs);
+  }
+  assert.throws(() => run("molecular-geometry", 8, 30));
+  assert.throws(() => run("molecular-geometry", 0, 61));
+  for (let z = 1; z <= 118; z++) {
+    const d = run("atomic-structure", z);
+    assert.equal(
+      d.shells.reduce((s, v) => s + v, 0),
+      z,
+    );
+    for (const [label, n, max, total, remaining] of d.rows) {
+      assert.ok(n > 0 && n <= max && Number.isInteger(n), label);
+      assert.equal(total + remaining, z);
+    }
+    assert.equal(d.rows.at(-1)[4], 0);
+  }
+  for (const [z, expected] of [
+    [24, [2, 8, 13, 1]],
+    [29, [2, 8, 18, 1]],
+    [46, [2, 8, 18, 18]],
+    [58, [2, 8, 18, 19, 9, 2]],
+    [79, [2, 8, 18, 32, 18, 1]],
+    [92, [2, 8, 18, 32, 21, 9, 2]],
+    [118, [2, 8, 18, 32, 32, 18, 8]],
+  ])
+    assert.deepEqual(run("atomic-structure", z).shells, expected);
+  for (const bad of [0, -1, 4.5, 119, NaN])
+    assert.throws(() => run("atomic-structure", bad));
+  for (let j = 0; j < 6; j++) {
+    const d = run("chemical-bonding", j, 6);
+    for (const [n, atoms, pairs, pool, shown] of d.rows) {
+      assert.equal(atoms, n * (j < 3 ? 2 : 1));
+      assert.equal(shown, 2 * pairs + pool);
+      assert.equal(shown, atoms * (1 + (j % 3)));
+      assert.equal(j < 3 ? pool : pairs, 0);
+    }
+  }
+  assert.throws(() => run("chemical-bonding", 7, 1));
+  assert.throws(() => run("chemical-bonding", 0, 7));
+  console.log(
+    "PASS 164 Kirchhoff and power balances, 118 electron totals, 7 reference configurations, 36 bond inventories and 4 more calculated angles",
+  );
+}

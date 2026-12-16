@@ -44,11 +44,14 @@ with sync_playwright() as w, tempfile.TemporaryDirectory() as scratch:
     names = p.locator("#model option").evaluate_all("options=>options.map(o=>o.value)")
     original = Path(__file__).with_name("original-labs.txt").read_text().splitlines()
     assert len(original) == 82 and set(original) <= set(names)
-    assert len(names) == len(set(names)) == 85
+    additions = {"atomic-structure", "chemical-bonding"}
+    assert len(names) == len(set(names)) == 87
+    assert len(set(names) - additions) == 85
     assert set(names) - set(original) == {
         "binomial-distribution",
         "thin-lens-ray-diagram",
         "gravitational-field",
+        *additions,
     }
     for name in names:
         p.select_option("#model", name)
@@ -86,5 +89,5 @@ with sync_playwright() as w, tempfile.TemporaryDirectory() as scratch:
     p.pdf(path=out / "classroom.pdf", format="A4")
     assert requests == [file.as_uri()] * 2, requests
     print(
-        "PASS offline labs, 85 steps, local observations, reset, undo, print and zero subrequests"
+        "PASS offline labs, 87 steps, local observations, reset, undo, print and zero subrequests"
     )

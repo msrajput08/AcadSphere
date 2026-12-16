@@ -1,3 +1,4 @@
+import { solveNetwork } from "./network.js";
 // Small, bounded models. All output rows are also available in text and CSV.
 const setting = (name, val, min, max, step = 1) => ({
   name,
@@ -183,6 +184,17 @@ add(
     };
   },
 );
+const cone = (angle, n) => {
+  const radians = (angle * Math.PI) / 180,
+    k =
+      (Math.cos(radians) - Math.cos((2 * Math.PI) / n)) /
+      (1 - Math.cos((2 * Math.PI) / n));
+  return Array.from({ length: n }, (_, i) => [
+    Math.sqrt(1 - k) * Math.cos((2 * Math.PI * i) / n),
+    Math.sqrt(k),
+    Math.sqrt(1 - k) * Math.sin((2 * Math.PI * i) / n),
+  ]);
+};
 const geometries = [
   [
     "Linear",
@@ -231,13 +243,42 @@ const geometries = [
       [0, 0, -1],
     ],
   ],
+  ["Bent", "AX₂E₂", "H₂O", 104.5, cone(104.5, 2), 2],
+  ["Trigonal pyramidal", "AX₃E", "NH₃", 107, cone(107, 3), 1],
+  [
+    "Square planar",
+    "AX₄E₂",
+    "XeF₄",
+    90,
+    [
+      [1, 0, 0],
+      [0, 1, 0],
+      [-1, 0, 0],
+      [0, -1, 0],
+    ],
+    2,
+  ],
+  [
+    "Trigonal bipyramidal",
+    "AX₅",
+    "PCl₅",
+    90,
+    [
+      [0, 0, 1],
+      [1, 0, 0],
+      [-0.5, Math.sqrt(0.75), 0],
+      [-0.5, -Math.sqrt(0.75), 0],
+      [0, 0, -1],
+    ],
+    0,
+  ],
 ];
 add(
   "molecular-geometry",
   "Chemistry",
   "VSEPR Molecular Geometry Visualizer",
-  "Rotate four ideal bond arrangements without lone pairs on the central atom. Compare a projected angle with the true angle between adjacent bonds.",
-  "Count bonding regions around the central atom. Multiple bonds count as one region. All displayed bonds have the same model length.",
+  "Rotate eight molecular shapes. Compare water, ammonia and methane to see how lone pairs change bond angles in a tetrahedral electron arrangement.",
+  "Each multiple bond counts as one region. E counts central lone pairs. Equal lengths simplify the projection. Water and ammonia use approximate angles. Other examples use ideal angles. The reported angle is for a selected adjacent pair, with 120° between equatorial bonds in PCl₅.",
   [
     {
       name: "Geometry",
@@ -249,14 +290,26 @@ add(
     setting("Tilt (°)", 22, -60, 60),
   ],
   (choice, tilt) => {
-    const [name, code, example, angle, points] = geometries[choice];
+    if (
+      !Number.isInteger(choice) ||
+      !geometries[choice] ||
+      !Number.isFinite(tilt) ||
+      Math.abs(tilt) > 60
+    )
+      throw Error("Choose a shape and a tilt from −60° to 60°.");
+    const [name, code, example, angle, points, pairs = 0] = geometries[choice];
     return {
       visual: "molecule",
       points,
       tilt,
       labels: ["Rotation (°)", "Adjacent angle (°)", "Bonding regions"],
       rows: sweep((z) => [360 * z, angle, points.length], 73),
-      stats: { Shape: name, Example: example, "Adjacent angle": angle + "°" },
+      stats: {
+        Shape: name,
+        Example: example,
+        "Lone pairs": pairs,
+        "Adjacent angle": angle + "°",
+      },
     };
   },
 );
@@ -323,13 +376,22 @@ add(
   "dc-circuit-builder",
   "Electronics",
   "DC Resistor Circuit Builder",
-  "Connect up to four parallel branches with up to four resistors in series per branch. Step the ideal DC supply and compare branch currents and total power.",
-  "Enter resistance in ohms, using + for series and commas for parallel branches. Rₑq = 1/Σ(1/Rbranch), Ibranch = V/Rbranch.",
+  "Build series, parallel and bridge circuits. Compare node voltages and signed currents as you vary one ideal DC supply across fixed resistors.",
+  "Use + for series and commas for parallel. Or enter up to 16 edges as node-node:ohms, e.g. 1-2:100,2-0:100,1-3:100,3-0:100,2-3:50. Node 1 is positive, 0 is ground. At each internal node Σ(Vᵢ−Vⱼ)/Rᵢⱼ = 0. Negative current flows against the listed direction. Crossings connect only at numbered nodes.",
   [
     setting("Supply (V)", 12, 1, 24, 0.5),
     { name: "Resistors (Ω) · e.g. 100+100, 200", val: "100+100, 200" },
   ],
   (volts, text) => {
+    if (
+      !Number.isFinite(volts) ||
+      volts < 1 ||
+      volts > 24 ||
+      typeof text !== "string" ||
+      text.length > 350
+    )
+      throw Error("Use 1–24 V and a resistance list.");
+    if (text.includes(":")) return solveNetwork(volts, text);
     const branches = text
       .split(",")
       .map((x) => x.split("+").map((y) => y.trim()));
@@ -732,4 +794,27 @@ add(
       },
     };
   },
+);
+
+import { structure, bonding, choices as materials } from "./atoms.js";
+add(
+  "atomic-structure",
+  "Chemistry",
+  "Atomic Structure and Electron Shell Simulator",
+  "Explore neutral atoms from hydrogen to oganesson. Step through subshell populations and compare electron counts across shells. Beyond 103, use estimates only.",
+  "Subshell capacity is 2(2ℓ + 1). Count the occupied subshells in diagonal order, including ground-state exceptions. Rings show shell totals, not trajectories or a physical filling sequence. For Z above 103, diagonal filling omits relativistic corrections.",
+  [setting("Atomic number", 29, 1, 118, 1)],
+  structure,
+);
+add(
+  "chemical-bonding",
+  "Chemistry",
+  "Covalent and Metallic Bonding Simulator",
+  "Compare shared electron pairs in hydrogen, oxygen and nitrogen with pooled valence electrons in sodium, magnesium and aluminium. Change the sample size.",
+  "A covalent bond of order b has 2b bonding electrons per molecule. In the metal model each core contributes its valence count to one common pool. A unit is a molecule or a metal atom. Core electrons, lone pairs, spin and energy bands are omitted.",
+  [
+    { name: "Material", val: 2, choices: materials },
+    setting("Number of units", 4, 1, 6, 1),
+  ],
+  bonding,
 );
