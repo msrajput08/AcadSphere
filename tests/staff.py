@@ -19,6 +19,9 @@ if os.environ["FIXTURE_MODE"]=="setup":
         staff=User.objects.create_user(addr,addr,os.environ["TEST_PASSWORD"],is_staff=True)
         TOTPDevice.objects.create(user=staff,name="Fixture",key=os.environ["TEST_OTP"],confirmed=True)
         staff.user_permissions.add(*Permission.objects.filter(content_type__app_label="academy",codename__in=["view_member","view_file","view_visit","view_ticket","change_ticket","view_event"]))
+elif os.environ["FIXTURE_MODE"]=="grant_health":
+    staff=User.objects.get(username=addr,is_superuser=False,is_staff=True)
+    staff.user_permissions.add(Permission.objects.get(content_type__app_label="academy",codename="view_operation"))
 else:
     Ticket.objects.filter(email=addr).delete()
     User.objects.filter(username=addr,is_superuser=False,is_staff=True).delete()
@@ -102,6 +105,13 @@ try:
         assert row.locator('.field-resolved img[alt="True"]').count()
         p.set_viewport_size({"width": 390, "height": 844})
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        prepare("grant_health")
+        p.goto(base + "/admin/")
+        for text in ("Service checks","Alert checks","Retention","No run recorded"):
+            assert text in p.inner_text("#operations"),text
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        shot(p,"staff-health-mobile")
+        print("PASS permission-scoped service checks and missed job visibility")
         assert not errors, errors
         print(
             "PASS guest support request, scoped staff sign-in, five admin views, resolution and mobile width"

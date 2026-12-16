@@ -235,7 +235,7 @@ def auth(r, d):
             events=list(u.member.event_set.values()),
             tickets=list(
                 Ticket.objects.filter(email=u.email).values(
-                    "topic", "details", "created", "resolved", "abuse"
+                    "topic", "details", "created", "resolved", "resolved_at", "abuse"
                 )
             ),
         )

@@ -3,6 +3,7 @@ from django.contrib.auth.models import User
 from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.utils.timezone import now
 from django.db.models import Q
 from .models import Cursor, EditBatch, Device, PlanPolicy
 
@@ -128,7 +129,15 @@ class Accounts(Projection):
 
 @admin.register(Ticket)
 class Support(Protected):
-    readonly_fields = ("topic", "created", "email", "details", "abuse", "reported_file")
+    readonly_fields = (
+        "topic",
+        "created",
+        "email",
+        "details",
+        "abuse",
+        "reported_file",
+        "resolved_at",
+    )
 
     def get_fields(self, request, obj=None):
         return [
@@ -138,7 +147,11 @@ class Support(Protected):
         ]
 
     def save_model(self, request, obj, form, change):
-        obj.save(update_fields=["resolved"])
+        previous = Ticket.objects.select_for_update().get(pk=obj.pk)
+        if previous.resolved == obj.resolved:
+            return
+        obj.resolved_at = now() if obj.resolved else None
+        obj.save(update_fields=["resolved", "resolved_at"])
         Operation.objects.create(
             code="ticket.resolved" if obj.resolved else "ticket.reopened",
             actor=request.user,

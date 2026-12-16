@@ -304,3 +304,55 @@ class StaffOperations(TestCase):
         self.staff.user_permissions.clear()
         self.assertEqual(read(), {})
         self.assertEqual(self.client.get("/admin/academy/file/").status_code, 403)
+
+
+class RetentionWindow(TestCase):
+    def test_closure_window_and_reopening(self):
+        from django.core.management import call_command
+        from io import StringIO
+        from .operations import job_health
+
+        self.staff = User.objects.create_user("helper", is_staff=True)
+        self.client.force_login(self.staff)
+        device = TOTPDevice.objects.create(user=self.staff, confirmed=True)
+        session = self.client.session
+        session["otp_device_id"] = device.persistent_id
+        session.save()
+        self.staff.user_permissions.add(
+            Permission.objects.get(codename="change_ticket")
+        )
+        ticket = Ticket.objects.create(
+            topic="Access", email="author@example.test", details="Original"
+        )
+        url = f"/admin/academy/ticket/{ticket.pk}/change/"
+        old = now() - timedelta(days=120)
+        Ticket.objects.update(created=old)
+
+        def save(closed):
+            r = self.client.post(
+                url,
+                {"resolved": "on", "resolved_at": old.isoformat()} if closed else {},
+            )
+            self.assertEqual(r.status_code, 302)
+            ticket.refresh_from_db()
+            self.assertEqual(ticket.resolved, closed)
+
+        def clean():
+            call_command("retention", apply=True, stdout=StringIO())
+
+        save(True)
+        first = ticket.resolved_at
+        self.assertGreater(first, old)
+        clean()
+        save(True)
+        self.assertEqual(ticket.resolved_at, first)
+        save(False)
+        self.assertIsNone(ticket.resolved_at)
+        clean()
+        save(True)
+        self.assertGreater(ticket.resolved_at, first)
+        Ticket.objects.update(resolved_at=old)
+        clean()
+        self.assertFalse(Ticket.objects.exists())
+        self.assertEqual(job_health(now())[1]["state"], "On schedule")
+        self.assertEqual(job_health(now() + timedelta(hours=27))[1]["state"], "Overdue")

@@ -24,6 +24,10 @@ No object storage, WebSocket service or background queue is provisioned. JSON bo
 
 The first migration is in academy/migrations. File quotas count serialized active and trashed current bodies using an approximate character-length measure. They exclude history, snapshots and comments. Limit database growth separately.
 
+Operators with view_operation can see the last scheduled checks on the [service panel](screenshots/staff-health-mobile.webp). The two Maintenance records contain only job name, last finish time and failure flag. A monitor --send run is overdue after 15 minutes and retention --apply after 26 hours. Dry runs leave both unchanged. Absence of a record means no run is known. A successful command does not confirm inbox delivery. Keep independent checks outside this database.
+
+A support resolution sets resolved_at on the server. Reopening clears it and repeated saves leave it unchanged. RESOLVED_TICKET_DAYS counts from the latest closure. Legacy closed requests with no timestamp keep their previous creation-based schedule.
+
 ## HTTP interface
 
 All JSON mutations and body reads use same-origin POST and the Django CSRF cookie with the X-CSRFToken header unless noted. The client sends an action field. Success is a JSON object, except exported bytes. Expected failures return a 4xx or 503 with an error message. CSRF failures may be HTML. UUIDs identify files and class resources.
@@ -99,7 +103,7 @@ age -d -i /offline/identity database.age | pg_restore --no-owner --exit-on-error
 ```
 
 4. Reconcile deletion requests since the snapshot and clear restored sessions, stale share tokens and temporary invitations before any cutover. Verify row checksums and coursework, test access controls and document export, reconcile billing, measure recovery time and seek release approval. The [CI rehearsal](../tests/recovery.sh) compares all application tables against a synthetic database and rejects an invalid recipient and damaged ciphertext. CI keys are ephemeral. Production encryption custody, geographic separation, restore times and retention require an actual destination.
-5. The [monitor](../academy/management/commands/monitor.py) inspects a rolling 15-minute warning window. Three 5xx failures, five throttling warnings or twelve denials trigger the configured aggregate message with **--send**. No identifiers, document contents or request URLs are included. A shared database key limits delivery to once per UTC quarter-hour. Failed sends release the key for retry. Without the flag the command only prints counts. Use an external, independently operated health check for database, process, disk or SMTP outages. Verify the host never logs query strings or credentials.
+5. The [monitor](../academy/management/commands/monitor.py) inspects a rolling 15-minute warning window. Three 5xx failures, five throttling warnings or twelve denials trigger the configured aggregate message with **--send**. No identifiers, document contents or request URLs are included. A conditional database lease reserves a send for 90 seconds. The 15-minute cooldown starts after successful delivery and spans clock boundaries. A crashed sender can retry after lease expiry. A failed send releases its lease and records a sanitized warning. Delivery can be duplicated if a worker crashes after SMTP acceptance. Without the flag the command only prints counts. Use an external, independently operated health check for database, process, disk or SMTP outages. Verify the host never logs query strings or credentials.
 6. The [private notification tests](../academy/test_operations.py) use the in-memory email backend. No external security message was sent. For peak class workloads run **python manage.py test academy.test_workload** in the disposable test environment and compare query count and elapsed times to the release log.
 
 ## Private deployment changes · 16 December

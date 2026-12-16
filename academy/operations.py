@@ -5,7 +5,50 @@ from django.db import connection
 from django.db.models import Sum, Q, Count, TextField
 from django.db.models.functions import Cast, Length
 from django.utils.timezone import now
-from .models import Operation, Member, Ticket, File, Visit, Event, Institution
+from .models import (
+    Operation,
+    Member,
+    Ticket,
+    File,
+    Visit,
+    Event,
+    Institution,
+    Maintenance,
+)
+
+
+def run_maintenance(job, action):
+    """Track scheduled runs only. Dry runs must never mask a missed job."""
+    failed = True
+    try:
+        action()
+        failed = False
+    finally:
+        Maintenance.objects.update_or_create(
+            job=job, defaults={"finished": now(), "failed": failed}
+        )
+
+
+def job_health(instant):
+    jobs = Maintenance.objects.in_bulk()
+    results = []
+    for name, title, limit in [
+        ("monitor", "Alert checks", timedelta(minutes=15)),
+        ("retention", "Retention", timedelta(hours=26)),
+    ]:
+        item = jobs.get(name)
+        if not item:
+            state = "No run recorded"
+        elif item.failed:
+            state = "Failed"
+        elif instant - item.finished > limit:
+            state = "Overdue"
+        else:
+            state = "On schedule"
+        results.append(
+            dict(title=title, state=state, at=item.finished if item else None)
+        )
+    return results
 
 
 def warnings_since(instant):
@@ -73,6 +116,7 @@ def overview(operator):
             sandbox = "Price conflict"
         health = dict(
             connected=connected,
+            jobs=job_health(now()),
             sandbox=sandbox,
             alerts=bool(os.getenv("ALERT_EMAIL")),
             **warnings_since(now())

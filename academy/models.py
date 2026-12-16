@@ -144,6 +144,14 @@ class Ticket(Record):
     topic = m.CharField(max_length=120)
     details = m.TextField()
     resolved = m.BooleanField(default=False)
+    resolved_at = m.DateTimeField(null=True, editable=False, db_index=True)
+
+
+class Maintenance(m.Model):
+    # Overwrite a bounded set of job names. No host, exception or recipient.
+    job = m.CharField(primary_key=True, max_length=32)
+    finished = m.DateTimeField()
+    failed = m.BooleanField(default=False)
 
 
 class Event(Record):

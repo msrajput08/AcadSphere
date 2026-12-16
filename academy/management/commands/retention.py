@@ -13,6 +13,8 @@ from academy.models import (
     Ticket,
 )
 from datetime import timedelta
+from django.db.models import Q
+from academy.operations import run_maintenance
 import os
 
 
@@ -23,6 +25,11 @@ class Command(BaseCommand):
         p.add_argument("--apply", action="store_true")
 
     def handle(self, apply, **opts):
+        if apply:
+            return run_maintenance("retention", lambda: self.clean(True))
+        self.clean(False)
+
+    def clean(self, apply):
         dt = now()
         from django.contrib.auth.models import User
         from django.db import transaction
@@ -69,7 +76,13 @@ class Command(BaseCommand):
                 **{key + "__lt": dt - timedelta(seconds=age)}
             )
             if model is Ticket:
-                records = records.filter(resolved=True)
+                # Old records without a resolution date keep the previous
+                # creation-based policy. New closures get their entire window.
+                cutoff = dt - timedelta(seconds=age)
+                records = Ticket.objects.filter(
+                    Q(resolved_at__lt=cutoff) | Q(resolved_at=None, created__lt=cutoff),
+                    resolved=True,
+                )
             self.stdout.write(f"{model.__name__} {records.count()}")
             if apply:
                 records.delete()

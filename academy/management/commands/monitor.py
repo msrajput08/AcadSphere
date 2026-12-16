@@ -6,7 +6,8 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.core.mail import send_mail
 from django.core.validators import validate_email
-from academy.operations import warnings_since
+from academy.operations import run_maintenance, warnings_since
+from django.core.exceptions import ValidationError
 from django.utils.timezone import now
 from academy.models import Operation, Rate
 
@@ -18,6 +19,11 @@ class Command(BaseCommand):
         parser.add_argument("--send", action="store_true")
 
     def handle(self, send, **options):
+        if send:
+            return run_maintenance("monitor", lambda: self.check_alerts(True))
+        self.check_alerts(False)
+
+    def check_alerts(self, send):
         instant = now()
         stats = warnings_since(instant)
         failures, limits, denials = stats["failures"], stats["limits"], stats["denials"]
@@ -28,13 +34,22 @@ class Command(BaseCommand):
         receiver = os.getenv("ALERT_EMAIL", "")
         if not receiver:
             raise CommandError("Configure ALERT_EMAIL to send alerts.")
-        validate_email(receiver)
-        key = "monitor-" + str(int(instant.timestamp() // 900))
-        token, acquired = Rate.objects.get_or_create(
-            bucket=key, defaults={"expires": instant + timedelta(minutes=16)}
+        try:
+            validate_email(receiver)
+        except ValidationError:
+            raise CommandError("Invalid alert recipient configuration.") from None
+        # A worker crash must not suppress alerts for the whole cooldown.
+        # One database lease spans a send, even across the quarter-hour.
+        key = "monitor-delivery"
+        lease = instant + timedelta(seconds=90)
+        _, acquired = Rate.objects.get_or_create(
+            bucket=key, defaults={"expires": lease}
         )
-        if not acquired:
+        if not acquired and not Rate.objects.filter(
+            pk=key, expires__lte=instant
+        ).update(expires=lease):
             return
+        token = Rate.objects.filter(pk=key, expires=lease)
         try:
             if (
                 send_mail(
@@ -49,5 +64,7 @@ class Command(BaseCommand):
                 raise CommandError("Delivery unconfirmed.")
         except Exception:
             token.delete()
+            Operation.objects.create(code="monitor.failed", severity="warning")
             raise CommandError("Alert delivery failed. Check SMTP settings.") from None
+        token.update(expires=now() + timedelta(minutes=15))
         Operation.objects.create(code="monitor.sent")

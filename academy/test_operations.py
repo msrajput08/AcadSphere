@@ -210,3 +210,72 @@ class Operations(TestCase):
             self.assertFalse(accepts("ts=invalid;h1=text"))
             os.environ["PADDLE_WEBHOOK_PREVIOUS_UNTIL"] = str(t + 86401)
             self.assertFalse(accepts(signed(b"prior")))
+
+
+class ScheduledChecks(TestCase):
+    @patch.dict(os.environ, ALERT_EMAIL="alerts@example.test")
+    def test_lease_cooldown_recovery_and_late_check(self):
+        from .models import Rate, Maintenance
+        from .operations import job_health
+
+        instant = now().replace(minute=14, second=59, microsecond=0)
+        Operation.objects.bulk_create(
+            [Operation(code="files.403", severity="warning") for _ in range(12)]
+        )
+
+        def monitor(dt):
+            with patch("academy.management.commands.monitor.now", return_value=dt):
+                call_command("monitor", send=True, stdout=StringIO())
+
+        call_command("monitor", stdout=StringIO())
+        call_command("retention", stdout=StringIO())
+        self.assertFalse(Maintenance.objects.exists())
+        self.assertEqual(job_health(now())[0]["state"], "No run recorded")
+        # Make the warning window independent of wall time.
+        Operation.objects.update(created=instant - timedelta(seconds=1))
+        monitor(instant)
+        monitor(instant + timedelta(seconds=2))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue(
+            Rate.objects.filter(
+                pk="monitor-delivery", expires=instant + timedelta(minutes=15)
+            ).exists()
+        )
+        self.assertEqual(job_health(now())[0]["state"], "On schedule")
+        self.assertEqual(
+            job_health(now() + timedelta(minutes=16))[0]["state"], "Overdue"
+        )
+        # A crashed process released neither its lease nor an error record.
+        Rate.objects.update(expires=instant + timedelta(seconds=90))
+        monitor(instant + timedelta(seconds=89))
+        self.assertEqual(len(mail.outbox), 1)
+        monitor(instant + timedelta(seconds=91))
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(Maintenance.objects.count(), 1)
+
+    @patch.dict(os.environ, ALERT_EMAIL="alerts@example.test")
+    def test_rejected_delivery_and_unusable_recipient(self):
+        from .operations import job_health
+        from .models import Rate
+
+        Operation.objects.bulk_create(
+            [Operation(code="limit.sync", severity="warning") for _ in range(5)]
+        )
+        with patch.dict(os.environ, ALERT_EMAIL="private-invalid"), self.assertRaises(
+            CommandError
+        ) as error:
+            call_command("monitor", send=True, stdout=StringIO())
+        self.assertNotIn("private-invalid", str(error.exception))
+        self.assertEqual(job_health(now())[0]["state"], "Failed")
+        with patch(
+            "academy.management.commands.monitor.send_mail", return_value=0
+        ), self.assertRaises(CommandError):
+            call_command("monitor", send=True, stdout=StringIO())
+        self.assertFalse(Rate.objects.filter(pk="monitor-delivery").exists())
+        self.assertEqual(
+            Operation.objects.filter(code="monitor.failed", severity="warning").count(),
+            1,
+        )
+        call_command("monitor", send=True, stdout=StringIO())
+        self.assertEqual(job_health(now())[0]["state"], "On schedule")
+        self.assertEqual(len(mail.outbox), 1)
