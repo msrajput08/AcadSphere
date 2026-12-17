@@ -2034,7 +2034,7 @@
       "slug": "/simulations/binary-star-orbit/",
       "title": "Binary Star Orbit Simulator | StudyQuire",
       "h1": "Binary Star Orbit Simulator",
-      "description": "Follow two ideal point masses around their shared centre of mass in equal time steps. Increase eccentricity to see the stars move fastest near closest approach. The view is face-on with no external perturbations.",
+      "description": "Follow two ideal point masses around their shared centre of mass in equal time steps. Increase eccentricity to see the stars move fastest near closest approach. For a custom system select Many-body, then enter 2–8 rows as mass,x,y,vx,vy separated by semicolons (solar masses, AU, AU/year). The first four controls apply only to the analytic two-star mode. Many-body uses softened planar gravity; collisions and relativistic effects are omitted.",
       "keyword": "binary star orbit simulator",
       "secondary": null,
       "group": "Astronomy",
