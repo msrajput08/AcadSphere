@@ -110,9 +110,11 @@ def flows(b):
     teacher.fill("[name=due]", f"{date.today() + timedelta(days=30)}T12:00")
     teacher.select_option("[name=simulation]", "/simulations/projectile-motion/")
     teacher.select_option("[name=rubric]", index=1)
-    teacher.locator("dialog summary").click()
+    teacher.locator("dialog summary").filter(has_text="Submission requirements").click()
     teacher.fill("[name=headings]", "Method\nResults\nDiscussion")
     teacher.fill("#assignment [name=font]", "Verdana")
+    teacher.locator("dialog summary").filter(has_text="Section word limits").click()
+    teacher.fill("[name=sectionLimits]", "Method | 0 | 999999")
     teacher.check("[name=published]")
     teacher.click("#assignment button")
     teacher.wait_for_selector("[data-bulk]")
@@ -244,6 +246,7 @@ def flows(b):
     student.click("#preflight")
     student.wait_for_selector("#findings h3")
     assert "MANUAL" in student.locator("#findings .item").filter(has_text="Rubric · Evidence").inner_text()
+    assert "PASS" in student.locator("#findings .item").filter(has_text="Section word count: Method").inner_text()
     excerpt = student.locator("#findings .item").filter(has_text="Rubric · Evidence").locator(".evidenceExcerpt")
     excerpt.locator("summary").click()
     assert "projectile motion" in excerpt.locator("mark").inner_text().lower()
@@ -266,6 +269,12 @@ def flows(b):
     assert teacher.locator("#returnSet [name=selected]").count() == 1
     teacher.click("#X")
     teacher.click("[data-read]")
+    teacher.locator("dialog summary").filter(has_text="Requirement checks").click()
+    teacher.select_option("#submissionFindings [data-review-filter]", "pass")
+    assert teacher.locator("#submissionFindings .item").filter(has_text="Section word count: Method").is_visible()
+    with teacher.expect_download() as findings:
+        teacher.click("#submissionFindings [data-review-export]")
+    assert "Section word count: Method" in findings.value.path().read_text()
     teacher.fill("[name=score0]", "8")
     assert teacher.inner_text("#gradeLevel0")=="Strong"
     teacher.fill("[name=feedback]", "Good model. Add an explanation of drag.")

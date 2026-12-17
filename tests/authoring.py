@@ -217,6 +217,20 @@ with sync_playwright() as w:
         .filter(has_text="Rubric · Discussion")
         .inner_text()
     )
+    p.select_option("[data-review-filter]", "issue")
+    assert p.locator("#findings [data-review-status=pass]").first.is_hidden()
+    assert p.locator("#findings [data-review-status=issue]").first.is_visible()
+    with p.expect_download() as review_file:
+        p.click("[data-review-export]")
+    import csv as review_csv
+    with open(review_file.value.path(), newline="", encoding="utf-8") as exported:
+        exported_rows = list(review_csv.DictReader(exported))
+    assert {r["Status"] for r in exported_rows} == {"pass", "issue", "manual"}
+    p.select_option("[data-review-filter]", "all")
+    p.locator("#rules summary").filter(has_text="Section word limits").click()
+    p.fill("[name=sectionLimits]", "References | 1 | 2")
+    p.click("#rules button.primary")
+    expect(p.locator("#findings .item").filter(has_text="Section word count: References")).to_contain_text("ISSUE")
     p.fill("[name=max]", "5")
     assert "Requirements changed" in p.inner_text("#findings")
     print(

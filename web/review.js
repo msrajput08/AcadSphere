@@ -5,6 +5,7 @@ import {
   lineLocator,
 } from "./evidence.js";
 import { collectFindings } from "./insights.js";
+import { sectionRules, sectionChecks } from "./section-review.js";
 import { bands, achievement } from "./bands.js";
 import { compareBriefs } from "./brief.js";
 import { progress } from "./progress.js";
@@ -107,7 +108,10 @@ const rules = (r = {}) =>
     ["Any", "docx", "pdf", "md", "txt"],
     r.format,
   ) +
-  "</div>";
+  "</div>" +
+  '<details><summary>Section word limits</summary><p class="hint">One line per exact marked heading: Heading | minimum | maximum. Example: Abstract | 100 | 250. Counts section paragraphs and nested paragraphs, excluding headings and fenced code.</p>' +
+  field("sectionLimits", "Section word limits", r.sectionLimits || "", "area", 'maxlength="6000" placeholder="Abstract | 100 | 250"') +
+  "</details>";
 function scanNotice(body) {
   return (
     scanLabel(body) +
@@ -210,6 +214,11 @@ function assess(body, r, explicit, rubric = []) {
     }
   }
   const locate = lineLocator(text);
+  try {
+    checks.push(...sectionChecks(text, sectionRules(r.sectionLimits)));
+  } catch (error) {
+    add("Section word limits", null, error.message, "Correct the section limits before relying on this check.");
+  }
   const images = [...doc.images];
   for (let [k, n] of [
     ["figures", images.length],
@@ -443,7 +452,7 @@ function assess(body, r, explicit, rubric = []) {
   }
   return { checks, words };
 }
-function result(body, r, explicit, rubric = []) {
+function renderReview(root, body, r, explicit, rubric = []) {
   const text = explicit ?? textOf(body.html);
   let { words, checks } = assess(body, r, text, rubric);
   const passage = ({ start, end, line }) => {
@@ -467,7 +476,7 @@ function result(body, r, explicit, rubric = []) {
   const issues = checks.filter((x) => x.status === "issue").length;
   const manual = checks.filter((x) => x.status === "manual").length;
 
-  return (
+  root.innerHTML = (
     "<h3>" +
     words +
     (words === 1 ? " word · " : " words · ") +
@@ -476,10 +485,13 @@ function result(body, r, explicit, rubric = []) {
     (manual ? " · " + manual + " to review" : "") +
     "</h3>" +
     "<p class=hint>Checks cover explicit rules. A match does not establish academic accuracy or predict a grade.</p>" +
+    '<div class="bar review-controls">' +
+    '<label>Show findings<select data-review-filter><option value="all">All (' + checks.length + ')</option><option value="issue">Issues (' + issues + ')</option><option value="manual">Manual review (' + manual + ')</option><option value="pass">Passed (' + (checks.length - issues - manual) + ')</option></select></label>' +
+    '<button type="button" data-review-export>Download findings CSV</button></div><p role="status" data-review-count></p>' +
     checks
       .map(
         (x) =>
-          '<div class="item"><strong class="' +
+          '<div class="item" data-review-status="' + x.status + '"><strong class="' +
           (x.status === "issue"
             ? "warn"
             : x.status === "manual"
@@ -506,6 +518,24 @@ function result(body, r, explicit, rubric = []) {
           "</div>",
       )
       .join("")
+  );
+  const filter = root.querySelector("[data-review-filter]");
+  const count = root.querySelector("[data-review-count]");
+  const update = () => {
+    let shown = 0;
+    for (const item of root.querySelectorAll("[data-review-status]")) {
+      item.hidden = filter.value !== "all" && filter.value !== item.dataset.reviewStatus;
+      if (!item.hidden) shown++;
+    }
+    count.textContent = shown ? "Showing " + shown + " of " + checks.length + " findings." : "No findings in this category.";
+  };
+  filter.addEventListener("change", update);
+  update();
+  root.querySelector("[data-review-export]").addEventListener("click", () =>
+    csv("requirement-findings", [
+      ["Requirement", "Status", "Evidence and guidance", "Draft line"],
+      ...checks.map((x) => [x.requirement, x.status, x.evidence, x.position?.line ?? ""]),
+    ]),
   );
 }
 function checker() {
@@ -572,7 +602,8 @@ function checker() {
   });
   const run = () => {
     $("#findings").replaceChildren();
-    $("#findings").innerHTML = result(
+    renderReview(
+      $("#findings"),
       body,
       Object.fromEntries(new FormData($("#rules"))),
       $("[name=work]").value,
@@ -1183,6 +1214,7 @@ async function classroom() {
           published,
           ...rules
         }) => {
+          sectionRules(rules.sectionLimits);
           let criteria = rubric
             ? (await files("get", { id: rubric })).body.rubric
             : starter;
@@ -1456,7 +1488,7 @@ async function classroom() {
             !review.isConnected
           )
             return;
-          review.innerHTML = result(record.body, t.rules, undefined, t.rubric);
+          renderReview(review, record.body, t.rules, undefined, t.rubric);
         });
         submit("#submitForm", (d) => refresh("submit", { ...d, task: t.id }));
       });
@@ -1468,7 +1500,7 @@ async function classroom() {
             '<article class="reading scroll">' +
               clean(body.html) +
               "</article><details><summary>Requirement checks</summary>" +
-              result(body, t.rules, undefined, t.rubric) +
+              '<div id="submissionFindings"></div>' +
               "</details>" +
               (c.owner
                 ? form(
@@ -1515,6 +1547,7 @@ async function classroom() {
                     ]),
                   )),
           );
+          renderReview($("#submissionFindings"), body, t.rules, undefined, t.rubric);
           if (c.owner)
             t.rubric.forEach((x, i) =>
               on(

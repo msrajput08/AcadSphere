@@ -2180,3 +2180,8 @@ dialog.presentation #plot svg,
   display: block;
   margin-top: .6rem;
 }
+
+/* Review filters must also work when cards use flex layout. */
+[data-review-status][hidden] { display: none !important; }
+.review-controls { flex-wrap: wrap; align-items: end; }
+.review-controls label { flex: 1 1 12rem; }

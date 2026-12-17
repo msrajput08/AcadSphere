@@ -633,3 +633,19 @@ import { sameRecord } from "../web/merge.js";
     "PASS same-slide paragraph and line merges, reordered JSON keys, structural and overlapping edits",
   );
 }
+
+import { sectionRules, sectionChecks } from "../web/section-review.js";
+{
+  const rules = sectionRules("Abstract | 2 | 3\nMethods | 3 | 3\nMissing | 0 | 10");
+  const draft = "# Abstract\r\nTwo words.\r\n# Methods\n試験 data\n## Detail\nthird\n# Results\nignored\n";
+  const checks = sectionChecks(draft, rules);
+  assert.deepEqual(checks.map((x) => x.status), ["pass", "pass", "manual"]);
+  assert.equal(draft.slice(checks[0].position.start, checks[0].position.end), "# Abstract");
+  assert.equal(sectionChecks("# Abstract\nOne", rules)[0].status, "issue");
+  assert.equal(sectionChecks("# Abstract\n# ABSTRACT\nTwo words", rules)[0].status, "manual");
+  assert.equal(sectionChecks("```\n# Abstract\nTwo words\n```", rules)[0].status, "manual");
+  assert.throws(() => sectionRules("A | 20 | 1"));
+  assert.throws(() => sectionRules("A | 0 | 1\na | 0 | 2"));
+  assert.throws(() => sectionRules("A | 0 | 1 | extra"));
+  console.log("PASS section word limits, Unicode, CRLF, nested headings, ambiguous and invalid rules");
+}
