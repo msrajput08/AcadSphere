@@ -665,3 +665,22 @@ import { sectionRules, sectionChecks } from "../web/section-review.js";
   assert.deepEqual(conflict.sectionConflicts, ["Abstract"]);
   console.log("PASS opt-in section brief limits, provenance, scope and conflicts");
 }
+
+import { submissionRoster } from "../web/insights.js";
+{
+  const due = "2027-01-01T12:00:00Z", students = [
+    {id:1,first_name:"A"},{id:2,first_name:"B"},{id:3,first_name:"C"},
+  ];
+  const task = { due, submissions: [
+    {uid:1,attempt:2,created:"2027-01-02T12:00:00Z",status:"revision"},
+    {uid:1,attempt:1,created:"2027-01-01T11:00:00Z",status:"submitted"},
+    {uid:2,attempt:1,created:"2027-01-02T12:00:00Z",status:"graded"},
+    {uid:4,attempt:1,created:"2027-01-01T11:00:00Z",status:"graded"},
+  ]};
+  const actual = submissionRoster(task, students, Date.parse(due) + 1);
+  assert.deepEqual(actual.map(x => [x.id,x.status,x.attempt,x.firstLate]), [
+    [1,"revision",2,false],[2,"graded",1,true],[3,"overdue",0,null],
+  ]);
+  assert.equal(submissionRoster(task, students, Date.parse(due))[2].status, "missing");
+  console.log("PASS submission tracking uses current roster, latest state and first-attempt deadlines");
+}

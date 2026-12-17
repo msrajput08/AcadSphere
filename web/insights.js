@@ -103,3 +103,29 @@ export function classInsights(rows, roster) {
     ]),
   };
 }
+
+// Current roster only; first submission determines whether work was late.
+// Preserve latest status independently of later revisions.
+export function submissionRoster(task, students, now = Date.now()) {
+  const current = new Set(students.map((s) => s.id));
+  const latest = new Map(), first = new Map();
+  for (const item of task.submissions) {
+    if (!current.has(item.uid)) continue;
+    if (!latest.has(item.uid) || item.attempt > latest.get(item.uid).attempt)
+      latest.set(item.uid, item);
+    if (!first.has(item.uid) || item.attempt < first.get(item.uid).attempt)
+      first.set(item.uid, item);
+  }
+  const due = Date.parse(task.due);
+  return students.map((student) => {
+    const last = latest.get(student.id), start = first.get(student.id);
+    return {
+      name: student.first_name,
+      id: student.id,
+      status: last?.status || (now > due ? "overdue" : "missing"),
+      attempt: last?.attempt || 0,
+      firstLate: start ? Date.parse(start.created) > due : null,
+      updated: last?.created || "",
+    };
+  });
+}

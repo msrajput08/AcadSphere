@@ -4,7 +4,7 @@ import {
   rubricEvidence,
   lineLocator,
 } from "./evidence.js";
-import { collectFindings } from "./insights.js";
+import { collectFindings, submissionRoster } from "./insights.js";
 import { sectionRules, sectionChecks } from "./section-review.js";
 import { bands, achievement } from "./bands.js";
 import { compareBriefs } from "./brief.js";
@@ -1041,7 +1041,7 @@ function taskMarkup(c, t) {
         c.count +
         ' submitted</strong><div class="actions"><button data-bulk="' +
         t.id +
-        '">Check all</button><button data-results="' +
+        '">Check all</button>' + (t.published ? '<button data-tracker="' + t.id + '">Submission tracker</button>' : "") + '<button data-results="' +
         t.id +
         '">Results CSV</button></div></div>'
       : "") +
@@ -1282,6 +1282,33 @@ async function classroom() {
             "</article>",
         ),
       );
+      bind("tracker", t.id, () => {
+        const labels = { missing: "Not submitted", overdue: "Overdue", submitted: "Awaiting review", revision: "Revision requested", graded: "Graded" };
+        const roster = submissionRoster(t, c.students);
+        const headings = ["Student", "Student ID", "Status", "Attempt", "First submission", "Latest submission"];
+        modal("Submission tracker · " + t.title,
+          "<p>Current enrolment only. Late status uses the first submitted attempt; later revisions do not change it.</p>" +
+          '<div class="bar"><label>Student name or ID<input type="search" id="trackerSearch"></label>' +
+          select("trackerStatus", "Submission status", [["all", "All statuses"], ...Object.entries(labels)]) +
+          '<button id="trackerCSV">Export shown students</button></div><p role="status" id="trackerCount"></p><div id="trackerRows"></div>');
+        const search = $("#trackerSearch"), filter = $("[name=trackerStatus]");
+        const visible = () => roster.filter((row) => {
+          const query = search.value.trim().toLocaleLowerCase();
+          return (filter.value === "all" || row.status === filter.value) &&
+            (String(row.name).toLocaleLowerCase().includes(query) || String(row.id).includes(query));
+        });
+        const records = () => visible().map((row) => [row.name, row.id, labels[row.status] || row.status, row.attempt || "—", row.firstLate == null ? "—" : row.firstLate ? "Late" : "On time", row.updated ? date(row.updated) : "—"]);
+        const render = () => {
+          const rows = records();
+          $("#trackerRows").innerHTML = rows.length ? table(headings, rows) : "<p>No students match this filter.</p>";
+          $("#trackerCount").textContent = "Showing " + rows.length + " of " + roster.length + " students.";
+          $("#trackerCSV").disabled = !rows.length;
+        };
+        on(search, render, "input");
+        on(filter, render, "change");
+        on("#trackerCSV", () => csv("assignment-submission-tracker", [headings, ...records()]));
+        render();
+      });
       bind("results", t.id, () =>
         csv("results", [
           [
