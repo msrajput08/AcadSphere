@@ -1633,6 +1633,22 @@ body.previewing #print {
   min-height: 278.9mm;
   height: auto;
 }
+.printPage.landscape {
+  width: 297mm;
+  height: 209.5mm;
+}
+.printPage.usLetter.landscape {
+  width: 279.4mm;
+  height: 215.4mm;
+}
+.printPage.landscape.oversize {
+  min-height: 209.5mm;
+  height: auto;
+}
+.printPage.usLetter.landscape.oversize {
+  min-height: 215.4mm;
+  height: auto;
+}
 #sourceShelf {
   margin-top: 18px;
   border-top: 1px solid var(--line);

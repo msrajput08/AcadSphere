@@ -148,6 +148,10 @@ class Allowances(TestCase):
         self.event(1, price="pri_studentannual")
         profile = files(self.owner, payload)["formatting"]["Thesis"]
         self.assertEqual(profile["paper"], "Letter")
+        landscape = files(self.owner, dict(payload, paper="Letter Landscape"))["formatting"]["Thesis"]
+        self.assertEqual(landscape["paper"], "Letter Landscape")
+        with self.assertRaises(ValueError):
+            files(self.owner, dict(payload, paper="Unsupported"))
         self.assertEqual(self.r.formatting, {})
         with self.assertRaises(ValueError):
             files(self.owner, dict(payload, margin=200))

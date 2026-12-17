@@ -60,6 +60,34 @@ with sync_playwright() as w:
     p.wait_for_timeout(500)
     p.screenshot(path=out / "section-geometry.png")
     p.pdf(path=out / "cooling.pdf", prefer_css_page_size=True, print_background=True)
+    # Change only the second section, then independently examine both actual
+    # file formats. A portrait page must not inherit the second orientation.
+    p.click("#returnToText")
+    p.click("#layoutBtn")
+    p.click("#sectionDetails > summary")
+    p.locator("#sectionDetails details summary").nth(1).click()
+    p.select_option("[name=section1_paper]", "Letter Landscape")
+    p.click("#layout button")
+    p.click("#export")
+    with p.expect_download() as doc:
+        p.click("[data-export=docx]")
+    doc.value.save_as(out / "cooling-landscape.docx")
+    from docx import Document
+    from docx.enum.section import WD_ORIENT
+    from pypdf import PdfReader
+
+    word = Document(out / "cooling-landscape.docx")
+    assert word.sections[0].orientation == WD_ORIENT.PORTRAIT
+    assert word.sections[1].orientation == WD_ORIENT.LANDSCAPE
+    p.click("#previewPages")
+    p.wait_for_selector("#pageTotal:has-text('Letter Landscape')")
+    assert p.locator(".printPage").count() == 2
+    assert p.locator(".printPage.landscape").count() == 1
+    p.pdf(path=out / "cooling-landscape.pdf", prefer_css_page_size=True, print_background=True)
+    boxes = [page.mediabox for page in PdfReader(out / "cooling-landscape.pdf").pages]
+    assert len(boxes) == 2
+    assert abs(float(boxes[0].width) - 595) < 2 and abs(float(boxes[0].height) - 842) < 2
+    assert abs(float(boxes[1].width) - 792) < 2 and abs(float(boxes[1].height) - 612) < 2
     assert not errors, errors
     b.close()
     print(

@@ -1,6 +1,13 @@
 import { noteBody } from "./fields.js";
 import { $, toast } from "./ui.js";
-// Preview the same A4 or Letter sheets sent to the browser's print engine.
+// Preview the same portrait or landscape sheets sent to the print engine.
+const paperSizes = {
+  A4: ["academicA4", "A4", false, false],
+  Letter: ["academicLetter", "Letter", true, false],
+  "A4 Landscape": ["academicA4Landscape", "A4 landscape", false, true],
+  "Letter Landscape": ["academicLetterLandscape", "Letter landscape", true, true],
+};
+const validPaper = (value) => Object.hasOwn(paperSizes, value) ? value : "A4";
 export async function paginate(layout) {
   const host = $("#print");
   host.replaceChildren();
@@ -9,19 +16,22 @@ export async function paginate(layout) {
   controls.className = "bar noprint previewBar";
   controls.innerHTML =
     '<button id="returnToText">Back to editor</button><strong id="pageTotal"></strong><button class="primary" id="printPages">Print / save PDF</button>';
-  const paper = layout.paper === "Letter" ? "Letter" : "A4",
+  const paper = validPaper(layout.paper),
     style = document.createElement("style");
   style.textContent =
     "@page { size: " +
-    paper +
-    "; margin:0 } @page academicA4{size:A4;margin:0} @page academicLetter{size:Letter;margin:0}";
+    paperSizes[paper][1] +
+    "; margin:0 } " +
+    Object.values(paperSizes).map(([name, size]) =>
+      "@page " + name + "{size:" + size + ";margin:0}"
+    ).join(" ");
   host.append(controls, style);
   const sizes = new Set();
   const region = (index) => {
     const style = layout.sections?.[Number(index) - 1] || {};
     const header = String(style.header ?? layout.header ?? "");
     const base = String(style.footer ?? layout.footer ?? "");
-    const size = (style.paper || paper) === "Letter" ? "Letter" : "A4";
+    const size = validPaper(style.paper || paper);
     const padding = ["top", "right", "bottom", "left"]
       .map(
         (k) =>
@@ -77,8 +87,10 @@ export async function paginate(layout) {
     sheet.dataset.section = section;
     const { size, padding, header, footer } = region(section);
     sizes.add(size);
-    if (size === "Letter") sheet.classList.add("usLetter");
-    sheet.style.page = "academic" + size;
+    const [name, , letter, landscape] = paperSizes[size];
+    if (letter) sheet.classList.add("usLetter");
+    if (landscape) sheet.classList.add("landscape");
+    sheet.style.page = name;
     sheet.style.padding = padding;
     sheet.innerHTML =
       '<div class="running"></div><div class="reading"></div><ol class="pageNotes"></ol><div class="folio"></div>';

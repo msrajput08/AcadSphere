@@ -350,6 +350,37 @@ class FieldAndPresentationTests(SimpleTestCase):
 
 
 class SectionGeometry(SimpleTestCase):
+    def test_mixed_portrait_and_landscape_geometry(self):
+        from docx import Document
+        from docx.enum.section import WD_ORIENT
+
+        marker = '<p><span data-academic="section">Section break</span></p>'
+        html = marker.join("<p>Section " + str(i) + "</p>" for i in range(4))
+        layout = dict(
+            paper="A4 Landscape",
+            margin=25,
+            sections=[{}, {"paper": "Letter Landscape", "left": 30},
+                      {"paper": "A4"}, {"paper": "Letter"}],
+        )
+        expected = [(297,210), (279.4,215.9), (210,297), (215.9,279.4)]
+        for _ in range(2):
+            binary = write("docx", html, layout=layout)
+            doc = Document(io.BytesIO(binary))
+            self.assertEqual(len(doc.sections), 4)
+            for section, (width, height) in zip(doc.sections, expected):
+                self.assertAlmostEqual(section.page_width.mm, width, delta=0.05)
+                self.assertAlmostEqual(section.page_height.mm, height, delta=0.05)
+                self.assertEqual(section.orientation, WD_ORIENT.LANDSCAPE if width > height else WD_ORIENT.PORTRAIT)
+            self.assertAlmostEqual(doc.sections[1].left_margin.mm,30,delta=0.05)
+            copy = load("docx", binary)
+            self.assertEqual(copy["layout"]["paper"], "A4 Landscape")
+            self.assertEqual(copy["layout"]["sections"][1]["paper"], "Letter Landscape")
+            self.assertEqual(copy["layout"]["sections"][2]["paper"], "A4")
+            self.assertEqual(copy["layout"]["sections"][3]["paper"], "Letter")
+            self.assertFalse(any("unsupported page size" in msg for msg in copy["warnings"]))
+            layout = dict(copy["layout"], margin=copy["margin"])
+            html = copy["html"]
+
     def test_per_section_margins_and_unlink_return_to_defaults(self):
         from docx import Document
 

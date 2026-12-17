@@ -102,7 +102,7 @@ def files(u, d):
             font = field(d, "font")
             require(font in ("Source", "Times New Roman", "Georgia", "Arial", "Inter"))
             paper = d.get("paper", "A4")
-            require(paper in ("A4", "Letter"))
+            require(paper in ("A4", "Letter", "A4 Landscape", "Letter Landscape"))
             values = dict(font=font, paper=paper)
             for key, low, high in (
                 ("margin", 10, 40),

@@ -28,6 +28,13 @@ DECK_COLORS = {
     "Graphite": ("223040", "46596D"),
 }
 
+PAPER_SIZES = {
+    "A4": (210, 297),
+    "Letter": (215.9, 279.4),
+    "A4 Landscape": (297, 210),
+    "Letter Landscape": (279.4, 215.9),
+}
+
 
 def clean(html):
     return nh3.clean(
@@ -426,20 +433,18 @@ def unpack(ext, data, language="eng"):
                 for side in ("left", "right", "top", "bottom")
             }
             margins.append(values)
-            sheet = (
-                "Letter"
-                if sec.page_height and abs(sec.page_height.mm - 279.4) < 1
-                else "A4"
+            sheet = next(
+                (name for name, (width, height) in PAPER_SIZES.items()
+                 if sec.page_width and sec.page_height
+                 and abs(sec.page_width.mm - width) < 1
+                 and abs(sec.page_height.mm - height) < 1),
+                None,
             )
-            if (
-                not sec.page_height
-                or not sec.page_width
-                or abs(sec.page_width.mm - (215.9 if sheet == "Letter" else 210)) >= 1
-                or abs(sec.page_height.mm - (279.4 if sheet == "Letter" else 297)) >= 1
-            ):
+            if sheet is None:
                 warnings.append(
                     f"Section {i+1} uses an unsupported page size or orientation. Check page breaks."
                 )
+                sheet = "A4"
             props = {
                 "header": running_text(sec.header),
                 "footer": running_text(sec.footer),
@@ -767,19 +772,35 @@ def export(d):
     if ext == "docx":
         from docx import Document
         from docx.shared import Mm, Pt
+        from docx.enum.section import WD_ORIENT
         from docx.oxml import OxmlElement
         from docx.oxml.ns import qn
 
         doc = Document()
         doc.core_properties.title = str(d["title"])[:255]
-        section = doc.sections[0]
-        letter = layout.get("paper") == "Letter"
-        section.page_width = Mm(215.9 if letter else 210)
-        section.page_height = Mm(279.4 if letter else 297)
         margin = max(10, min(40, float(layout.get("margin", 25))))
-        section.left_margin = section.right_margin = section.top_margin = (
-            section.bottom_margin
-        ) = Mm(margin)
+        overrides = layout.get("sections") or []
+        if not isinstance(overrides, list) or len(overrides) > 200:
+            raise ValueError
+
+        def apply_geometry(section, index):
+            change = overrides[index - 1] if index <= len(overrides) else {}
+            if not isinstance(change, dict):
+                raise ValueError
+            paper = change.get("paper", layout.get("paper", "A4"))
+            if not isinstance(paper, str) or paper not in PAPER_SIZES:
+                raise ValueError
+            width, height = PAPER_SIZES[paper]
+            section.orientation = WD_ORIENT.LANDSCAPE if width > height else WD_ORIENT.PORTRAIT
+            section.page_width, section.page_height = Mm(width), Mm(height)
+            for side in ("left", "right", "top", "bottom"):
+                v = float(change.get(side, margin))
+                if not 10 <= v <= 40:
+                    raise ValueError
+                setattr(section, side + "_margin", Mm(v))
+            return change
+
+        apply_geometry(doc.sections[0], 1)
         normal = doc.styles["Normal"]
         normal.font.name = (
             "Times New Roman"
@@ -818,24 +839,9 @@ def export(d):
         footer = layout.get("footer", "")
 
         def add_running_fields():
-            overrides = layout.get("sections") or []
-            if not isinstance(overrides, list) or len(overrides) > 200:
-                raise ValueError
             previous = None
             for index, section in enumerate(doc.sections, 1):
-                change = overrides[index - 1] if index <= len(overrides) else {}
-                if not isinstance(change, dict):
-                    raise ValueError
-                paper = change.get("paper", layout.get("paper", "A4"))
-                if paper not in ("A4", "Letter"):
-                    raise ValueError
-                section.page_width = Mm(215.9 if paper == "Letter" else 210)
-                section.page_height = Mm(279.4 if paper == "Letter" else 297)
-                for side in ("left", "right", "top", "bottom"):
-                    v = float(change.get(side, margin))
-                    if not 10 <= v <= 40:
-                        raise ValueError
-                    setattr(section, side + "_margin", Mm(v))
+                change = apply_geometry(section, index)
                 head = change.get("header", header)
                 foot = change.get("footer", footer)
                 if not all(isinstance(x, str) and len(x) <= 500 for x in (head, foot)):
@@ -944,7 +950,8 @@ def export(d):
                         if in_cell:
                             p.add_run().add_break()
                         else:
-                            doc.add_section()
+                            new_section = doc.add_section()
+                            apply_geometry(new_section, len(doc.sections))
                             p = doc.add_paragraph()
                         continue
                     if host.get("data-academic") in annotations:
@@ -1118,11 +1125,14 @@ def export(d):
             if x.name == "table":
                 write_table(doc, x)
             elif x.name == "img":
-                image = doc.add_picture(picture(x), width=Mm(210 - margin * 2))
+                current = doc.sections[-1]
+                width = current.page_width - current.left_margin - current.right_margin
+                height = current.page_height - current.top_margin - current.bottom_margin - Mm(25)
+                image = doc.add_picture(picture(x), width=width)
                 image._inline.docPr.set("descr", x.get("alt", ""))
-                if image.height > Mm(260 - margin * 2):
-                    image.width = int(image.width * Mm(260 - margin * 2) / image.height)
-                    image.height = Mm(260 - margin * 2)
+                if image.height > height:
+                    image.width = int(image.width * height / image.height)
+                    image.height = height
             elif x.name == "hr":
                 doc.add_page_break()
             elif x.name and x.has_attr("data-latex"):

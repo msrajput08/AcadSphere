@@ -215,7 +215,7 @@ function format() {
             select(
               prefix + "paper",
               "Paper",
-              [["", "Document size"], "A4", "Letter"],
+              [["", "Document size"], "A4", "Letter", "A4 Landscape", "Letter Landscape"],
               v.paper,
             ) +
             '<div class="split">' +
@@ -343,7 +343,7 @@ function format() {
           : select(
               "paper",
               "Page size",
-              ["A4", "Letter"],
+              ["A4", "Letter", "A4 Landscape", "Letter Landscape"],
               layout.paper || "A4",
             ) +
             "<small>Use {title}, {page}, {pages}, {section} or {sectionPages} in a running header or footer. Preview to see the numbers.</small>") +
