@@ -1,4 +1,5 @@
 import { solveNetwork } from "./network.js";
+import { nbody } from "./nbody.js";
 // Small, bounded models. All output rows are also available in text and CSV.
 const setting = (name, val, min, max, step = 1) => ({
   name,
@@ -702,15 +703,19 @@ add(
   "binary-star-orbit",
   "Astronomy",
   "Binary Star Orbit Simulator",
-  "Follow two ideal point masses around their shared centre of mass in equal time steps. Increase eccentricity to see the stars move fastest near closest approach. The view is face-on with no external perturbations.",
-  "P² = a³/(m₁ + m₂) in solar units. Solve E − e sin(E) = 2πt/P for the eccentric anomaly E.",
+  "Follow two ideal point masses around their shared centre of mass in equal time steps. Increase eccentricity to see the stars move fastest near closest approach. For a custom system select Many-body, then enter 2–8 rows as mass,x,y,vx,vy separated by semicolons (solar masses, AU, AU/year). The first four controls apply only to the analytic two-star mode. Many-body uses softened planar gravity; collisions and relativistic effects are omitted.",
+  "P² = a³/(m₁ + m₂) in solar units. Solve E − e sin(E) = 2πt/P for the eccentric anomaly E. In Many-body mode, aᵢ = Σ Gmⱼ(rⱼ − rᵢ)/(‖rⱼ − rᵢ‖² + ε²)³⁄² using velocity Verlet, ε = 0.15 AU.",
   [
     setting("First star (solar masses)", 1, 0.1, 8, 0.1),
     setting("Second star (solar masses)", 0.5, 0.1, 8, 0.1),
     setting("Relative semi-major axis (AU)", 3, 0.5, 20, 0.5),
     setting("Eccentricity", 0.45, 0, 0.85, 0.05),
+    { name: "Orbit model", val: 0, choices: ["Analytic binary", "Many-body"] },
+    { name: "Many-body initial states (mass,x,y,vx,vy)", val: "1,-1,0,0,-2.2;1,1,0,0,2.2;0.05,0,3,-5,0" },
+    setting("Many-body duration (yr)", 4, 0.5, 10, 0.5),
   ],
-  (m, n, a, e) => {
+  (m, n, a, e, mode = 0, states, duration) => {
+    if (mode === 1) return nbody(states, duration);
     const period = Math.sqrt(a ** 3 / (m + n));
     const rows = sweep((q) => {
       const M = q * 2 * Math.PI;

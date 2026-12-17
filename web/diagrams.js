@@ -48,6 +48,24 @@ export function illustration(d, i, exporting) {
   let s = "",
     alt = "";
   const [u, v] = d.frames ? d.frames[i].rows[0] : d.rows[i];
+  if (d.visual === "nbody") {
+    const count = d.bodies.length, extent = Math.max(1, ...d.rows.flatMap(row => row.slice(1, 1+2*count).map(Math.abs)));
+    const x = v => 280 + 118*v/extent, y = v => 144 - 118*v/extent;
+    const colors = ["#0a7561","#c04c2c","#4868d6","#a46a03","#9a4eaa","#0085ad","#687407","#ae4370"];
+    s += line(150,144,410,144,grid) + line(280,12,280,276,grid);
+    alt = "Step " + i + ", time " + fmt(u) + " years. ";
+    for (let j=0;j<count;j++) {
+      const k=1+2*j, color=colors[j], row=d.rows[i];
+      for(let step=1;step<=i;step++) {
+        const a=d.rows[step-1], b=d.rows[step];
+        s += line(x(a[k]),y(a[k+1]),x(b[k]),y(b[k+1]),color,1.3);
+      }
+      s += dot(x(row[k]), y(row[k+1]), 4+Math.sqrt(d.bodies[j]), color);
+      s += label(15, 23+j*22, "Body "+(j+1), "start", 13, color);
+      alt += "Body "+(j+1)+" ("+fmt(row[k])+", "+fmt(row[k+1])+") AU. ";
+    }
+    s += label(480, 23, fmt(u)+" yr") + label(480, 46, "±"+fmt(extent)+" AU");
+  }
   if (d.visual === "collision") {
     const [t, x, y, a, b, _, energy] = d.rows[i],
       position = (value) => 280 + (value * 205) / d.spread;

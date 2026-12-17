@@ -589,3 +589,47 @@ console.log(
     "independent two-trait grids, resting energy, phase invariant, optics, algorithm and analytical controls",
   );
 }
+
+ // Independent softened circular solution and multi-body conservation checks.
+{
+  const omega = Math.sqrt(4 * Math.PI ** 2 * 2 / (4 + 0.15 ** 2) ** 1.5);
+  const period = 2 * Math.PI / omega;
+  const simulate = (states, time) =>
+    run("binary-star-orbit", 1, 1, 2, 0, 1, states, time);
+  const circular = simulate(`1,-1,0,0,${-omega};1,1,0,0,${omega}`, period);
+  const last = circular.rows.at(-1);
+  close(last[1], -1, 1e-4);
+  close(last[2], 0, 1e-4);
+  for (const row of circular.rows) {
+    close(row[1]+row[3], 0, 1e-10);
+    close(row[2]+row[4], 0, 1e-10);
+    close(Math.hypot(row[1]-row[3],row[2]-row[4]),2,1e-4);
+  }
+  const states = models["binary-star-orbit"].params[5].val;
+  const system = simulate(states, 4);
+  const [energy, angular, px, py] = system.rows[0].slice(-4);
+  for (const row of system.rows) {
+    assert.ok(row.every(Number.isFinite));
+    assert.equal(row.length, system.labels.length);
+    close(row.at(-3), angular, 1e-9);
+    close(row.at(-2), px, 1e-9);
+    close(row.at(-1), py, 1e-9);
+    assert.ok(Math.abs(row.at(-4)-energy) < 0.01);
+  }
+  for (const i of [0,90,180]) {
+    const svg = illustration(system, i, true);
+    assert.match(svg, /Body 3/);
+    assert.doesNotMatch(svg, /NaN|undefined|Infinity/);
+  }
+  const eight = simulate(Array.from({length:8}, (_,i)=>`0.1,${i},0,0,0`).join(";"),0.5);
+  assert.equal(eight.bodies.length,8);
+  assert.ok(eight.rows.every(row=>row.every(Number.isFinite)));
+  const coincident = simulate("1,0,0,0,0;1,0,0,0,0",0.5);
+  assert.equal(coincident.rows.at(-1)[1],0);
+  for (const bad of ["", "1,0,0,0,0", "1,,0,0,0;1,2,0,0,0",
+    "0,0,0,0,0;1,2,0,0,0", "1,0,0,0,0;1,2,0,0,NaN",
+    "1,0,0,0,0;1,21,0,0,0", "1,0,0,0,0;1,2,0,31,0"])
+    assert.throws(()=>simulate(bad,1));
+  assert.throws(()=>simulate(states,11));
+  console.log("PASS many-body circular solution, conservation, eight-body and input bounds");
+}

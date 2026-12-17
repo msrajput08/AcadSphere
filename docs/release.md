@@ -185,3 +185,7 @@ A separate automated round trip checks a slide containing two images and two tab
 **Owner authorization** covers final naming, prices, recipients, data processing, release to main, indexing and live payments. See the [owner-only checklist](owner-launch.md).
 
 **Independent assessment** should cover scientific and teaching validity, consent and student privacy, brand and dependency rights, security boundaries, assistive technology and actual student, researcher and teacher usability. Production remains closed.
+
+### Custom many-body gravity
+
+The existing binary-star orbit lab retains its analytic Kepler mode and adds an editable 2–8-body planar experiment using velocity Verlet, solar-mass/AU/year units and explicit 0.15 AU softening. The animated trails, coordinate table, CSV and SVG/PNG exports and offline classroom use the shared model. Tests compare a circular orbit to its independent softened-force solution, monitor momentum and angular momentum, and exercise malformed and bounded initial states. The displayed energy error is normalized by initial kinetic plus absolute potential energy and sampled at output frames; it does not establish real-system trajectory accuracy. Close encounters, collisions, three-dimensional orbits, ephemerides and independent scientific validation are outside this model's scope.
