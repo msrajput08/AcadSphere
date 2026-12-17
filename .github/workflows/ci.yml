@@ -103,3 +103,90 @@ jobs:
         env:
           CI_POSTGRES: ${{ job.services.postgres.id }}
         run: bash tests/recovery.sh
+
+  arm64-deployment:
+    # Native standard runner in this public repository; never consume paid runner quota.
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: arm64-ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm native ARM64 host and install recovery tools
+        run: |
+          test "$(uname -m)" = aarch64
+          docker version
+          docker compose version
+          sudo apt-get update -qq
+          sudo apt-get install -y age
+      - name: Build and start the actual staging topology
+        run: |
+          umask 077
+          test ! -e .env
+          {
+            echo APP_ENV=staging
+            echo ORIGIN=https://example.test
+            echo TLS_PROXY=1
+            echo INDEX=0
+            echo "SECRET_KEY=$(openssl rand -hex 48)"
+            echo "PGPASSWORD=$(openssl rand -hex 32)"
+          } > .env
+          docker compose build
+          for service in app converter; do
+            image="$(docker compose images -q "$service" 2>/dev/null || true)"
+            # Compose lists running containers only, so architecture is checked again at runtime.
+            if [ -n "$image" ]; then
+              test "$(docker image inspect --format '{{.Architecture}}' "$image")" = arm64
+            fi
+          done
+          docker compose up -d --no-build --wait --wait-timeout 180
+          for service in app converter db; do
+            image="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q "$service")")"
+            test "$(docker image inspect --format '{{.Architecture}}' "$image")" = arm64
+          done
+          docker compose exec -T app python -c 'import platform; assert platform.machine() == "aarch64"'
+      - name: Exercise PostgreSQL, static routes and private indexing on ARM64
+        run: |
+          headers=(-H 'Host: example.test' -H 'X-Forwarded-Proto: https')
+          url=http://127.0.0.1:8000
+          curl -fsS "${headers[@]}" "$url/health/" | grep -q '"database": "connected"'
+          for path in / /sitemap.xml /robots.txt /classroom/simulations.html /static/dist/app.js /static/dist/app.css; do
+            test "$(curl -sS "${headers[@]}" --output /dev/null -w '%{http_code}' "$url$path")" = 200
+          done
+          curl -fsS "${headers[@]}" "$url/" -o /dev/null -D - | grep -i '^X-Robots-Tag: noindex'
+          docker compose exec -T app python manage.py migrate --check
+          docker compose exec -T app python manage.py makemigrations --check --dry-run
+      - name: Verify native document and collaboration integration tests
+        run: |
+          docker compose exec -T -e APP_ENV=local app python manage.py test academy.test_documents academy.test_live academy.test_projects academy.test_departments
+      - name: Verify isolated ARM64 converter and all packaged OCR languages
+        run: |
+          container="$(docker compose ps -q converter)"
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$container")" = none
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$container")" = true
+          docker compose exec -T -e CONVERT_SOCKET=/srv/convert/study.sock converter python -c 'from academy.convert_service import dispatch; import json; assert b"Hello" in dispatch("import", json.dumps(dict(ext="txt",data="SGVsbG8=")).encode())'
+          docker compose exec -T converter python -c "import runpy;runpy.run_path('tests/scan_languages.py')"
+      - name: Rehearse encrypted backup and restore on ARM64
+        run: |
+          docker compose exec -T app python manage.py shell -c 'from django.contrib.auth import get_user_model; get_user_model().objects.create_user(username="arm-proof", email="arm-proof@example.test")'
+          private="$(mktemp -d)"
+          trap 'rm -rf -- "$private"' EXIT
+          export BACKUP_DIR="$private/out" AGE_RECIPIENT
+          mkdir -m 0700 "$BACKUP_DIR"
+          age-keygen -o "$private/key" 2>/dev/null
+          AGE_RECIPIENT="$(age-keygen -y "$private/key")"
+          archive="$(bash ops/backup.sh)"
+          python3 ops/archive_check.py --all
+          docker compose exec -T db createdb -U study restored_arm
+          age -d -i "$private/key" "$archive/database.age" | docker compose exec -T db pg_restore -U study --no-owner --exit-on-error --single-transaction -d restored_arm
+          query="SELECT count(*) FROM auth_user WHERE username='arm-proof' AND email='arm-proof@example.test'"
+          test "$(docker compose exec -T db psql -XqAt -v ON_ERROR_STOP=1 -U study -d restored_arm -c "$query")" = 1
+      - name: Clean up disposable staging
+        if: always()
+        run: |
+          if [ -f .env ]; then
+            docker compose ps
+            docker compose down --volumes --remove-orphans
+            rm -f .env
+          fi
