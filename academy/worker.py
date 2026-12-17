@@ -1165,9 +1165,14 @@ def export(d):
                                 raise ValueError("Place nested tables directly in their containing cell.")
                             inline.append(deepcopy(block))
                     flush()
-            if t.rows:
-                t.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
-                for cell in t.rows[0].cells:
+            # Repeat explicitly marked, leading complete header rows only.
+            # Word has row-level header semantics, not arbitrary HTML th scopes.
+            for i, row in enumerate(rows):
+                source_cells = [cell for cell in row if cell]
+                if not source_cells or any(cell.name != "th" for cell in source_cells):
+                    break
+                t.rows[i]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+                for cell in t.rows[i].cells:
                     for par in cell.paragraphs:
                         par.paragraph_format.keep_with_next = True
                         for run in par.runs:

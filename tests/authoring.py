@@ -304,6 +304,27 @@ d.save(sys.stdout.buffer)
     )
     print("PASS eight DOCX section edges checked, isolated wrong second right margin")
 
+    # Native, explicitly marked Word table rows are not inferred from position.
+    go(p, "/tools/assignment-requirement-checker/")
+    fixture = python_check("""from docx import Document
+from docx.oxml import OxmlElement
+import sys
+d=Document()
+for marked in (False, True):
+    t=d.add_table(rows=2,cols=2)
+    t.cell(0,0).text="Quantity"
+    t.cell(0,1).text="Unit"
+    t.cell(1,0).text="10"
+    t.cell(1,1).text="m"
+    if marked:
+        t.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+d.save(sys.stdout.buffer)
+""")
+    p.set_input_files("[name=file]", {"name":"headers.docx","mimeType":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","buffer":fixture})
+    for label, status in [("Table 1 header markup", "MANUAL"), ("Table 2 header markup", "PASS")]:
+        expect(p.locator("#findings .item").filter(has_text=label).locator("strong")).to_have_text(status)
+    print("PASS distinct marked and unmarked Word table accessibility findings")
+
     go(p, "/tools/academic-rubric-calculator/")
     p.fill("[name=name]", "Applied optics")
     p.fill("[name=criterion]", "Evidence from the calibration record")

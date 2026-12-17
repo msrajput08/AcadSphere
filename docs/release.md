@@ -205,3 +205,7 @@ Per-section first-page headers/footers and document-wide even-page selection now
 ### Reviewed weighted rubric import
 
 The teacher rubric calculator accepts pasted or converted marking tables with explicit marks or percentage units. It validates decimal weights, totals, duplicates and unsupported rows, and shows the extracted source and proposed criteria before explicit replacement. Existing rows remain untouched until approval. Imported criteria have zero scores and no invented performance levels; assessment remains the teacher's responsibility. Core regression tests cover valid, ambiguous and invalid inputs; authoring browser coverage exercises upload, preview, rejection, approval and manual scoring. Complex multi-level rubric reconstruction and automated evaluation of reasoning remain outside this import.
+
+### Native table header semantics and accessibility findings
+
+Word import reads explicit leading repeated-header row metadata (including false values), instead of guessing from first-row position. Word export marks complete leading header rows only, preserving data-only tables and multiple header rows. PowerPoint import uses its first-row flag. AssignmentReady separately reports detected non-empty table headers and manual checks for absent markup or complex merged/nested relationships. These findings are bounded structural evidence, not an accessibility certification. Two native Word conversion cycles and the browser finding test passed locally along with all 22 document tests.

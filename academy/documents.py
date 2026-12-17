@@ -213,7 +213,18 @@ def office_table(table, slides=False, render_cell=None):
         raise ValueError
     grid = {}
     html = []
+    # Word repeats only the leading contiguous rows explicitly marked tblHeader.
+    # A visually bold first row is not evidence of a semantic header.
+    leading_headers = True
     for y, row in enumerate(rows):
+        if slides:
+            header = y == 0 and bool(table.first_row)
+        else:
+            from docx.oxml.ns import qn
+            prop = row._tr.find("w:trPr/w:tblHeader", row._tr.nsmap)
+            marked = prop is not None and prop.get(qn("w:val"), "1").lower() not in ("0", "false", "off")
+            leading_headers = leading_headers and marked
+            header = leading_headers
         html.append("<tr>")
         for x, cell in enumerate(row.cells):
             if slides:
@@ -229,7 +240,7 @@ def office_table(table, slides=False, render_cell=None):
             attrs = (f' colspan="{w}"' if w > 1 else "") + (
                 f' rowspan="{h}"' if h > 1 else ""
             )
-            tag = "th" if y == 0 else "td"
+            tag = "th" if header else "td"
             html.append(
                 f"<{tag}{attrs}>"
                 + (
@@ -638,3 +649,4 @@ def resolve_slide_choices(slide):
         for item in list(branch):
             alt.addprevious(item)
         alt.getparent().remove(alt)
+

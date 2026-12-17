@@ -349,6 +349,29 @@ function assess(body, r, explicit, rubric = []) {
       images.filter((x) => !x.alt.trim()).length + " images lack alt text",
       "Describe each image and review meaning.",
     );
+  // A header cell indicates markup, not that its text or relationships are meaningful.
+  // A data-only table may be for layout; request review rather than declare failure.
+  if (body.html && !["pdf", "txt", "md"].includes(body.ext)) {
+    const tables = [...doc.querySelectorAll("table")];
+    for (const [index, table] of tables.entries()) {
+      const owned = [...table.querySelectorAll("th,td")].filter(cell => cell.closest("table") === table);
+      const header = owned.filter(cell => cell.tagName === "TH" && cell.textContent.trim());
+      add(
+        "Table " + (index + 1) + " header markup",
+        header.length ? true : null,
+        header.length ? header.length + " non-empty header cells detected" : "No non-empty header cells detected",
+        "If this is a data table, identify its headers in the original document."
+      );
+      if (owned.some(cell => cell.colSpan > 1 || cell.rowSpan > 1 || cell.querySelector("table"))) {
+        add(
+          "Table " + (index + 1) + " complex structure",
+          null,
+          "Merged or nested cells detected",
+          "Check reading order and header-to-data relationships in the original."
+        );
+      }
+    }
+  }
   const masked = body.html ? textOf(body.html, true) : text;
   const sourceText = masked.length === text.length ? masked : text;
   checks.push(...citationChecks(sourceText, body.refs?.length || 0, locate));

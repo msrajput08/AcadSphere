@@ -91,6 +91,33 @@ class DocumentTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             write("docx", table.replace('rowspan="2"', 'rowspan="800"'))
 
+    def test_word_table_header_semantics(self):
+        from bs4 import BeautifulSoup
+        from docx import Document
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+
+        raw = Document()
+        for marked in (False, True):
+            table = raw.add_table(rows=3, cols=1)
+            for i, row in enumerate(table.rows):
+                row.cells[0].text = "Row " + str(i)
+                prop = OxmlElement("w:tblHeader")
+                prop.set(qn("w:val"), "1" if marked and i < 2 else "0")
+                row._tr.get_or_add_trPr().append(prop)
+        binary = io.BytesIO()
+        raw.save(binary)
+        html = load("docx", binary.getvalue())["html"]
+        for _ in range(2):
+            tables = BeautifulSoup(html, "html.parser").find_all("table")
+            self.assertEqual([r.find(["td", "th"]).name for r in tables[0].find_all("tr")], ["td", "td", "td"])
+            self.assertEqual([r.find(["td", "th"]).name for r in tables[1].find_all("tr")], ["th", "th", "td"])
+            result = write("docx", html)
+            doc = Document(io.BytesIO(result))
+            for table, expected in zip(doc.tables, ([False]*3, [True, True, False])):
+                self.assertEqual([r._tr.find("w:trPr/w:tblHeader", r._tr.nsmap) is not None for r in table.rows], expected)
+            html = load("docx", result)["html"]
+
     def test_native_nested_word_tables_and_research_bundle(self):
         from bs4 import BeautifulSoup
         from docx import Document
