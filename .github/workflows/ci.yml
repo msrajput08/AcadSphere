@@ -39,6 +39,7 @@ jobs:
           git diff --exit-code -- docs/dependencies.csv docs/seo-registry.json docs/page-map.csv
           python tests/supply_chain.py
           python tests/scanner.py
+          python tests/oci_backup_test.py
           python tests/traceability.py
           python tests/concurrency.py
           node --check static/checkout.js
@@ -120,6 +121,7 @@ jobs:
           docker compose version
           sudo apt-get update -qq
           sudo apt-get install -y age
+          python3 tests/oci_backup_test.py
       - name: Build and start the actual staging topology
         run: |
           umask 077
