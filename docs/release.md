@@ -209,3 +209,5 @@ The teacher rubric calculator accepts pasted or converted marking tables with ex
 ### Native table header semantics and accessibility findings
 
 Word import reads explicit leading repeated-header row metadata (including false values), instead of guessing from first-row position. Word export marks complete leading header rows only, preserving data-only tables and multiple header rows. PowerPoint import uses its first-row flag. AssignmentReady separately reports detected non-empty table headers and manual checks for absent markup or complex merged/nested relationships. These findings are bounded structural evidence, not an accessibility certification. Two native Word conversion cycles and the browser finding test passed locally along with all 22 document tests.
+
+The editor's Insert and edit menu now includes Toggle first-row headers so authors can repair unmarked imported tables or explicitly remove an incorrect header. The browser test toggles both directions and verifies unchanged cell text.

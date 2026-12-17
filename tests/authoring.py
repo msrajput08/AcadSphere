@@ -188,6 +188,15 @@ with sync_playwright() as w:
     p.click("#buildRows button.primary")
     p.wait_for_selector(".tiptap:has-text('Total marks · 12')")
     assert p.locator(".tiptap tr").count() == 3
+    setbody("<table><tr><td><p>Quantity</p></td><td><p>Unit</p></td></tr><tr><td><p>10</p></td><td><p>m</p></td></tr></table>")
+    p.locator(".tiptap td").first.click()
+    add(25)
+    assert p.locator(".tiptap tr").first.locator("th").count() == 2
+    p.locator(".tiptap th").first.click()
+    add(25)
+    assert p.locator(".tiptap tr").first.locator("td").count() == 2
+    assert p.locator(".tiptap").inner_text().count("Quantity") == 1
+    print("PASS editor can explicitly add and remove first-row header semantics")
     setbody("<p>Methods</p><p>Figure 4. Data</p>")
     p.click("#correctStyle")
     p.check("[name=c0]")

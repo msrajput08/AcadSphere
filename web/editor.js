@@ -1046,6 +1046,7 @@ function insertMenu() {
     "Next section",
     "Suggest replacement",
     "Review changes",
+    "Toggle first-row headers",
   ];
   modal(
     "Insert and edit",
@@ -1061,6 +1062,8 @@ function insertMenu() {
     on(b, () => {
       dialog.close();
       const cmd = () => editor.chain().focus();
+      if (i === 25 && !cmd().toggleHeaderRow().run())
+        toast("Select a cell in the table first.");
       if (i === 20 || i === 21) {
         if (!(i === 20 ? cmd().mergeCells().run() : cmd().splitCell().run()))
           toast(
