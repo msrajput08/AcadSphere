@@ -109,7 +109,7 @@ const rules = (r = {}) =>
     r.format,
   ) +
   "</div>" +
-  '<details><summary>Section word limits</summary><p class="hint">One line per exact marked heading: Heading | minimum | maximum. Example: Abstract | 100 | 250. Counts section paragraphs and nested paragraphs, excluding headings and fenced code.</p>' +
+  '<details><summary>Section word limits</summary><p class="hint">One line per exact marked heading: Heading | minimum | maximum. Example: Abstract | 100 | 250. Counts section text including nested sections, excluding marked headings and fenced code.</p>' +
   field("sectionLimits", "Section word limits", r.sectionLimits || "", "area", 'maxlength="6000" placeholder="Abstract | 100 | 250"') +
   "</details>";
 function scanNotice(body) {
@@ -653,7 +653,7 @@ function checker() {
     extracted.textContent = documents
       .map((d) => [d.name, d.notice, d.text].filter(Boolean).join("\n"))
       .join("\n\n");
-    const { list, conflicts, limited } = compareBriefs(documents);
+    const { list, conflicts, limited, sectionList = [], sectionConflicts = [] } = compareBriefs(documents);
     status.textContent = [
       documents.length +
         " source" +
@@ -693,8 +693,23 @@ function checker() {
             e(String(x.value)) +
             "</button></div>",
         )
-        .join("") || "<small>No clear rules found. Enter them below.</small>";
+        .join("") + sectionList.map((x, i) => '<div class="item"><small>' + e(x.source) + '</small><br><button type="button" data-section-proposal="' + i + '">Apply section limit · ' + e(x.heading) + " · " + x.min + "–" + x.max + " words</button></div>").join("") || "<small>No clear rules found. Enter them below.</small>";
     $("#candidates").onclick = (event) => {
+      const sectionBtn = event.target.closest("[data-section-proposal]");
+      if (sectionBtn) {
+        const x = sectionList[Number(sectionBtn.dataset.sectionProposal)];
+        const input = $("#rules").elements.sectionLimits;
+        try {
+          const added = x.heading + " | " + x.min + " | " + x.max;
+          const next = [input.value.trim(), added].filter(Boolean).join("\n");
+          sectionRules(next); // Never overwrite an existing section rule silently.
+          input.value = next;
+          input.closest("details").open = true;
+          sectionBtn.disabled = true;
+          run();
+        } catch (error) { toast(error.message); }
+        return;
+      }
       const btn = event.target.closest("[data-proposal]");
       if (!btn) return;
       let x = list[+btn.dataset.proposal];

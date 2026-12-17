@@ -1,3 +1,5 @@
+import { sectionBriefs, sectionScope } from "./section-review.js";
+
 // Deliberately conservative. Never silently convert ambiguous prose into a grade.
 function candidates(input) {
   const values = [],
@@ -32,6 +34,7 @@ function candidates(input) {
     // The checker has document-wide word and formatting bounds only.
     // Do not turn a bound for an abstract or an individual answer into a global rule.
     const scoped =
+      sectionScope(s) ||
       /\b(?:abstract|summary|appendix|appendices|each (?:answer|question|section|chapter|paragraph)|per (?:answer|question|section|chapter|paragraph))\b/i.test(
         s,
       );
@@ -299,8 +302,11 @@ export function compareBriefs(documents) {
     conflicts.add("min");
     conflicts.add("max");
   }
+  const sections = sectionBriefs(documents);
   return {
     list: values.filter((item) => !conflicts.has(item.key)).slice(0, 40),
+    sectionList: sections.list,
+    sectionConflicts: sections.conflicts,
     conflicts: Array.from(conflicts),
     limited: false,
   };

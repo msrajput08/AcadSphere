@@ -70,3 +70,41 @@ export function sectionChecks(text, rules) {
     };
   });
 }
+
+// Recognize only explicitly named scopes, not free-form inferred section titles.
+const scopePattern = /^(?:#{1,6}\s+)?(?:(Abstract|Executive summary|Summary|Introduction|Background|Methods?|Methodology|Results|Discussion|Conclusion|Literature review|Appendix|References|Bibliography)\s*:|Section\s+"([^"|\r\n]{1,100})"\s*:)\s*(.*)$/i;
+export const sectionScope = (line) => scopePattern.test(line.trim());
+
+export function sectionBriefs(documents) {
+  const found = new Map();
+  for (const doc of documents) {
+    for (const raw of doc.text.split(/[\n;]+|(?<=\.)\s+/)) {
+      const match = raw.trim().match(scopePattern);
+      if (!match) continue;
+      const heading = match[1] || match[2], key = normalize(heading);
+      const phrase = match[3].trim().replace(/(?<=\d),(?=\d{3}\b)/g, "").replace(/\.$/, "");
+      const range = phrase.match(/^(?:between\s+)?(\d{1,6})\s*(?:[-–—]|to|and)\s*(\d{1,6})\s+words?$/i);
+      const bound = phrase.match(/^(minimum(?: of)?|at least|maximum(?: of)?|at most|no more than|up to|word limit)\s*:?\s*(\d{1,6})\s+words?$/i);
+      if (!range && !bound) continue;
+      const entry = found.get(key) || { heading, lows: new Set(), highs: new Set(), sources: [] };
+      if (range) {
+        entry.lows.add(+range[1]);
+        entry.highs.add(+range[2]);
+      } else {
+        (/^(minimum|at least)/i.test(bound[1]) ? entry.lows : entry.highs).add(+bound[2]);
+      }
+      entry.sources.push((doc.name ? doc.name + " · " : "") + raw.trim().slice(0, 320));
+      found.set(key, entry);
+    }
+  }
+  const list = [], conflicts = [];
+  for (const { heading, lows, highs, sources } of found.values()) {
+    const min = [...lows][0] ?? 0, max = [...highs][0] ?? 999999;
+    if (lows.size > 1 || highs.size > 1 || min > max) {
+      conflicts.push(heading);
+      continue;
+    }
+    list.push({ heading, min, max, source: sources.join(" / ") });
+  }
+  return { list: list.slice(0, 40), conflicts };
+}

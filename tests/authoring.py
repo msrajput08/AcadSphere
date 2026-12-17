@@ -362,6 +362,12 @@ print(" ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(sys.stdin
     assert all(d["name"] in p.inner_text("#candidates") for d in documents)
     p.click("[data-proposal]")
     assert p.input_value("[name=figures]") == "2" and p.input_value("[name=min]") == "0"
+    p.set_input_files("[name=brief]", {"name": "limits.txt", "mimeType": "text/plain", "buffer": b"Abstract: 100 to 250 words. Methods: maximum 500 words."})
+    expect(p.locator("[data-section-proposal]")).to_have_count(2)
+    assert p.input_value("[name=sectionLimits]") == ""
+    p.locator("[data-section-proposal]").first.click()
+    assert p.input_value("[name=sectionLimits]") == "Abstract | 100 | 250"
+    assert p.input_value("[name=min]") == "0"
     shot(p, "multiple-guidelines")
     p.set_input_files("[name=brief]", documents * 3)
     expect(p.locator("#briefStatus")).to_contain_text("at most five")

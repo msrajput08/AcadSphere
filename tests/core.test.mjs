@@ -649,3 +649,19 @@ import { sectionRules, sectionChecks } from "../web/section-review.js";
   assert.throws(() => sectionRules("A | 0 | 1 | extra"));
   console.log("PASS section word limits, Unicode, CRLF, nested headings, ambiguous and invalid rules");
 }
+
+{
+  const result = compareBriefs([
+    { name: "Brief", text: "Methods: 100–200 words. Abstract: maximum 250 words. Introduction: optional 200 words." },
+    { name: "Rubric", text: 'Abstract: at least 100 words. Section "Data quality": 50 to 100 words.' },
+  ]);
+  assert.deepEqual(result.list, []);
+  assert.deepEqual(result.sectionList.map(({heading,min,max}) => [heading,min,max]), [
+    ["Methods",100,200],["Abstract",100,250],["Data quality",50,100],
+  ]);
+  assert.ok(result.sectionList[1].source.includes("Brief") && result.sectionList[1].source.includes("Rubric"));
+  const conflict = compareBriefs([{ text: "Abstract: maximum 200 words\nAbstract: maximum 300 words" }]);
+  assert.deepEqual(conflict.sectionList, []);
+  assert.deepEqual(conflict.sectionConflicts, ["Abstract"]);
+  console.log("PASS opt-in section brief limits, provenance, scope and conflicts");
+}
