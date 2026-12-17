@@ -684,3 +684,31 @@ import { submissionRoster } from "../web/insights.js";
   assert.equal(submissionRoster(task, students, Date.parse(due))[2].status, "missing");
   console.log("PASS submission tracking uses current roster, latest state and first-attempt deadlines");
 }
+
+import { canonicalDoi, stageReferences, duplicateHints } from "../web/reference-identity.js";
+{
+  assert.equal(canonicalDoi(" HTTPS://DOI.ORG/10.1234/ABC%2F7?tracking=1 "), "10.1234/abc/7");
+  assert.equal(canonicalDoi("doi: 10.1234/ABC/7"), "10.1234/abc/7");
+  assert.equal(canonicalDoi("http://dx.doi.org/10.1234/abc"), "10.1234/abc");
+  assert.equal(canonicalDoi("10.1234/with whitespace"), "");
+  assert.equal(canonicalDoi("https://doi.org/10.1234/%ZZ"), "");
+  const base={ title:"Study of motion", issued:{"date-parts":[[2020]]}, author:[{family:"Rao"}] };
+  const refs=[{...base,id:"old",DOI:"https://doi.org/10.1234/A"}];
+  let id=0;
+  const incoming=[
+    {...base,DOI:"doi: 10.1234/a"},
+    {...base,DOI:"10.1234/B",author:[{family:"Shah"}]},
+    {...base,DOI:"",author:[{family:"Das"}]},
+    {...base,DOI:"10.1234/b"},
+  ];
+  const result=stageReferences(refs,incoming,()=>String(++id));
+  assert.equal(result.skipped,2);
+  assert.equal(refs.length,1);
+  assert.deepEqual(result.added.map(r=>r.DOI),["10.1234/b",""]);
+  assert.equal(result.added[0].author[0].family,"Shah");
+  assert.equal(duplicateHints([...refs,...result.added]).size,3);
+  assert.ok(duplicateHints([...refs,{...base,DOI:"10.1234/a"}]).get(0)[0].includes("Same DOI"));
+  assert.throws(()=>stageReferences(refs,[base,{title:" "}],()=>{throw Error("Should not generate ID");}),/needs a title/);
+  assert.equal(duplicateHints([{...base,DOI:"invalid"}]).get(0)[0],"Check DOI syntax");
+  console.log("PASS DOI normalization, duplicate skipping, ambiguous titles retained and atomic validation");
+}

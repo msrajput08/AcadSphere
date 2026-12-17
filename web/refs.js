@@ -1,4 +1,5 @@
 import { Cite, plugins } from "@citation-js/core";
+import { stageReferences, duplicateHints } from "./reference-identity.js";
 import "@citation-js/plugin-csl";
 import "@citation-js/plugin-bibtex";
 import "@citation-js/plugin-ris";
@@ -43,7 +44,7 @@ export function sourceLabels(refs, style = "apa") {
   return labels;
 }
 let style = "apa";
-function draw(refs, insert, initialStyle) {
+function draw(refs, insert, initialStyle, notice = "") {
   if (
     initialStyle &&
     ["apa", "ieee", "mla", "chicago", "harvard1", "vancouver"].includes(
@@ -72,31 +73,22 @@ function draw(refs, insert, initialStyle) {
      ["vancouver", "Vancouver"],
    ],
    style,
- )}<div id="bib"></div>
+ )}
+ <p role="status" id="referenceNotice">${e(notice)}</p><div id="bib"></div>
  ${refs.length ? '<div class="actions"><button class="primary" id="use">' + (insert ? "Insert bibliography" : "Add to report") + '</button><button id="bibtex">BibTeX</button><button id="ris">RIS</button>' + (user && !insert ? '<button id="store">Save collection</button>' : "") + "</div>" : ""}
- <small>Review missing fields and the order of numeric citations before submission. Linked entries update when you change the style or source list.</small><small>Formatting by <a href="https://github.com/Juris-M/citeproc-js" rel="noreferrer">citeproc-js</a> © Frank Bennett, 2009–2019. <a href="https://github.com/citation-style-language/styles" rel="noreferrer">CSL styles</a> under <a href="https://creativecommons.org/licenses/by-sa/3.0/" rel="noreferrer">CC BY-SA 3.0</a>.</small></section></div>`;
+ <small>Repeated DOI records are skipped on import. Similar titles and years are kept for your review, and DOI syntax is not proof of a valid publication. Review missing fields and the order of numeric citations before submission. Linked entries update when you change the style or source list.</small><small>Formatting by <a href="https://github.com/Juris-M/citeproc-js" rel="noreferrer">citeproc-js</a> © Frank Bennett, 2009–2019. <a href="https://github.com/citation-style-language/styles" rel="noreferrer">CSL styles</a> under <a href="https://creativecommons.org/licenses/by-sa/3.0/" rel="noreferrer">CC BY-SA 3.0</a>.</small></section></div>`;
   if (inside) modal("Citations", markup);
   else app.innerHTML = markup;
   function add(list) {
-    let n = 0;
-    for (let r of list) {
-      if (!r.title) throw Error("A record needs a title.");
-      if (
-        refs.some(
-          (old) =>
-            (r.DOI && old.DOI?.toLowerCase() === r.DOI.toLowerCase()) ||
-            (old.title.toLowerCase() === r.title.toLowerCase() &&
-              old.issued?.["date-parts"]?.[0]?.[0] ===
-                r.issued?.["date-parts"]?.[0]?.[0]),
-        )
-      )
-        continue;
-      refs.push({ ...r, id: crypto.randomUUID() });
-      n++;
+    const { added, skipped } = stageReferences(refs, list, () => crypto.randomUUID());
+    if (added.length) {
+      refs.push(...added);
+      sync();
     }
-    if (!n) throw Error("No new references. Check for duplicates.");
-    sync();
-    draw(refs, insert);
+    const message = added.length + " reference" + (added.length === 1 ? "" : "s") +
+      " added. " + skipped + " repeated DOI record" + (skipped === 1 ? "" : "s") +
+      " skipped.";
+    draw(refs, insert, style, message);
   }
   submit("#manual", (d) =>
     add([
@@ -128,6 +120,7 @@ function draw(refs, insert, initialStyle) {
   let cite = new Cite(refs),
     opts = { style, format: "text", lang: "en-US" };
   let bib = cite.format("bibliography", opts).trim();
+  const hints = duplicateHints(refs);
   $("#bib").innerHTML =
     '<div style="white-space:pre-line">' +
     e(bib) +
@@ -138,6 +131,7 @@ function draw(refs, insert, initialStyle) {
           '<div class="item"><small>' +
           e(ref.title) +
           (ref.author?.length && ref.issued ? "" : " · Check author and year") +
+          (hints.has(i) ? " · " + e(hints.get(i).join(" · ")) : "") +
           '</small><div class="actions">' +
           (inside ? '<button data-cite="' + i + '">Cite</button>' : "") +
           '<button data-remove="' +

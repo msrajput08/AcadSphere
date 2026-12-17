@@ -112,6 +112,21 @@ with sync_playwright() as w:
     assert "Missing citation" in p.inner_text(".tiptap")
     assert not errors, errors
     print("PASS synchronized styles, bibliography refresh and missing citation flag")
+    p.click("#cite")
+    for name, doi in [
+        ("Rao", "https://doi.org/10.1234/SYNTHETIC"),
+        ("Shah", "10.1234/other"),
+        ("Rao", "doi: 10.1234/synthetic"),
+    ]:
+        for k, v in dict(family=name, title="Synthetic study", year="2020", doi=doi).items():
+            p.fill("#manual [name=" + k + "]", v)
+        p.click("#manual button")
+    assert p.locator("[data-remove]").count() == 2
+    assert p.locator("#referenceNotice").inner_text() == "0 references added. 1 repeated DOI record skipped."
+    assert "Same title and year" in p.inner_text("#bib")
+    assert "Rao" in p.inner_text("#bib") and "Shah" in p.inner_text("#bib")
+    p.keyboard.press("Escape")
+    print("PASS normalized DOI duplicate skip; ambiguous same-title sources retained")
     go(p, "/tools/assignment-requirement-checker/")
     p.click("#rules summary")
     p.set_input_files(
