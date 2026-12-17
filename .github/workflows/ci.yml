@@ -111,7 +111,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     env:
-      COMPOSE_PROJECT_NAME: arm64-ci
+      COMPOSE_PROJECT_NAME: studelier
     steps:
       - uses: actions/checkout@v4
       - name: Confirm native ARM64 host and install recovery tools
@@ -134,19 +134,8 @@ jobs:
             echo "SECRET_KEY=$(openssl rand -hex 48)"
             echo "PGPASSWORD=$(openssl rand -hex 32)"
           } > .env
-          docker compose build
-          for service in app converter; do
-            image="$(docker compose images -q "$service" 2>/dev/null || true)"
-            # Compose lists running containers only, so architecture is checked again at runtime.
-            if [ -n "$image" ]; then
-              test "$(docker image inspect --format '{{.Architecture}}' "$image")" = arm64
-            fi
-          done
-          docker compose up -d --no-build --wait --wait-timeout 180
-          for service in app converter db; do
-            image="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q "$service")")"
-            test "$(docker image inspect --format '{{.Architecture}}' "$image")" = arm64
-          done
+          bash -n ops/oci_stage.sh
+          bash ops/oci_stage.sh "$(git rev-parse HEAD)"
           docker compose exec -T app python -c 'import platform; assert platform.machine() == "aarch64"'
       - name: Exercise PostgreSQL, static routes and private indexing on ARM64
         run: |
