@@ -433,7 +433,20 @@ def flows(b):
     student.click('[data-act="0"]')
     student.click("#math button")
     student.wait_for_selector(".tiptap .katex")
-    assert export(student, "docx").stat().st_size > 1000
+    student.click("#insert")
+    student.click('[data-act="0"]')
+    student.select_option("#equationExample", label="Matrix")
+    assert student.input_value("#math textarea") == r"\begin{pmatrix}1&2\\3&4\end{pmatrix}"
+    student.wait_for_selector("#preview .katex")
+    student.click("#math button")
+    student.wait_for_selector('.tiptap [data-latex*="pmatrix"]')
+    exported = export(student, "docx")
+    assert exported.stat().st_size > 1000
+    with zipfile.ZipFile(exported) as package:
+        from xml.etree.ElementTree import fromstring
+        math_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+        matrix = next(fromstring(package.read("word/document.xml")).iter(math_ns + "m"))
+        assert len(matrix.findall(math_ns + "mr")) == 2
     print("PASS researcher role, six bibliography styles, citation, table and equation")
     student.click("#check")
     student.wait_for_selector("#findings h3")

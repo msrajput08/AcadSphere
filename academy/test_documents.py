@@ -400,6 +400,65 @@ class NativeSlideEquations(SimpleTestCase):
                         )
                         self.assertIn("equations", " ".join(imported["warnings"]))
 
+    def test_native_matrices_operators_and_accents(self):
+        from html import escape, unescape
+        from defusedxml.ElementTree import fromstring
+        from .documents import OMML
+
+        cases = (
+            (r"\begin{pmatrix}1&2\\3&4\end{pmatrix}", "m"),
+            (r"\begin{bmatrix}x^{2}&\frac{1}{2}\\0&\vec{v}\end{bmatrix}", "m"),
+            (r"\sum_{i=1}^{n}{i^{2}}", "nary"),
+            (r"\int_{0}^{1}{x^{2}}", "nary"),
+            (r"\prod_{i=1}^{n}{i}", "nary"),
+            (r"\hat{x}+\dot{y}+\overline{z}", "acc"),
+        )
+        study = "<h2>Editable equations</h2><p>" + " ".join(
+            f'<span data-type="inline-math" data-latex="{escape(code, quote=True)}"></span>'
+            for code, _ in cases
+        ) + "</p>"
+        for ext in ("docx", "pptx"):
+            body = study
+            for cycle in range(2):
+                with self.subTest(ext=ext, cycle=cycle):
+                    data = write(ext, body, slides=[dict(html=body, notes="Matrix")])
+                    with zipfile.ZipFile(io.BytesIO(data)) as package:
+                        root = fromstring(package.read(
+                            "word/document.xml" if ext == "docx" else "ppt/slides/slide1.xml"
+                        ))
+                    self.assertEqual(len(list(root.iter(OMML + "oMath"))), len(cases))
+                    self.assertEqual(len(list(root.iter(OMML + "m"))), 2)
+                    self.assertEqual(len(list(root.iter(OMML + "mr"))), 4)
+                    self.assertEqual(len(list(root.iter(OMML + "nary"))), 3)
+                    self.assertEqual(len(list(root.iter(OMML + "acc"))), 3)
+                    self.assertEqual(len(list(root.iter(OMML + "bar"))), 1)
+                    body = load(ext, data)["html"]
+                    for code, _ in cases:
+                        self.assertIn(code, unescape(body))
+
+    def test_ambiguous_or_invalid_matrix_and_operator_fall_back(self):
+        from .documents import native_math
+
+        for code in (
+            r"\begin{matrix}1&2\\3\end{matrix}",
+            r"\begin{pmatrix}1\end{bmatrix}",
+            r"\begin{matrix}&2\end{matrix}",
+            r"\begin{matrix}1\\\end{matrix}",
+            r"\begin{matrix}1&2",
+            r"\begin{matrix}" + "&".join("1" for _ in range(13)) + r"\end{matrix}",
+            r"\sum_{i=1}^{n}i",  # No explicit operand group.
+            r"\int_{0}^{1}{}", 
+            r"\sum_{i=1}_{j=1}{i}",
+            r"\begin{cases}a&b\end{cases}",
+        ):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                native_math(code)
+        code = r"\sum_{i=1}^{n}i"
+        source = f'<div data-latex="{code}"></div>'
+        for ext in ("docx", "pptx"):
+            result = load(ext, write(ext, source, slides=[dict(html=source)]))
+            self.assertIn("$" + code + "$", result["html"])
+
     def test_only_equation_and_literal_marker(self):
         source = r'<div data-type="block-math" data-latex="x_{i}^{2}"></div>'
         second = "<p>Literal \ufffc</p><p>Keep \ufffc</p>"

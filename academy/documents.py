@@ -300,8 +300,100 @@ def native_math(latex):
 
     if not 0 < len(latex) <= 1500:
         raise ValueError
-    tokens = re.findall(r"\\[a-zA-Z]+|.", latex, flags=re.S)
+    tokens = re.findall(r"\\\\|\\[a-zA-Z]+|.", latex, flags=re.S)
     pos = 0
+
+    matrix_fences = {"matrix": None, "pmatrix": ("(", ")"), "bmatrix": ("[", "]"),
+                     "vmatrix": ("|", "|"), "Vmatrix": ("‖", "‖")}
+    nary_chars = {r"\sum": "∑", r"\prod": "∏", r"\int": "∫", r"\iint": "∬",
+                  r"\oint": "∮", r"\bigcup": "⋃", r"\bigcap": "⋂"}
+    accents = {r"\hat": "\u0302", r"\tilde": "\u0303", r"\vec": "\u20d7",
+               r"\dot": "\u0307", r"\ddot": "\u0308"}
+
+    def prop(name, value):
+        node = elem(name)
+        node.set(qn("m:val"), value)
+        return node
+
+    def skip_space():
+        nonlocal pos
+        while pos < len(tokens) and tokens[pos].isspace():
+            pos += 1
+
+    def environment():
+        nonlocal pos
+        if tokens[pos : pos + 1] != ["{"]:
+            raise ValueError
+        pos += 1
+        start = pos
+        while pos < len(tokens) and tokens[pos] != "}":
+            pos += 1
+            if pos - start > 12:
+                raise ValueError
+        name = "".join(tokens[start:pos])
+        if pos >= len(tokens) or name not in matrix_fences:
+            raise ValueError
+        pos += 1
+        return name
+
+    def matrix(depth):
+        nonlocal pos
+        name = environment()
+        rows, row = [], []
+        while True:
+            skip_space()
+            cell = expr(depth + 1, stops={"&", r"\\", r"\end"})
+            if not cell or pos >= len(tokens):
+                raise ValueError
+            row.append(elem("e", *cell))
+            if len(row) > 12:
+                raise ValueError
+            stop = tokens[pos]
+            pos += 1
+            if stop == "&":
+                continue
+            if rows and len(rows[0]) != len(row):
+                raise ValueError
+            rows.append(row)
+            if len(rows) > 12:
+                raise ValueError
+            row = []
+            if stop == r"\end":
+                if environment() != name:
+                    raise ValueError
+                break
+        columns = elem("mcs", elem("mc", elem("mcPr",
+                       prop("count", str(len(rows[0]))), prop("mcJc", "center"))))
+        node = elem("m", elem("mPr", columns), *(elem("mr", *r) for r in rows))
+        fences = matrix_fences[name]
+        if fences:
+            node = elem("d", elem("dPr", prop("begChr", fences[0]),
+                                  prop("endChr", fences[1])), elem("e", node))
+        return [node]
+
+    def nary(tok, depth):
+        nonlocal pos
+        scripts = {}
+        skip_space()
+        while pos < len(tokens) and tokens[pos] in ("_", "^"):
+            op = tokens[pos]
+            pos += 1
+            skip_space()
+            if op in scripts:
+                raise ValueError
+            scripts[op] = atom(depth + 1)
+            skip_space()
+        # A braced operand makes the extent of the operator unambiguous.
+        if tokens[pos : pos + 1] != ["{"]:
+            raise ValueError
+        operand = atom(depth + 1)
+        return [elem("nary",
+                     elem("naryPr", prop("chr", nary_chars[tok]),
+                          prop("limLoc", "subSup" if tok in (r"\int", r"\iint", r"\oint") else "undOvr"),
+                          prop("subHide", "0" if "_" in scripts else "1"),
+                          prop("supHide", "0" if "^" in scripts else "1")),
+                     elem("sub", *scripts.get("_", [])),
+                     elem("sup", *scripts.get("^", [])), elem("e", *operand))]
 
     def atom(depth):
         nonlocal pos
@@ -313,6 +405,16 @@ def native_math(latex):
             return expr(depth + 1, "}")
         if tok in ("^", "_", "}", "&", "$", "\\"):
             raise ValueError
+        if tok == r"\begin":
+            return matrix(depth + 1)
+        if tok in nary_chars:
+            return nary(tok, depth + 1)
+        if tok in accents:
+            return [elem("acc", elem("accPr", prop("chr", accents[tok])),
+                         elem("e", *atom(depth + 1)))]
+        if tok in (r"\overline", r"\underline"):
+            return [elem("bar", elem("barPr", prop("pos", "top" if tok == r"\overline" else "bot")),
+                         elem("e", *atom(depth + 1)))]
         if tok == r"\frac":
             return [
                 elem("f", elem("num", *atom(depth + 1)), elem("den", *atom(depth + 1)))
@@ -345,10 +447,12 @@ def native_math(latex):
             tok = symbols[tok[1:]]
         return [run(tok)]
 
-    def expr(depth, group=None):
+    def expr(depth, group=None, stops=None):
         nonlocal pos
         out = []
         while pos < len(tokens):
+            if stops and tokens[pos] in stops:
+                return out
             if tokens[pos] == group:
                 pos += 1
                 if not out:
@@ -380,7 +484,7 @@ def native_math(latex):
                     )
                 ]
             out.extend(base)
-        if group:
+        if group or stops:
             raise ValueError
         return out
 
@@ -397,6 +501,47 @@ def read_math(node):
 
         if key == "t":
             return n.text or ""
+        def setting(container, name, fallback=""):
+            parent = parts.get(container)
+            if parent is not None:
+                child = parent.find(OMML + name)
+                if child is not None:
+                    return child.get(OMML + "val", fallback)
+            return fallback
+
+        def matrix_code(matrix, name):
+            rows = [
+                "&".join(inner(cell) for cell in row if cell.tag == OMML + "e")
+                for row in matrix if row.tag == OMML + "mr"
+            ]
+            return r"\begin{" + name + "}" + r"\\".join(rows) + r"\end{" + name + "}"
+
+        if key == "m":
+            return matrix_code(n, "matrix")
+        if key == "d":
+            begin = setting("dPr", "begChr", "(")
+            end = setting("dPr", "endChr", ")")
+            name = {("(", ")"): "pmatrix", ("[", "]"): "bmatrix",
+                    ("|", "|"): "vmatrix", ("‖", "‖"): "Vmatrix"}.get((begin, end))
+            body = parts.get("e")
+            if name and body is not None and len(body) == 1 and body[0].tag == OMML + "m":
+                return matrix_code(body[0], name)
+            return begin + (inner(body) if body is not None else "") + end
+        if key == "nary" and "e" in parts:
+            symbol = setting("naryPr", "chr", "∫")
+            command = {"∑": r"\sum", "∏": r"\prod", "∫": r"\int", "∬": r"\iint",
+                       "∮": r"\oint", "⋃": r"\bigcup", "⋂": r"\bigcap"}.get(symbol, symbol)
+            for tag, op, hidden in (("sub", "_", "subHide"), ("sup", "^", "supHide")):
+                if tag in parts and len(parts[tag]) and setting("naryPr", hidden) not in ("1", "true", "on"):
+                    command += op + arg(tag)
+            return command + arg("e")
+        if key == "acc" and "e" in parts:
+            command = {"\u0302": r"\hat", "\u0303": r"\tilde", "\u20d7": r"\vec",
+                       "\u0307": r"\dot", "\u0308": r"\ddot"}.get(setting("accPr", "chr", "\u0302"))
+            if command:
+                return command + arg("e")
+        if key == "bar" and "e" in parts:
+            return (r"\underline" if setting("barPr", "pos", "top") == "bot" else r"\overline") + arg("e")
         if key == "f":
             return r"\frac" + arg("num") + arg("den")
         if key == "rad":

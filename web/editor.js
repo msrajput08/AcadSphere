@@ -123,10 +123,21 @@ const defaults = {
   footer: "",
 };
 function startMath(action) {
+  const examples = [
+    ["Pythagorean equation", "x^2+y^2=r^2"],
+    ["Fraction and radical", "\\frac{x^{2}}{\\sqrt{2}}"],
+    ["Matrix", "\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}"],
+    ["Summation", "\\sum_{i=1}^{n}{i^{2}}"],
+    ["Definite integral", "\\int_{0}^{1}{x^{2}}"],
+    ["Vector and accent", "\\vec{v}+\\hat{x}"],
+  ];
   modal(
     "Insert equation",
     form(
       "math",
+      '<label>Equation example<select id="equationExample"><option value="">Choose an example</option>' +
+        examples.map(([label], i) => '<option value="' + i + '">' + e(label) + '</option>').join("") +
+        '</select></label>' +
       field(
         "latex",
         "LaTeX",
@@ -146,6 +157,11 @@ function startMath(action) {
     });
   }
   box.oninput = preview;
+  $("#equationExample").onchange = (ev) => {
+    if (ev.target.value === "") return;
+    box.value = examples[Number(ev.target.value)][1];
+    preview();
+  };
   preview();
   submit("#math", (d) => {
     katex.renderToString(d.latex, { maxSize: 10 });
@@ -1404,7 +1420,7 @@ async function exportFile() {
   const bundle = !slides && user && plans[user.benefit]?.research_export;
   modal(
     "Export a copy",
-    '<p>Use print preview to save a PDF. Word and PowerPoint support fractions, indexed roots and scripts. Check the equations after export. Unsupported TeX and slide title or table equations use source text. Review layout before submitting. PowerPoint splits long slides, images and tables across slides. Notes stay on the first part. The exported deck can have up to 120 slides.</p><div class="actions">' +
+    '<p>Use print preview to save a PDF. Word and PowerPoint support fractions, indexed roots, scripts, bounded matrices, accents and operators with explicitly braced operands. Check the equations after export. Unsupported TeX and slide title or table equations use source text. Review layout before submitting. PowerPoint splits long slides, images and tables across slides. Notes stay on the first part. The exported deck can have up to 120 slides.</p><div class="actions">' +
       (slides
         ? ["pptx", "pdf"]
         : ["docx", "pdf", "md", "txt", "html", ...(bundle ? ["zip"] : [])]
