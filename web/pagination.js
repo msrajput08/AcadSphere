@@ -27,10 +27,12 @@ export async function paginate(layout) {
     ).join(" ");
   host.append(controls, style);
   const sizes = new Set();
-  const region = (index) => {
+  const region = (index, page, first) => {
     const style = layout.sections?.[Number(index) - 1] || {};
-    const header = String(style.header ?? layout.header ?? "");
-    const base = String(style.footer ?? layout.footer ?? "");
+    const prefix = first && style.firstPage === true
+      ? "first" : layout.evenPages === true && page % 2 === 0 ? "even" : "";
+    const header = String((prefix ? style[prefix + "Header"] : undefined) ?? style.header ?? layout.header ?? "");
+    const base = String((prefix ? style[prefix + "Footer"] : undefined) ?? style.footer ?? layout.footer ?? "");
     const size = validPaper(style.paper || paper);
     const padding = ["top", "right", "bottom", "left"]
       .map(
@@ -41,7 +43,7 @@ export async function paginate(layout) {
       .join(" ");
     const footer =
       base +
-      ((header + base).includes("{page}")
+      ((header + base).includes("{page}") || (prefix && Object.hasOwn(style, prefix + "Footer"))
         ? ""
         : (base ? "   ·   " : "") + "{page}");
     return { size, padding, header, footer };
@@ -82,10 +84,12 @@ export async function paginate(layout) {
     pages = 0,
     large = false;
   const newPage = () => {
+    const first = !sheet || Number(sheet.dataset.section) !== section;
     sheet = document.createElement("section");
     sheet.className = "printPage";
     sheet.dataset.section = section;
-    const { size, padding, header, footer } = region(section);
+    sheet.dataset.firstPage = first ? "true" : "false";
+    const { size, padding, header, footer } = region(section, pages + 1, first);
     sizes.add(size);
     const [name, , letter, landscape] = paperSizes[size];
     if (letter) sheet.classList.add("usLetter");
@@ -285,7 +289,7 @@ export async function paginate(layout) {
     pageCounts.set(key, 1 + (pageCounts.get(key) || 0));
   }
   host.querySelectorAll(".printPage").forEach((p, i) => {
-    const { header, footer } = region(p.dataset.section);
+    const { header, footer } = region(p.dataset.section, i + 1, p.dataset.firstPage === "true");
     p.firstChild.textContent = fields(header, i + 1, pages, p.dataset.section);
     p.lastChild.textContent = fields(footer, i + 1, pages, p.dataset.section);
   });

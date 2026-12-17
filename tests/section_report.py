@@ -88,6 +88,56 @@ with sync_playwright() as w:
     assert len(boxes) == 2
     assert abs(float(boxes[0].width) - 595) < 2 and abs(float(boxes[0].height) - 842) < 2
     assert abs(float(boxes[1].width) - 792) < 2 and abs(float(boxes[1].height) - 612) < 2
+    # First-page selection takes priority over parity, including a section
+    # starting on an even page. Explicit empty first footer hides the folio.
+    p.click("#returnToText")
+    six = (
+        "<p>Cover content</p><hr><p>Second content</p><hr><p>Third content</p>"
+        '<p><span data-academic="section">Section break</span>Appendix content</p>'
+        "<hr><p>Fifth content</p><hr><p>Sixth content</p>"
+    )
+    p.locator(".tiptap").evaluate("(el,html)=>el.editor.commands.setContent(html)", six)
+    p.click("#layoutBtn")
+    p.fill("[name=header]", "Regular header {section}")
+    p.fill("[name=footer]", "Regular footer {page}")
+    p.check("[name=evenPages]")
+    p.click("#sectionDetails > summary")
+    p.locator("#sectionDetails details summary").nth(0).click()
+    p.check("[name=section0_firstPage]")
+    p.fill("[name=section0_firstHeader]", "Cover header")
+    p.check("[name=section0_omit_firstFooter]")
+    p.fill("[name=section0_evenHeader]", "Even header")
+    p.fill("[name=section0_evenFooter]", "Even footer {page}")
+    p.locator("#sectionDetails details summary").nth(1).click()
+    p.fill("[name=section1_header]", "")
+    p.check("[name=section1_firstPage]")
+    p.fill("[name=section1_firstHeader]", "Appendix cover")
+    p.fill("[name=section1_firstFooter]", "Appendix start {page}")
+    p.fill("[name=section1_evenHeader]", "Appendix even")
+    p.click("#layout button")
+    p.click("#export")
+    with p.expect_download() as doc:
+        p.click("[data-export=docx]")
+    doc.value.save_as(out / "running-variants.docx")
+    word = Document(out / "running-variants.docx")
+    assert word.settings.odd_and_even_pages_header_footer
+    assert all(s.different_first_page_header_footer for s in word.sections)
+    p.click("#previewPages")
+    p.wait_for_selector("#pageTotal:has-text('6 ')")
+    assert p.locator(".printPage .running").all_text_contents() == [
+        "Cover header", "Even header", "Regular header 1",
+        "Appendix cover", "Regular header 2", "Appendix even",
+    ]
+    assert p.locator(".printPage .folio").all_text_contents() == [
+        "", "Even footer 2", "Regular footer 3", "Appendix start 4",
+        "Regular footer 5", "Regular footer 6",
+    ]
+    p.pdf(path=out / "running-variants.pdf", prefer_css_page_size=True, print_background=True)
+    physical = PdfReader(out / "running-variants.pdf").pages
+    assert len(physical) == 6
+    assert "Cover header" in physical[0].extract_text()
+    assert "Appendix start 4" in physical[3].extract_text()
+    assert "Regular footer 6" in physical[5].extract_text()
     assert not errors, errors
     b.close()
     print(

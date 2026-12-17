@@ -423,6 +423,7 @@ def unpack(ext, data, language="eng"):
         sections = []
         if len(doc.sections) > 200:
             raise ValueError
+        even_pages = bool(doc.settings.odd_and_even_pages_header_footer)
         for i, sec in enumerate(doc.sections):
             values = {
                 side: (
@@ -454,6 +455,22 @@ def unpack(ext, data, language="eng"):
                 defaults = props.copy()
                 base = values["left"] if values["left"] is not None else 25
             section_layout = {k: v for k, v in props.items() if v != defaults[k]}
+            if sec.different_first_page_header_footer:
+                section_layout.update(
+                    firstPage=True,
+                    firstHeader=running_text(sec.first_page_header),
+                    firstFooter=running_text(sec.first_page_footer),
+                )
+            if even_pages:
+                section_layout.update(
+                    evenHeader=running_text(sec.even_page_header),
+                    evenFooter=running_text(sec.even_page_footer),
+                )
+            numbering = sec._sectPr.find(qn("w:pgNumType"))
+            if numbering is not None and numbering.get(qn("w:start")) is not None:
+                warnings.append(
+                    f"Section {i+1} restarts page numbering. Preview uses continuous page numbers."
+                )
             for side, v in values.items():
                 if v is None or v < 10 or v > 40:
                     warnings.append(
@@ -469,6 +486,7 @@ def unpack(ext, data, language="eng"):
             margins=margins,
             layout=dict(
                 **defaults,
+                evenPages=even_pages,
                 sections=sections if any(sections) else [],
                 size=(
                     normal.font.size.pt
@@ -839,6 +857,10 @@ def export(d):
         footer = layout.get("footer", "")
 
         def add_running_fields():
+            even_pages = layout.get("evenPages", False)
+            if not isinstance(even_pages, bool):
+                raise ValueError
+            doc.settings.odd_and_even_pages_header_footer = even_pages
             previous = None
             for index, section in enumerate(doc.sections, 1):
                 change = apply_geometry(section, index)
@@ -864,6 +886,36 @@ def export(d):
                         field.set(qn("w:instr"), "PAGE")
                         para._p.append(field)
                 previous = (head, foot, automatic)
+                first = change.get("firstPage", False)
+                if not isinstance(first, bool):
+                    raise ValueError
+                section.different_first_page_header_footer = first
+                for enabled, prefix, head_part, foot_part in (
+                    (first, "first", section.first_page_header, section.first_page_footer),
+                    (even_pages, "even", section.even_page_header, section.even_page_footer),
+                ):
+                    if not enabled:
+                        continue
+                    special_head = change.get(prefix + "Header", head)
+                    special_foot = change.get(prefix + "Footer", foot)
+                    if not all(isinstance(x, str) and len(x) <= 500 for x in (special_head, special_foot)):
+                        raise ValueError
+                    # A supplied empty variant is deliberately blank. An
+                    # unspecified footer inherits the regular automatic folio.
+                    auto = prefix + "Footer" not in change and "{page}" not in special_head + special_foot
+                    head_part.is_linked_to_previous = False
+                    foot_part.is_linked_to_previous = False
+                    running(head_part.paragraphs[0], special_head, index)
+                    para = foot_part.paragraphs[0]
+                    running(para, special_foot, index)
+                    if auto:
+                        para.add_run(" ")
+                        field = OxmlElement("w:fldSimple")
+                        field.set(qn("w:instr"), "PAGE")
+                        # Explicitly mark the field as dirty so a re-import
+                        # retains the variant's inherited page number.
+                        field.set(qn("w:dirty"), "true")
+                        para._p.append(field)
 
         annotations = {"footnote": [], "endnote": []}
 

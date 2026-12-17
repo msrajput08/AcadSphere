@@ -205,6 +205,56 @@ class DocumentTests(SimpleTestCase):
         for name, value in layout.items():
             self.assertEqual(copy[name], value)
 
+    def test_first_and_even_running_parts_round_trip(self):
+        from docx import Document
+        from docx.oxml.ns import qn
+
+        source = (
+            "<p>Cover</p><hr><p>Even page</p><hr><p>Odd page</p>"
+            '<p><span data-academic="section">Section break</span>Appendix</p>'
+            "<hr><p>Appendix odd</p><hr><p>Appendix even</p>"
+        )
+        layout = dict(
+            header="Regular {section}", footer="Regular page {page}",
+            evenPages=True,
+            sections=[
+                dict(firstPage=True, firstHeader="Cover only", firstFooter="",
+                     evenHeader="Even header", evenFooter="Even page {page}"),
+                dict(firstPage=True, firstHeader="Appendix first {section}",
+                     firstFooter="Appendix start {page}", evenHeader="Appendix even"),
+            ],
+        )
+        for _ in range(2):
+            binary = write("docx", source, layout=layout)
+            word = Document(io.BytesIO(binary))
+            self.assertTrue(word.settings.odd_and_even_pages_header_footer)
+            self.assertEqual(len(word.sections), 2)
+            first, second = word.sections
+            self.assertTrue(first.different_first_page_header_footer)
+            self.assertTrue(second.different_first_page_header_footer)
+            self.assertEqual(first.first_page_header.paragraphs[0].text, "Cover only")
+            self.assertEqual(first.first_page_footer.paragraphs[0].text, "")
+            self.assertFalse(list(first.first_page_footer._element.iter(qn("w:fldSimple"))))
+            self.assertEqual(second.even_page_header.paragraphs[0].text, "Appendix even")
+            self.assertTrue(list(second.first_page_footer._element.iter(qn("w:fldSimple"))))
+            copy = load("docx", binary)
+            self.assertTrue(copy["layout"]["evenPages"])
+            variants = copy["layout"]["sections"]
+            self.assertEqual(variants[0]["firstFooter"], "")
+            self.assertEqual(variants[0]["evenFooter"], "Even page {page}")
+            self.assertEqual(variants[1]["firstHeader"], "Appendix first {section}")
+            self.assertEqual(variants[1]["evenFooter"], "Regular page {page}")
+            layout = dict(copy["layout"], margin=copy["margin"])
+            source = copy["html"]
+
+        for invalid in (
+            {"evenPages": "true"},
+            {"sections": [{"firstPage": "yes"}]},
+            {"sections": [{"firstPage": True, "firstHeader": "x" * 501}]},
+        ):
+            with self.assertRaises(ValueError):
+                write("docx", "<p>Review</p>", layout=invalid)
+
     def test_annotations_in_heading_cells_and_split_sections(self):
         from bs4 import BeautifulSoup
         from docx import Document

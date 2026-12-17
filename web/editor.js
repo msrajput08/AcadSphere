@@ -252,6 +252,22 @@ function format() {
                   " text</label>",
               )
               .join("") +
+            '<label><input type="checkbox" name="' + prefix + 'firstPage" ' +
+            (v.firstPage === true ? "checked" : "") +
+            "> Different first page in this section</label>" +
+            '<fieldset class="stack runningOptions"><legend>First and even page text</legend>' +
+            '<p>Blank fields inherit the regular text unless you select Hide. An explicit variant footer only prints the page number if you include {page}.</p>' +
+            [
+              ["firstHeader", "First page header"],
+              ["firstFooter", "First page footer"],
+              ["evenHeader", "Even page header"],
+              ["evenFooter", "Even page footer"],
+            ].map(([k, label]) =>
+              field(prefix + k, label, v[k] ?? "", "text", 'maxlength="500"') +
+              '<label><input type="checkbox" name="' + prefix + "omit_" + k + '" ' +
+              (v[k] === "" ? "checked" : "") + "> Hide " + label.toLowerCase() + "</label>"
+            ).join("") +
+            "</fieldset>" +
             "</div></details>"
           );
         }).join("") +
@@ -349,6 +365,10 @@ function format() {
             "<small>Use {title}, {page}, {pages}, {section} or {sectionPages} in a running header or footer. Preview to see the numbers.</small>") +
         field("header", "Header", layout.header) +
         field("footer", "Footer", layout.footer) +
+        (slides ? "" :
+          '<label><input type="checkbox" name="evenPages" ' +
+          (layout.evenPages === true ? "checked" : "") +
+          "> Use different even-page headers and footers</label>") +
         sectionForm +
         '<div id="sample" class="panel">Preview of your paragraph spacing and font. Adjust the margins to match your department requirements.</div><label><input name="remember" type="checkbox"> Remember as my default on this device</label>',
       "Apply layout",
@@ -401,6 +421,10 @@ function format() {
             "header",
             "footer",
             "paper",
+            "firstHeader",
+            "firstFooter",
+            "evenHeader",
+            "evenFooter",
           ]) {
             const fieldName = prefix + key;
             if (d[prefix + "omit_" + key]) result[key] = "";
@@ -411,10 +435,13 @@ function format() {
             delete d[fieldName];
             delete d[prefix + "omit_" + key];
           }
+          if (d[prefix + "firstPage"]) result.firstPage = true;
+          delete d[prefix + "firstPage"];
           return result;
         });
         if (!sections.some((s) => Object.keys(s).length)) sections = [];
       }
+      if (!slides) d.evenPages = Boolean(d.evenPages);
       if (removeProfile) {
         if (!profileName?.startsWith("Account · ") || syncProfile)
           throw Error(
@@ -1305,6 +1332,7 @@ async function loadImport() {
           "header",
           "footer",
           "paper",
+          "evenPages",
         ])
           if (a.layout[key] != null) layout[key] = a.layout[key];
         layout.sections = a.layout.sections || [];
