@@ -5,8 +5,11 @@ set -euo pipefail
 [[ $# == 1 && "$1" =~ ^[0-9a-f]{40}$ ]]
 cd "$(git rev-parse --show-toplevel)"
 [[ "$(git rev-parse HEAD)" == "$1" ]]
-git diff --quiet
-git diff --cached --quiet
+[[ -z "$(git status --porcelain --untracked-files=normal)" ]] || {
+    echo "Use a clean reviewed checkout"; exit 1;
+}
+exec 9>"$(git rev-parse --git-path studelier-staging.lock)"
+flock -n 9
 [[ "$(uname -m)" == aarch64 ]] || { echo "Native ARM64 host required"; exit 1; }
 [[ -f .env && ! -L .env && -O .env && "$(stat -c %a .env)" == 600 ]] || {
     echo "Create a private owner-only .env first"; exit 1;
