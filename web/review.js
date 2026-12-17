@@ -8,6 +8,7 @@ import { collectFindings, submissionRoster } from "./insights.js";
 import { sectionRules, sectionChecks } from "./section-review.js";
 import { bands, achievement } from "./bands.js";
 import { compareBriefs } from "./brief.js";
+import { parseWeightedRubric } from "./weighted-rubric.js";
 import { progress } from "./progress.js";
 import {
   $,
@@ -886,12 +887,82 @@ async function rubric() {
   app.innerHTML =
     '<div class="stack">' +
     field("name", "Rubric title", existing?.title || "Assessment rubric") +
+    '<details id="rubricImport" class="panel noprint"><summary>Import weighted criteria</summary><div class="stack">' +
+    '<p>Paste one rubric or extract a copy from a document. Specify marks or percentages. Review the maximums before replacing your existing rows; no grades are awarded.</p>' +
+    scanField("rubricLanguage") +
+    field("rubricSourceFile", "Extract rubric from a document (optional)", "", "file", 'accept=".docx,.pdf,.txt,.md,.html"') +
+    field("rubricSource", "Rubric source text", "", "area", 'maxlength="50000" rows="7" placeholder="Criteria | Marks&#10;Evidence | 10&#10;Reasoning | 20&#10;Total | 30"') +
+    '<button id="previewRubric" type="button">Review extracted criteria</button><div id="rubricImportStatus" role="status"></div><div id="rubricImportPreview"></div><button id="applyRubric" class="primary" type="button" disabled>Replace criteria with reviewed rows</button></div></details>' +
     '<div id="criteria" class="stack"></div><div class="bar"><h2 id="total" aria-live="polite"></h2><div class="actions noprint"><button id="add">Add criterion</button><button id="csv">CSV</button><button id="print">Print / PDF</button>' +
     (user
       ? '<button class="primary" id="save">Save rubric</button>'
       : '<a href="/account/">Sign in to save</a>') +
     "</div></div></div>";
   (existing?.body.rubric || starter).forEach(criterion);
+  let proposed = null, extraction = 0;
+  const resetImport = () => {
+    proposed = null;
+    $("#applyRubric").disabled = true;
+    $("#rubricImportPreview").replaceChildren();
+  };
+  on("[name=rubricSource]", () => {
+    extraction++;
+    resetImport();
+    $("#previewRubric").disabled = false;
+    $("#rubricImportStatus").textContent = "";
+  }, "input");
+  on("[name=rubricSourceFile]", async (event) => {
+    const file = event.target.files[0], generation = ++extraction;
+    resetImport();
+    if (!file) {
+      $("#previewRubric").disabled = false;
+      return;
+    }
+    $("#previewRubric").disabled = true;
+    $("#rubricImportStatus").textContent = "Reading " + file.name + "…";
+    try {
+      const imported = await convert(file, $("[name=rubricLanguage]").value);
+      if (generation !== extraction || !$("#rubricImportStatus")) return;
+      // Preserve cell boundaries: a third rubric column is not a mark.
+      const doc = new DOMParser().parseFromString(clean(imported.html), "text/html");
+      const source = [...doc.body.children].map(el =>
+        el.tagName === "TABLE"
+          ? [...el.rows].map(tr => [...tr.cells].map(cell => cell.textContent.trim()).join(" | ")).join("\n")
+          : (/^H[1-6]$/.test(el.tagName) ? "# " : "") + el.textContent
+      ).join("\n");
+      if (source.length > 50000) throw Error("Extracted text exceeds the import limit. Copy just the relevant rubric.");
+      resetImport();
+      $("[name=rubricSource]").value = source;
+      $("#rubricImportStatus").textContent = "Source ready for review. " + (imported.ocr?.length ? scanNotice(imported) : "");
+    } catch (error) {
+      if (generation === extraction && $("#rubricImportStatus"))
+        $("#rubricImportStatus").textContent = error.message;
+    } finally {
+      if (generation === extraction && $("#previewRubric")) $("#previewRubric").disabled = false;
+    }
+  }, "change");
+  on("#previewRubric", () => {
+    resetImport();
+    try {
+      proposed = parseWeightedRubric($("[name=rubricSource]").value);
+      $("#rubricImportPreview").innerHTML =
+        "<p><strong>" + proposed.criteria.length + " criteria · Total " + proposed.total +
+        (proposed.unit === "percent" ? "%" : " marks") + "</strong></p>" +
+        table(["Criterion", "Maximum"], proposed.criteria.map(row => [row.label, row.max]));
+      $("#rubricImportStatus").textContent = "Check the names and maximums against your source before replacing. Describe performance levels after applying.";
+      $("#applyRubric").disabled = false;
+    } catch (error) {
+      $("#rubricImportStatus").textContent = error.message;
+    }
+  });
+  on("#applyRubric", () => {
+    if (!proposed) return;
+    $("#criteria").replaceChildren();
+    proposed.criteria.forEach(row => criterion({ ...row, score: 0, levels: "" }));
+    total();
+    resetImport();
+    $("#rubricImportStatus").textContent = "Criteria replaced locally. Complete performance levels and save when ready.";
+  });
   total();
   on("#criteria", total, "input");
   on("#add", () => {

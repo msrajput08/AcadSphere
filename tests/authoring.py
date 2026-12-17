@@ -356,6 +356,33 @@ print(" ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(sys.stdin
     print(
         "PASS rubric CSV, spreadsheet-safe text, complete A4 PDF and invalid score rejection"
     )
+    go(p, "/tools/academic-rubric-calculator/")
+    p.click("#rubricImport summary")
+    p.fill("[name=rubricSource]", "Rubric:\nEvidence 60%\nReasoning 50%")
+    p.click("#previewRubric")
+    expect(p.locator("#rubricImportStatus")).to_contain_text("declared total")
+    assert p.locator("#applyRubric").is_disabled()
+    assert p.input_value("[name=criterion]") == "Evidence"
+    p.set_input_files(
+        "[name=rubricSourceFile]",
+        {"name": "assessment.txt", "mimeType": "text/plain",
+         "buffer": b"Criteria | Marks\nEvidence | 12\nReasoning | 18\nTotal | 30"},
+    )
+    expect(p.locator("#rubricImportStatus")).to_contain_text("Source ready")
+    p.click("#previewRubric")
+    expect(p.locator("#rubricImportPreview")).to_contain_text("Total 30 marks")
+    assert p.locator("#criteria fieldset").count() == 1
+    p.click("#applyRubric")
+    assert p.locator("#criteria fieldset").count() == 2
+    assert p.locator("[name=weight]").evaluate_all("els=>els.map(el=>el.value)") == ["12", "18"]
+    assert p.locator("[name=levels]").evaluate_all("els=>els.map(el=>el.value)") == ["", ""]
+    assert p.locator("[name=points]").evaluate_all("els=>els.map(el=>el.value)") == ["0", "0"]
+    p.locator("[name=levels]").first.fill("Evidence quality")
+    p.locator("[name=levels]").last.fill("Reasoning quality")
+    p.locator("[name=points]").first.fill("6")
+    p.locator("[name=points]").last.fill("12")
+    expect(p.locator("#total")).to_contain_text("18.00 / 30")
+    print("PASS reviewed weighted rubric import, preserved old rows before approval and manual scores")
     go(p, "/tools/assignment-requirement-checker/")
     p.locator("#rules summary").first.click()
     p.select_option("[name=briefLanguage]", "hin")

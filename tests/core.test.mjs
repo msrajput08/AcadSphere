@@ -712,3 +712,29 @@ import { canonicalDoi, stageReferences, duplicateHints } from "../web/reference-
   assert.equal(duplicateHints([{...base,DOI:"invalid"}]).get(0)[0],"Check DOI syntax");
   console.log("PASS DOI normalization, duplicate skipping, ambiguous titles retained and atomic validation");
 }
+import { parseWeightedRubric } from "../web/weighted-rubric.js";
+{
+  const absolute = parseWeightedRubric("Rubric:\nCriterion | Maximum marks\nEvidence | 2.5\nReasoning | 3.25\nTotal | 5.75");
+  assert.deepEqual(absolute.criteria, [{label:"Evidence",max:2.5},{label:"Reasoning",max:3.25}]);
+  assert.equal(absolute.total,5.75);
+  assert.equal(absolute.unit,"marks");
+  const weighted = parseWeightedRubric("Marking rubric:\nModel choice: 33.33%\nResidual error: 66.67%");
+  assert.equal(weighted.total,100);
+  assert.equal(weighted.unit,"percent");
+  assert.equal(parseWeightedRubric("Rubric out of 12\nEvidence 5 marks\nReasoning 7 marks").total,12);
+  for (const input of [
+    "Rubric:\nEvidence 5\nReasoning 7",
+    "Rubric:\nEvidence 60%\nReasoning 50%",
+    "Criteria | Marks\nEvidence | 5\nReasoning | 4\nTotal | 10",
+    "Criteria | Marks\nEvidence | 5\n evidence | 4",
+    "Criteria | Marks\nEvidence | 5\nReasoning | 4%",
+    "Criteria | Marks\nEvidence | 5\nChoose one | 4",
+    "Criteria | Marks\nEvidence | 5\nCorrection | -4",
+    "Criteria | Marks\nEvidence | 5\nReasoning | 4\n\nExtra | 2",
+    "Criteria | Marks\nEvidence | clear | 5\nReasoning | 4",
+    "Rubric:\nEvidence 4 marks\nReasoning 6 marks\nRubric:\nEvidence 5 marks\nReasoning 5 marks",
+    "Criteria | Marks\n"+Array.from({length:61},(_,i)=>"Criterion "+i+" | 1").join("\n"),
+    "x".repeat(50001),
+  ]) assert.throws(() => parseWeightedRubric(input), undefined, input);
+  console.log("PASS weighted rubric totals, explicit units, review limits and ambiguous-source rejection");
+}
