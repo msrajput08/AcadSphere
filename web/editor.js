@@ -1257,7 +1257,7 @@ function insertMenu() {
 async function loadImport() {
   ask(
     "Import a working copy",
-    "<p>Extract text and simple tables. Layout, equations, media and comments can be lost. Select a language for up to eight scanned pages per PDF. Check symbols and numbers. Keep your original.</p>" +
+    "<p>Extract text and tables, including DOCX grids nested up to four levels. Layout, unsupported equations, media and comments can be lost. Select a language for up to eight scanned pages per PDF. Check symbols and numbers. Keep your original.</p>" +
       field(
         "file",
         "File up to 4.5 MB",
@@ -1420,7 +1420,7 @@ async function exportFile() {
   const bundle = !slides && user && plans[user.benefit]?.research_export;
   modal(
     "Export a copy",
-    '<p>Use print preview to save a PDF. Word and PowerPoint support fractions, indexed roots, scripts, bounded matrices, accents and operators with explicitly braced operands. Check the equations after export. Unsupported TeX and slide title or table equations use source text. Review layout before submitting. PowerPoint splits long slides, images and tables across slides. Notes stay on the first part. The exported deck can have up to 120 slides.</p><div class="actions">' +
+    '<p>Use print preview to save a PDF. Word and PowerPoint support fractions, indexed roots, scripts, bounded matrices, accents and operators with explicitly braced operands. Check the equations after export. Unsupported TeX and slide title or table equations use source text. Review layout before submitting. Word preserves bounded nested tables; use Word rather than PowerPoint for nested grids. PowerPoint splits long slides, images and tables across slides. Notes stay on the first part. The exported deck can have up to 120 slides.</p><div class="actions">' +
       (slides
         ? ["pptx", "pdf"]
         : ["docx", "pdf", "md", "txt", "html", ...(bundle ? ["zip"] : [])]

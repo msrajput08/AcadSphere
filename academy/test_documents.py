@@ -91,6 +91,71 @@ class DocumentTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             write("docx", table.replace('rowspan="2"', 'rowspan="800"'))
 
+    def test_native_nested_word_tables_and_research_bundle(self):
+        from bs4 import BeautifulSoup
+        from docx import Document
+
+        html = (
+            '<table><thead><tr><th colspan="2"><p>Outer header</p></th></tr></thead>'
+            '<tbody><tr><td><p>Before inner <strong>bold</strong></p>'
+            '<table><tr><th colspan="2"><p>Inner header</p></th></tr>'
+            '<tr><td rowspan="2"><p>Inner label</p></td>'
+            '<td><p>Value <span data-latex="x^2"></span></p></td></tr>'
+            '<tr><td><p>Second value</p></td></tr></table>'
+            '<p>After inner</p></td><td><p>Outer value</p></td></tr></tbody></table>'
+        )
+        for _ in range(2):
+            binary = write("docx", html)
+            doc = Document(io.BytesIO(binary))
+            self.assertEqual(len(doc.tables), 1)
+            cell = doc.tables[0].cell(1, 0)
+            self.assertEqual(
+                [p.text for p in cell.paragraphs], ["Before inner bold", "After inner"]
+            )
+            self.assertEqual(len(cell.tables), 1)
+            self.assertEqual(cell.tables[0].cell(1, 0).text, "Inner label")
+            self.assertEqual(cell.tables[0].cell(2, 0).text, "Inner label")
+            with zipfile.ZipFile(io.BytesIO(binary)) as archive:
+                self.assertIn(b"<m:sSup>", archive.read("word/document.xml"))
+            html = load("docx", binary)["html"]
+            parsed = BeautifulSoup(html, "html.parser")
+            self.assertEqual(len(parsed.find_all("table")), 2)
+            outer_cell = parsed.find("table").find_all("tr", recursive=False)[1].td
+            self.assertEqual([x.name for x in outer_cell.find_all(recursive=False)],
+                             ["p", "table", "p"])
+            self.assertEqual(outer_cell.find("strong").get_text(), "bold")
+            self.assertEqual(html.count("Inner label"), 1)
+            self.assertEqual(len(parsed.select('[data-latex="x^{2}"]')), 1)
+
+        with zipfile.ZipFile(io.BytesIO(write("zip", html))) as archive:
+            tables = json.loads(archive.read("tables.json"))
+            self.assertEqual(len(tables), 2)
+            self.assertEqual(tables[1]["parent_table"], 0)
+            self.assertEqual(tables[1]["parent_cell"], [1, 0])
+            self.assertNotIn("Inner label", tables[0]["rows"][1][0])
+            self.assertIn("Inner label", tables[1]["rows"][1][0])
+
+        # A third-party Word file also imports natively. The conversion cap
+        # applies both to imported DOCX and to app-generated DOCX.
+        doc = Document()
+        outer = doc.add_table(rows=1, cols=1)
+        inner = outer.cell(0, 0).add_table(rows=1, cols=1)
+        inner.cell(0, 0).text = "Imported grid"
+        output = io.BytesIO()
+        doc.save(output)
+        self.assertEqual(load("docx", output.getvalue())["html"].count("<table>"), 2)
+        nested = "<p>Deep</p>"
+        for _ in range(5):
+            nested = "<table><tr><td>" + nested + "</td></tr></table>"
+        with self.assertRaises(ValueError):
+            write("docx", nested)
+        for _ in range(3):
+            inner = inner.cell(0, 0).add_table(rows=1, cols=1)
+        output = io.BytesIO()
+        doc.save(output)
+        with self.assertRaises(ValueError):
+            load("docx", output.getvalue())
+
     def test_revision_equation_and_section_round_trip(self):
         html = r"""<h1 data-anchor="m">Methods</h1><p>See <span data-target="m" data-academic="reference">Methods</span></p>
         <p><span data-academic="revision" data-target="prior" data-note="corrected">prior → corrected</span></p>

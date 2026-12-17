@@ -361,19 +361,24 @@ def unpack(ext, data, language="eng"):
             out.extend(media)
             return "".join(out)
 
-        def read_cell(cell):
-            if cell.tables and "Nested tables are flattened." not in warnings:
-                warnings.append("Nested tables are flattened.")
-            return "".join(
-                (
-                    read_paragraph(p)
-                    if hasattr(p, "_p")
-                    else "<p>"
-                    + e("\n".join(t.text or "" for t in p._tbl.iter(qn("w:t"))))
-                    + "</p>"
+        table_count = table_cells = 0
+
+        def read_table(table, depth=1):
+            nonlocal table_count, table_cells
+            table_count += 1
+            table_cells += len(table.rows) * len(table.columns)
+            if depth > 4 or table_count > 100 or table_cells > 12000:
+                raise ValueError("Document table nesting or size exceeds the conversion limit.")
+
+            def read_cell(cell):
+                return "".join(
+                    read_paragraph(part)
+                    if hasattr(part, "_p")
+                    else read_table(part, depth + 1)
+                    for part in cell.iter_inner_content()
                 )
-                for p in cell.iter_inner_content()
-            )
+
+            return office_table(table, render_cell=read_cell)
 
         # Preserve list structure for the built-in Word paragraph styles.
         # Custom numbering definitions still need review.
@@ -386,7 +391,7 @@ def unpack(ext, data, language="eng"):
         for part in doc.iter_inner_content():
             if isinstance(part, Table):
                 close_to(0)
-                out.append(office_table(part, render_cell=read_cell))
+                out.append(read_table(part))
                 continue
             style = re.fullmatch(r"List (Number|Bullet)(?: ([23]))?", part.style.name)
             if not style:
@@ -679,8 +684,21 @@ def research_bundle(d):
     for obj in document.find_all("table"):
         if len(tables) >= 100:
             raise ValueError
-        rows, merges = table_grid(obj)
-        tables.append({"rows": rows, "merged_cells": merges})
+        rows, merges = table_grid(obj, allow_nested=True)
+        entry = {"rows": rows, "merged_cells": merges}
+        parent = obj.find_parent("table")
+        if parent is not None:
+            entry["parent_table"] = next(
+                index for index, table in enumerate(document.find_all("table"))
+                if table is parent
+            )
+            parent_rows, _ = table_grid(parent, rich=True)
+            container = obj.find_parent(["td", "th"])
+            entry["parent_cell"] = next(
+                [i, j] for i, row in enumerate(parent_rows)
+                for j, cell in enumerate(row) if cell is container
+            )
+        tables.append(entry)
     contents["tables.json"] = json.dumps(
         tables, ensure_ascii=False, allow_nan=False, indent=2
     ).encode()
@@ -693,7 +711,7 @@ def research_bundle(d):
         "title": str(d["title"])[:255],
         "linkedSources": len(refs),
         "tables": len(tables),
-        "scope": "Tables are extracted cell text. Merged rectangles use zero-based row and column indices. References include linked records only. Review equations, fields and layout against the original.",
+        "scope": "Tables are extracted cell text. Merged rectangles and nested parent cells use zero-based row and column indices; parent_table indexes this table list. References include linked records only. Review equations, fields and layout against the original.",
         "files": {
             k: {"bytes": len(v), "sha256": hashlib.sha256(v).hexdigest()}
             for k, v in contents.items()
@@ -1027,36 +1045,78 @@ def export(d):
                         wrapper.append(item)
                         write_text(current, wrapper)
 
+        table_count = table_cells = 0
+
+        def write_table(container, node, depth=1):
+            from copy import deepcopy
+
+            nonlocal table_count, table_cells
+            rows, merges = table_grid(node, rich=True)
+            cols = len(rows[0])
+            table_count += 1
+            table_cells += len(rows) * cols
+            if depth > 4 or table_count > 100 or table_cells > 12000:
+                raise ValueError("Document table nesting or size exceeds the conversion limit.")
+            t = container.add_table(rows=len(rows), cols=cols)
+            t.style = "Table Grid"
+            cells = t._cells
+            for r, c, rr, cc in merges:
+                cells[r * cols + c].merge(cells[rr * cols + cc])
+            cells = t._cells
+            for i, row in enumerate(rows):
+                for j, value in enumerate(row):
+                    if not value:
+                        continue
+                    cell = cells[i * cols + j]
+                    pending = cell.paragraphs[0]
+                    inline = s.new_tag("span")
+
+                    def paragraph():
+                        nonlocal pending
+                        p = pending if pending is not None else cell.add_paragraph()
+                        pending = None
+                        return p
+
+                    def flush():
+                        nonlocal inline
+                        if inline.contents:
+                            write_text(paragraph(), inline, in_cell=True)
+                            inline = s.new_tag("span")
+
+                    for block in value.children:
+                        if block.name == "table":
+                            flush()
+                            write_table(cell, block, depth + 1)
+                            # Word requires a paragraph as the final cell child.
+                            # Reuse it for the next block rather than adding blanks.
+                            pending = cell.paragraphs[-1]
+                        elif block.name and block.has_attr("data-latex"):
+                            flush()
+                            equation(paragraph(), block["data-latex"])
+                        elif block.name in ("p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre"):
+                            if block.find("table"):
+                                raise ValueError("Place nested tables directly in their containing cell.")
+                            flush()
+                            dest = paragraph()
+                            if re.fullmatch("h[1-6]", block.name):
+                                dest.style = "Heading " + block.name[1]
+                            write_text(dest, block, in_cell=True)
+                        elif str(block).strip() or (not block.name and inline.contents):
+                            if block.name and block.find("table"):
+                                raise ValueError("Place nested tables directly in their containing cell.")
+                            inline.append(deepcopy(block))
+                    flush()
+            if t.rows:
+                t.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+                for cell in t.rows[0].cells:
+                    for par in cell.paragraphs:
+                        par.paragraph_format.keep_with_next = True
+                        for run in par.runs:
+                            run.bold = True
+
         for x in s.children:
             if x.name == "table":
-                rows, merges = table_grid(x, rich=True)
-                t = doc.add_table(rows=len(rows), cols=len(rows[0]))
-                t.style = "Table Grid"
-                cells = t._cells
-                for i, row in enumerate(rows):
-                    for j, value in enumerate(row):
-                        if not value:
-                            continue
-                        cell = cells[i * len(row) + j]
-                        blocks = value.find_all("p", recursive=False)
-                        # Tiptap emits paragraphs. A raw cell may also mix text and blocks.
-                        if not blocks or any(
-                            child.name != "p" and str(child).strip()
-                            for child in value.children
-                        ):
-                            blocks = [value]
-                        for index, block in enumerate(blocks):
-                            dest = cell.add_paragraph() if index else cell.paragraphs[0]
-                            write_text(dest, block, in_cell=True)
-                for r, c, rr, cc in merges:
-                    cells[r * len(rows[0]) + c].merge(cells[rr * len(rows[0]) + cc])
-                if t.rows:
-                    t.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
-                    for cell in t.rows[0].cells:
-                        for par in cell.paragraphs:
-                            par.paragraph_format.keep_with_next = True
-                            for run in par.runs:
-                                run.bold = True
+                write_table(doc, x)
             elif x.name == "img":
                 image = doc.add_picture(picture(x), width=Mm(210 - margin * 2))
                 image._inline.docPr.set("descr", x.get("alt", ""))

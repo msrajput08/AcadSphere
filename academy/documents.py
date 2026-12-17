@@ -243,9 +243,16 @@ def office_table(table, slides=False, render_cell=None):
     return "<table>" + "".join(html) + "</table>"
 
 
-def table_grid(obj, rich=False):
-    rows = obj.find_all("tr")
-    if obj.find("table") or not 1 <= len(rows) <= 500:
+def table_grid(obj, rich=False, allow_nested=False):
+    # Only rows owned by this table. A child table is not part of its
+    # parent's grid, even when it contains its own header or merged cells.
+    rows = []
+    for child in obj.children:
+        if child.name == "tr":
+            rows.append(child)
+        elif child.name in ("thead", "tbody", "tfoot"):
+            rows.extend(child.find_all("tr", recursive=False))
+    if (obj.find("table") and not (rich or allow_nested)) or not 1 <= len(rows) <= 500:
         raise ValueError
     placed = {}
     merges = []
@@ -268,6 +275,15 @@ def table_grid(obj, rich=False):
                 placed[i, j] = cell
                 j += w
                 continue
+            # A research bundle extracts nested grids separately. Do not
+            # duplicate descendant cell text in the containing cell.
+            if allow_nested and cell.find("table"):
+                from copy import deepcopy
+
+                cell = deepcopy(cell)
+                for inner in cell.find_all("table", recursive=True):
+                    if inner.parent is not None:
+                        inner.decompose()
             for br in cell.find_all("br"):
                 br.replace_with("\n")
             placed[i, j] = cell.get_text(" ", strip=True)
