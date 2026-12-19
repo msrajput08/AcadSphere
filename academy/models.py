@@ -534,3 +534,21 @@ class CatalogRevision(Record):
                 else item["example"] + " " + self.guidance
             )
         return result
+
+
+class AccountMail(Record):
+    """One short-lived delivery intent per account and purpose. No token or body."""
+
+    user = owner()
+    purpose = m.CharField(max_length=8, choices=[("verify", "Verification"), ("reset", "Reset")])
+    binding = m.CharField(max_length=64)
+    due = m.DateTimeField(db_index=True)
+    expires = m.DateTimeField(db_index=True)
+    attempts = m.PositiveSmallIntegerField(default=0)
+    lease = m.UUIDField(null=True, editable=False)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(fields=("user", "purpose"), name="one_account_mail"),
+            m.CheckConstraint(condition=m.Q(purpose__in=["verify", "reset"]), name="account_mail_purpose"),
+        ]

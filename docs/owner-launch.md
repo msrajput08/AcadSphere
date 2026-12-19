@@ -11,6 +11,8 @@
 
 ## Private staging credentials
 
+- [ ] Verify the approved host with [the service checks](operations.md#account-delivery-and-service-checks--20-december-2026). Exercise recovery in an isolated copy with outbound delivery stopped, and verify receipt in a controlled inbox before admitting users. A successful local SMTP test is separate from the worker on the deployed host.
+
 - [ ] For any private account test, supply only dedicated synthetic inbox addresses in EVALUATION_USERS, comma-separated. Empty closes ordinary access outside development. Restart app processes after changes. Confirm an excluded test identity cannot sign in and a removed member loses access on its next request. Leave personal data out. No purchase is required for local checks.
 - [ ] Confirm UNVERIFIED_DAYS (default 14) and the existing retention windows. Approve a recovery location separate from the app, operator and alert recipient before accepting durable data. Require a successful encrypted restore and an observed failure alert on that host. This requires existing resources or separately authorized funding. Never attach a payment method under this budget.
 - [ ] For a sandbox signing secret rotation only, place the outgoing value in PADDLE_WEBHOOK_PREVIOUS_SECRET and its UTC Unix expiry in PADDLE_WEBHOOK_PREVIOUS_UNTIL with at most 24 hours remaining. Confirm the new key is active and the old key stops working by the deadline, then remove both previous settings. Leave both empty otherwise. Sandbox credentials only, no live charges.

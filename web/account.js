@@ -129,6 +129,9 @@ async function profile() {
           "</div>",
       )
       .join("") +
+    (sessions.items.some((item) => !item.current)
+      ? '<button id="revokeOthers">Sign out other devices</button>'
+      : "") +
     '<button id="delete" class="warn">Delete account</button></div></div>';
   on(
     "#analytics",
@@ -187,6 +190,23 @@ async function profile() {
       profile();
     }),
   );
+  on("#revokeOthers", () => {
+    modal(
+      "Sign out other devices?",
+      form(
+        "revokeConfirm",
+        "<p>This device will stay signed in. Save changes on your other devices first.</p>" +
+          field("password", "Current password", "", "password", 'required autocomplete="current-password"'),
+        "Sign out other devices",
+      ),
+    );
+    submit("#revokeConfirm", async (d) => {
+      await auth("revoke_others", d);
+      dialog.close();
+      await profile();
+      toast("Other devices signed out.");
+    });
+  });
   on("#delete", () => {
     modal(
       "Permanently delete account?",

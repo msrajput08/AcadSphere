@@ -49,10 +49,11 @@ print("Private staging configuration accepted")
 '
 docker compose build
 docker compose up -d --no-build --wait --wait-timeout 180
-for service in app converter db; do
+for service in app converter db mail_worker; do
     image="$(docker inspect --format '{{.Image}}' "$(docker compose ps -q "$service")")"
     test "$(docker image inspect --format '{{.Architecture}}' "$image")" = arm64
 done
 docker compose exec -T app python manage.py migrate --check
+docker compose exec -T app python manage.py check_services
 docker compose exec -T -e CONVERT_SOCKET=/srv/convert/study.sock converter python -c 'from academy.convert_service import dispatch; import json; assert b"Hello" in dispatch("import", json.dumps(dict(ext="txt",data="SGVsbG8=")).encode())'
 echo "Private staging started. No public launch, DNS, live mail or payments authorized."

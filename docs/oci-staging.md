@@ -41,7 +41,10 @@ of actual OCI capacity, network ingress, email, DNS, or storage access.
    converter and absence of an existing project database; it starts the
    disposable-first-install topology using Compose. If a database already exists,
    stop: use the backup and upgrade procedure in [operations](operations.md).
-   It never destroys existing volumes or configures external ingress.
+   It verifies the native mail worker, its database heartbeat, migrations and
+   a real import through the application socket. It never destroys existing
+   volumes or configures external ingress. For subsequent commands in this
+   checkout use `export COMPOSE_PROJECT_NAME=studelier` in the operator shell.
 5. Validate health, an authorized synthetic workflow, encrypted recovery, TLS
    and staff access before allowing any external participant. Do not infer
    real production capacity from GitHub's ARM runner. Keep INDEX=0 and live

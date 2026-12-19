@@ -4,6 +4,10 @@
 
 **Decision — hold commercial launch.** This is an internal evaluation build with synthetic users. No live application URL, production payments, public indexing, real enrolments, release to main or purchases. The [baseline](https://github.com/msrajput08/AcadSphere/commit/ab631ade353c748e6e44c48fb20cdbc1af305ca1) and [earlier passing continuation](https://github.com/msrajput08/AcadSphere/actions/runs/49225988463) are historical checks. Match the latest run to the head SHA in the delivery message. The report is versioned before the run and cannot certify its own future result.
 
+## Account reliability · 20 December 2026
+
+[Account regression tests](../academy/test_account_mail.py) cover queued activation, password recovery, abandoned work, duplicate requests, expired links, transport failures, stale recipients and device revocation. The [browser scenario](../tests/browser.py) signs into two independent contexts and revokes the desktop session from a narrow mobile viewport. [Service probes](../academy/test_readiness.py) exercise a real text conversion, missing job records, alert privacy and backup age. Run the [deployment checks](operations.md) on the intended host before admitting any user. These tests use synthetic accounts and cannot establish production delivery or a working public host.
+
 ## Integrated retest · 16 December
 
 The [runtime correction](https://github.com/msrajput08/AcadSphere/actions/runs/49739583825) passed 25 steps after the earlier image lacked libtesseract5. All six scanned fixtures were recognized in a read-only container without network access. This is a packaging test with short synthetic labels. Check the latest run on the branch for the final set of tests.

@@ -1,6 +1,7 @@
 """Aggregate only records the operator has permission to inspect."""
 
 from datetime import timedelta
+from django.conf import settings
 from django.db import connection
 from django.db.models import Sum, Q, Count, TextField
 from django.db.models.functions import Cast, Length
@@ -14,6 +15,7 @@ from .models import (
     Event,
     Institution,
     Maintenance,
+    AccountMail,
 )
 
 
@@ -32,23 +34,53 @@ def run_maintenance(job, action):
 def job_health(instant):
     jobs = Maintenance.objects.in_bulk()
     results = []
-    for name, title, limit in [
+    schedule = [
         ("monitor", "Alert checks", timedelta(minutes=15)),
         ("retention", "Retention", timedelta(hours=26)),
-    ]:
+    ]
+    if settings.ACCOUNT_MAIL_QUEUED:
+        schedule.append(("account_mail", "Account email worker", timedelta(minutes=3)))
+    if settings.APP_ENV == "production":
+        schedule.extend(
+            [
+                ("archive", "Latest verified local backup", timedelta(hours=26)),
+                ("services", "Database and conversion probe", timedelta(minutes=15)),
+            ]
+        )
+    for name, title, limit in schedule:
         item = jobs.get(name)
         if not item:
             state = "No run recorded"
         elif item.failed:
             state = "Failed"
-        elif instant - item.finished > limit:
+        elif not -timedelta(seconds=5) <= instant - item.finished <= limit:
             state = "Overdue"
         else:
             state = "On schedule"
         results.append(
-            dict(title=title, state=state, at=item.finished if item else None)
+            dict(
+                name=name, title=title, state=state, at=item.finished if item else None
+            )
         )
     return results
+
+
+def mail_health(instant):
+    if not settings.ACCOUNT_MAIL_QUEUED:
+        return None
+    stats = AccountMail.objects.aggregate(
+        pending=Count("id"),
+        retrying=Count("id", filter=Q(attempts__gt=0)),
+        overdue=Count(
+            "id",
+            filter=Q(due__lt=instant - timedelta(minutes=5)) | Q(expires__lte=instant),
+        ),
+    )
+    stats["lost"] = Operation.objects.filter(
+        created__gte=instant - timedelta(minutes=15),
+        code__in=["mail.failed", "mail.expired"],
+    ).count()
+    return stats
 
 
 def warnings_since(instant):
@@ -117,6 +149,7 @@ def overview(operator):
         health = dict(
             connected=connected,
             jobs=job_health(now()),
+            mail=mail_health(now()),
             sandbox=sandbox,
             alerts=bool(os.getenv("ALERT_EMAIL")),
             **warnings_since(now())

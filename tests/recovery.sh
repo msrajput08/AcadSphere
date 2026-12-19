@@ -10,7 +10,7 @@ docker exec "$CI_POSTGRES" pg_dump --format=custom --no-owner -U study study |
     docker exec -i "$CI_POSTGRES" pg_restore -U study --no-owner --exit-on-error --single-transaction -d restored
 
 # Compare all persisted rows in user-owned content tables including bodies and link permissions.
-for table in auth_user academy_member academy_course academy_course_students academy_task academy_submission academy_file academy_revision academy_comment academy_institution academy_seat academy_resource academy_operation academy_editbatch; do
+for table in auth_user academy_member academy_course academy_course_students academy_task academy_submission academy_file academy_revision academy_comment academy_institution academy_seat academy_resource academy_operation academy_editbatch academy_accountmail; do
     SQL="SELECT row_to_json(t) FROM $table AS t ORDER BY id"
     baseline="$(docker exec "$CI_POSTGRES" psql -XqAt -v ON_ERROR_STOP=1 -U study -d study -c "$SQL" | sha256sum)"
     restored="$(docker exec "$CI_POSTGRES" psql -XqAt -v ON_ERROR_STOP=1 -U study -d restored -c "$SQL" | sha256sum)"
@@ -30,6 +30,7 @@ AGE_RECIPIENT="$(age-keygen -y "$private/key")"
 if AGE_RECIPIENT=invalid bash ops/backup.sh; then exit 1; fi
 archive="$(bash ops/backup.sh)"
 python ops/archive_check.py --all
+test "$(python ops/archive_check.py --timestamp)" = "${archive##*study-}"
 (cd "$archive" && sha256sum -c SHA256SUMS)
 test "$(stat -c %a "$archive/database.age")" = 600
 head -c 150 "$archive/database.age" >"$private/damaged.age"

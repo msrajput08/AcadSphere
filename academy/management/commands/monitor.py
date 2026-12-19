@@ -6,7 +6,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.core.mail import send_mail
 from django.core.validators import validate_email
-from academy.operations import run_maintenance, warnings_since
+from academy.operations import run_maintenance, warnings_since, job_health, mail_health
 from django.core.exceptions import ValidationError
 from django.utils.timezone import now
 from academy.models import Operation, Rate
@@ -28,8 +28,23 @@ class Command(BaseCommand):
         stats = warnings_since(instant)
         failures, limits, denials = stats["failures"], stats["limits"], stats["denials"]
         text = f"Last 15 minutes UTC · server errors {failures}, limit warnings {limits}, access denials {denials}."
+        queue = mail_health(instant)
+        incident = False
+        if queue:
+            stale = [
+                job["name"]
+                for job in job_health(instant)
+                if job["name"] != "monitor"
+                and job["state"] != "On schedule"
+                and (job["name"] != "retention" or settings.APP_ENV == "production")
+            ]
+            text += (
+                f" Mail awaiting delivery {queue['pending']}, overdue {queue['overdue']}, "
+                f"expired or failed {queue['lost']}. Jobs needing attention: {', '.join(stale) or 'none'}."
+            )
+            incident = bool(stale or queue["overdue"] or queue["lost"])
         self.stdout.write(text)
-        if not send or (failures < 3 and limits < 5 and denials < 12):
+        if not send or (not incident and failures < 3 and limits < 5 and denials < 12):
             return
         receiver = os.getenv("ALERT_EMAIL", "")
         if not receiver:

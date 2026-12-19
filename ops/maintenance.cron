@@ -1,6 +1,8 @@
 # Install under the dedicated host operator after approving retention and destinations.
 # Set BACKUP_DIR and AGE_RECIPIENT in the operator crontab. Configure alerts for failed jobs.
+COMPOSE_PROJECT_NAME=studelier
 17 1 * * * cd /opt/studyquire && bash ops/backup.sh
 47 1 * * * cd /opt/studyquire && docker compose exec -T app python manage.py retention --apply
 */5 * * * * cd /opt/studyquire && docker compose exec -T app python manage.py monitor --send
-32 2 * * * cd /opt/studyquire && python3 ops/archive_check.py
+32 * * * * cd /opt/studyquire && bash ops/check_archive.sh
+*/5 * * * * cd /opt/studyquire && docker compose exec -T app python manage.py check_services --record

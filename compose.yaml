@@ -1,5 +1,6 @@
 services:
   db:
+    restart: unless-stopped
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: study
@@ -14,6 +15,7 @@ services:
       timeout: 5s
   converter:
     build: .
+    restart: unless-stopped
     command: ["python", "academy/convert_service.py"]
     network_mode: none
     read_only: true
@@ -30,6 +32,7 @@ services:
       retries: 10
   app:
     build: .
+    restart: unless-stopped
     env_file: .env
     environment:
       PGHOST: db
@@ -50,6 +53,31 @@ services:
       interval: 30s
       retries: 3
       timeout: 8s
+  mail_worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PGHOST: db
+      PADDLE_SANDBOX_KEY: ""
+      PADDLE_CLIENT_TOKEN: ""
+      PADDLE_WEBHOOK_SECRET: ""
+      PADDLE_WEBHOOK_PREVIOUS_SECRET: ""
+      SOCIAL_GITHUB_SECRET: ""
+    depends_on:
+      app:
+        condition: service_healthy
+    command: ["python", "manage.py", "deliver_account_mail", "--send", "--watch"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 32
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "check_services", "--worker-only"]
+      interval: 20s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
 volumes:
   database:
   conversions:

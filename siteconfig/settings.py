@@ -19,7 +19,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 import os, secrets
 
 env = os.environ.get
-DEBUG = env("APP_ENV", "local") == "local"
+APP_ENV = env("APP_ENV", "local")
+if APP_ENV not in {"local", "staging", "production"}:
+    raise ValueError("Unknown APP_ENV")
+DEBUG = APP_ENV == "local"
 # Preview environments are private by default. No wildcard signup.
 EVALUATION_USERS = (
     None
@@ -207,3 +210,7 @@ elif not DEBUG:
 # Optional social sign-in for accounts linked after local email verification.
 SOCIAL_GITHUB_ID = env("SOCIAL_GITHUB_ID", "")
 SOCIAL_GITHUB_SECRET = env("SOCIAL_GITHUB_SECRET", "")
+
+# Keep local file-based signup deterministic. Only the separate worker talks to
+# the SMTP relay for account emails in staging and production.
+ACCOUNT_MAIL_QUEUED = not DEBUG

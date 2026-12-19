@@ -2,7 +2,7 @@ from django.contrib.auth import login, logout, authenticate, update_session_auth
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator as tokens
 from django.conf import settings
-from django.core.mail import send_mail
+from .account_mail import request_mail
 from django.core.validators import validate_email
 from django.contrib.sessions.models import Session
 from django.utils.timezone import now
@@ -53,6 +53,16 @@ def check_evaluator(email):
         )
 
 
+def end_sessions(user, keep=None):
+    devices = Device.objects.filter(user=user)
+    if keep:
+        devices = devices.exclude(key=keep)
+    Session.objects.filter(pk__in=devices.values("key")).delete()
+    devices.delete()
+    if not keep:
+        AccountMail.objects.filter(user=user).delete()
+
+
 def sign_in(r, u):
     check_evaluator(u.email)
     require(u.is_active and not u.is_staff and not u.is_superuser)
@@ -76,12 +86,15 @@ def auth(r, d):
 
         return begin(r, op, pw)
     if op == "logout":
+        if u.is_authenticated:
+            Device.objects.filter(user=u, key=r.session.session_key).delete()
         logout(r)
         return {}
     if op == "verify" or op == "reset":
         u = User.objects.select_for_update().get(id=int(d["uid"]))
         require(not u.is_staff and not u.is_superuser)
         check_evaluator(u.email)
+        require(not Member.objects.filter(user=u, suspended=True).exists())
         require(tokens.check_token(u, d["token"]), "Link expired or already used.")
         if op == "reset":
             require(u.is_active)
@@ -91,6 +104,9 @@ def auth(r, d):
             ):
                 Operation.objects.create(code="github.reset", actor=u)
             u.set_password(pw)
+            end_sessions(u)
+            if r.user.is_authenticated and r.user.pk == u.pk:
+                logout(r)
         else:
             require(not u.is_active and u.member.awaiting_activation)
             u.member.awaiting_activation = False
@@ -99,6 +115,7 @@ def auth(r, d):
             u.set_password(pw)
             u.is_active = True
         u.save()
+        AccountMail.objects.filter(user=u).delete()
         return {"message": "You can now sign in."}
     if op in ("register", "login", "forgot"):
         email = field(d, "email", 150).lower()
@@ -138,14 +155,7 @@ def auth(r, d):
             )
         ):
             path = "reset" if u.is_active else "verify"
-            link = f"{settings.ORIGIN}/{path}/#{u.pk}/{tokens.make_token(u)}"
-            send_mail(
-                "StudyQuire • " + path,
-                "Open this link within one hour. Ignore this message if you did not request it.\n"
-                + link,
-                settings.DEFAULT_FROM_EMAIL,
-                [email],
-            )
+            request_mail(u, path)
         return {
             "message": "If eligible, check your email for a link valid for one hour."
         }
@@ -179,13 +189,20 @@ def auth(r, d):
         device = Device.objects.get(pk=d["id"], user=u)
         Session.objects.filter(pk=device.key).delete()
         device.delete()
-    elif op == "password" or op == "delete":
+    elif op in ("password", "delete", "revoke_others"):
+        # Serialize password changes with resets and check against the latest hash.
+        u = User.objects.select_for_update().get(pk=u.pk)
         require(u.check_password(pw), "Current password required.")
+        if op == "revoke_others":
+            require(bool(r.session.session_key))
+            end_sessions(u, keep=r.session.session_key)
+            return {}
         if op == "password":
             validate_password(d["new"], u)
             u.set_password(d["new"])
-            u.save()
+            u.save(update_fields=["password"])
             update_session_auth_hash(r, u)
+            end_sessions(u)
             Device.objects.create(
                 user=u,
                 key=r.session.session_key,

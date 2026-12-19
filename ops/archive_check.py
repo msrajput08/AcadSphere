@@ -45,7 +45,7 @@ def inspect(folder):
         raise ValueError("archive checksum mismatch")
 
 
-def verify(root, now, hours=26, all_archives=False):
+def verify(root, now, hours=26, all_archives=False, timestamp=False):
     owned(root, True)
     if not 1 <= hours <= 168:
         raise ValueError("invalid maximum age")
@@ -61,6 +61,8 @@ def verify(root, now, hours=26, all_archives=False):
         raise ValueError("archive stale or clock invalid")
     for path in archives if all_archives else archives[:1]:
         inspect(path)
+    if timestamp:
+        return created.strftime("%Y%m%dT%H%M%SZ")
     return len(archives) if all_archives else 1
 
 
@@ -68,6 +70,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--all", action="store_true", help="also check older archives")
     parser.add_argument("--hours", type=int, default=26)
+    parser.add_argument("--timestamp", action="store_true")
     args = parser.parse_args()
     try:
         count = verify(
@@ -75,6 +78,7 @@ if __name__ == "__main__":
             datetime.now(timezone.utc),
             args.hours,
             args.all,
+            args.timestamp,
         )
     except (KeyError, OSError, ValueError) as exc:
         # OSError may include private filenames. Only expose fixed reason classes.
@@ -88,4 +92,4 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
         sys.exit(1)
-    print("Backup freshness and encrypted checksums passed", count)
+    print(count if args.timestamp else f"Backup freshness and encrypted checksums passed {count}")

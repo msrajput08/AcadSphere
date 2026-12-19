@@ -38,7 +38,7 @@ def shot(p, name):
     p.screenshot(path=out / (name + ".png"))
 
 
-def register(browser, role):
+def register(browser, role, check_devices=False):
     p = browser.new_page(viewport={"width": 1366, "height": 960})
     setup(p)
     addr = uuid.uuid4().hex[:10] + "@example.test"
@@ -65,6 +65,27 @@ def register(browser, role):
     p.click("#auth button")
     p.wait_for_url("**/workspace/")
     p.wait_for_selector("#items")
+    if check_devices:
+        second = browser.new_page(viewport={"width": 390, "height": 844})
+        setup(second)
+        go(second, "/account/")
+        second.fill("[name=email]", addr)
+        second.fill("[name=password]", pw)
+        second.click("#auth button")
+        second.wait_for_url("**/workspace/")
+        go(second, "/account/")
+        second.click("#revokeOthers")
+        second.fill("#revokeConfirm [name=password]", pw)
+        second.click("#revokeConfirm button")
+        second.wait_for_selector("#message:has-text('Other devices signed out')")
+        assert second.locator("[data-revoke]").count() == 0
+        assert "This session" in second.inner_text("#app")
+        go(p, "/account/")
+        p.wait_for_selector("#auth [name=email]")
+        p.close()
+        go(second, "/workspace/")
+        second.wait_for_selector("#items")
+        return second
     return p
 
 
@@ -483,6 +504,11 @@ def flows(b):
     student.wait_for_selector("[data-remove]")
     assert "Newton" in student.inner_text("#bib")
     print("PASS BibTeX to RIS to BibTeX, account storage and reopen")
+    import subprocess, sys
+
+    subprocess.run([sys.executable, "tests/quota_window.py", "9"], check=True)
+    register(b, "student", check_devices=True)
+    print("PASS mobile device revocation and previous browser signed out")
     assert not errors, errors
 
 

@@ -3,6 +3,7 @@ from django.utils.timezone import now
 from django.contrib.sessions.models import Session
 from django.conf import settings
 from academy.models import (
+    AccountMail,
     Cursor,
     Device,
     Rate,
@@ -58,6 +59,7 @@ class Command(BaseCommand):
                 )
                 pending.filter(pk__in=ids).delete()
         policy = [
+            (AccountMail, "expires", 3600),
             (Session, "expire_date", 0),
             (Rate, "expires", 0),
             (SignInAttempt, "expires", 0),
