@@ -1,3 +1,4 @@
+import { deadlineProposals } from "./deadline.js";
 import { sectionBriefs, sectionScope } from "./section-review.js";
 
 // Deliberately conservative. Never silently convert ambiguous prose into a grade.
@@ -303,8 +304,12 @@ export function compareBriefs(documents) {
     conflicts.add("max");
   }
   const sections = sectionBriefs(documents);
+  const deadline = deadlineProposals(documents);
+  if (deadline.proposal) values.push(deadline.proposal);
+  if (deadline.conflict) conflicts.add("deadline");
   return {
     list: values.filter((item) => !conflicts.has(item.key)).slice(0, 40),
+    deadlineUnclear: !!deadline.unclear,
     sectionList: sections.list,
     sectionConflicts: sections.conflicts,
     conflicts: Array.from(conflicts),

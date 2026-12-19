@@ -487,3 +487,36 @@ print(" ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(sys.stdin
     print(
         "PASS multi-line headings, question paper and rubric proposals with author–date evidence navigation"
     )
+    go(p, "/tools/assignment-requirement-checker/")
+    p.locator("#rules summary").first.click()
+    p.fill("[name=work]", "# Methods\nThese results shows a increase. We recieved samples.")
+    p.set_input_files("[name=brief]", {
+        "name":"zoned.txt","mimeType":"text/plain",
+        "buffer":b"Deadline: 5 Mar 2090 at 5:00 PM +05:30. Methods: maximum 100 words. Minimum 10 words.",
+    })
+    deadline = p.locator("[data-proposal]").filter(has_text="deadline")
+    expect(deadline).to_have_count(1)
+    assert p.input_value("[name=deadline]") == ""
+    deadline.click()
+    assert p.input_value("[name=deadline]") == "2090-03-05T11:30:00.000Z"
+    p.locator("[data-section-proposal]").click()
+    assert "Methods" in p.input_value("[name=sectionLimits]")
+    expect(p.locator("#findings")).to_contain_text("Time remains")
+    with p.expect_download() as event:
+        p.click("[data-deadline-export]")
+    calendar = event.value.path().read_text()
+    assert "DTSTART:20900305T113000Z" in calendar
+    assert "samples" not in calendar and "zoned.txt" not in calendar
+    for label,sample in [("Check subject and verb","results shows"),("Check article","a increase"),("Check spelling","recieved")]:
+        p.locator("#findings .item").filter(has_text=label).locator("[data-jump]").click()
+        assert p.locator("[name=work]").evaluate("el=>el.value.slice(el.selectionStart,el.selectionEnd)") == sample
+    p.fill("[name=deadline]","2020-03-05 11:30 UTC")
+    p.click("#rules button.primary")
+    expect(p.locator("#findings")).to_contain_text("Deadline reached")
+    assert not p.locator("[data-deadline-export]").count()
+    p.fill("[name=deadline]", "2027-03-05 17:00")
+    p.click("#rules button.primary")
+    expect(p.locator("#findings")).to_contain_text("Confirm the date")
+    assert not p.locator("[data-deadline-export]").count()
+    assert not errors, errors
+    print("PASS mixed deadlines and sections, calendar download and precise writing suggestions")

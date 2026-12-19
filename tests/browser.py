@@ -266,6 +266,7 @@ def flows(b):
     student.click("[data-submit]")
     student.click("#preflight")
     student.wait_for_selector("#findings h3")
+    assert "Time remains" in student.locator("#findings .item").filter(has_text="Submission deadline").inner_text()
     assert "MANUAL" in student.locator("#findings .item").filter(has_text="Rubric · Evidence").inner_text()
     assert "PASS" in student.locator("#findings .item").filter(has_text="Section word count: Method").inner_text()
     excerpt = student.locator("#findings .item").filter(has_text="Rubric · Evidence").locator(".evidenceExcerpt")

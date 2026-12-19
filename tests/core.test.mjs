@@ -738,3 +738,54 @@ import { parseWeightedRubric } from "../web/weighted-rubric.js";
   ]) assert.throws(() => parseWeightedRubric(input), undefined, input);
   console.log("PASS weighted rubric totals, explicit units, review limits and ambiguous-source rejection");
 }
+
+import { deadlineCheck, parseDeadline } from "../web/deadline.js";
+import { writingChecks } from "../web/writing.js";
+import { lineLocator as writingPosition } from "../web/evidence.js";
+{
+  const instant = "2028-02-29T18:00:00.000Z";
+  for (const value of ["29 February 2028 at 11:30 pm +05:30", "Feb 29, 2028 6:00 PM UTC", "2028-02-29T13:00-0500", "2028-03-01 00:00 UTC+0600", instant]) {
+    assert.equal(parseDeadline(value),instant);
+  }
+  for (const value of ["2027-02-29T14:00Z","2027-13-01 00:00 UTC","2027-06-31 17:00Z",
+    "12/03/2027 12:00Z","2027-05-01T09:00","Jun 2 2027 00:05 PM UTC",
+    "2027-01-01 24:00Z","2027-01-01 13:70Z","2027-01-01 10:30 IST",
+    "2027-01-01 08:30+14:01","2027-01-01 08:30-00:00","2027-01-01 08:30+02:66"]) {
+    assert.equal(parseDeadline(value),null);
+  }
+  const first = {name:"Brief",text:"Submission deadline: Feb 29, 2028 6:00 PM UTC."};
+  const duplicate = {name:"Rubric",text:"Submit by 2028-02-29 23:30 +0530"};
+  const mixed = compareBriefs([first,duplicate,{text:"Methods: maximum 200 words."}]);
+  assert.equal(mixed.list.length,1);
+  assert.equal(mixed.list[0].value,instant);
+  assert.match(mixed.list[0].source,/Brief.*Rubric/);
+  assert.equal(mixed.sectionList[0].max,200);
+  const conflict=compareBriefs([first,{text:"Due date: 2028-02-28 23:30 +0530"}]);
+  assert.deepEqual(conflict.conflicts,["deadline"]);
+  assert.equal(conflict.list.length,0);
+  for (const other of [{...duplicate, notice:"OCR"}, {text:"Due on 4/5/2027"},{text:"Deadline: Friday"}]) {
+    const result=compareBriefs([first,other]);
+    assert.equal(result.deadlineUnclear,true);
+    assert.equal(result.list.length,0);
+  }
+  for (const text of ["Example: due 2028-02-29 12:00Z", "Optional deadline: 2028-02-29 12:00Z", "Not due 2028-02-29 12:00Z"])
+    assert.equal(proposals(text).length,0);
+  assert.equal(deadlineCheck(instant,Date.parse(instant)).status,"issue");
+  assert.match(deadlineCheck(instant,Date.parse(instant)-1).evidence,/within 24/);
+  assert.match(deadlineCheck(instant,Date.parse(instant)-86400001).evidence,/Time remains/);
+  assert.equal(deadlineCheck("tomorrow").due,undefined);
+  console.log("PASS exact zoned deadlines, leap days, provenance, time boundaries and withheld ambiguous dates");
+}
+{
+  const draft = "नमस्ते 🌍\r\nThese results shows a increase.\nWe recieved the the report.\n`teh` https://example.test/teh\n~~~js\nteh\n~~~\nTEH abc@teh.edu";
+  const checks = writingChecks(draft,writingPosition(draft));
+  assert.deepEqual(checks.map(x=>draft.slice(x.position.start,x.position.end)),
+    ["results shows","a increase","recieved","the the"]);
+  assert.ok(checks.every(x=>x.status==="manual"));
+  assert.equal(checks[0].position.line,2);
+  assert.equal(checks[2].position.line,3);
+  assert.match(checks[2].evidence,/received/);
+  const many="we teh ".repeat(4000);
+  assert.equal(writingChecks(many,writingPosition(many)).length,81);
+  console.log("PASS English writing prompts, code and URL exclusions, multilingual offsets and bounded review");
+}

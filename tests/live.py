@@ -92,8 +92,29 @@ with sync_playwright() as w:
     )
     c.context.set_offline(False)
     c.reload()
-    c.click("#rescue")
+    c.wait_for_selector("#rescue")
+    # A second interruption before the first recovery is resolved used to
+    # overwrite the only held copy. Both must remain private and recoverable.
+    c.context.set_offline(True)
+    c.locator(".tiptap").evaluate(
+        "el=>el.editor.commands.insertContentAt(1,'Second interrupted edit ')"
+    )
+    c.wait_for_function("()=>Object.keys(sessionStorage).filter(k=>k.startsWith('recover:')).length===2")
+    c.evaluate(
+        "()=>{const before=window.fetch;window.fetch=(...args)=>String(args[0]).includes('/api/sync')?new Promise(()=>{}):before(...args)}"
+    )
+    c.context.set_offline(False)
+    c.reload()
+    c.wait_for_selector("#rescue")
+    held = c.evaluate("""()=>Object.keys(sessionStorage).filter(k=>k.startsWith("recover:")).map(k=>JSON.parse(sessionStorage.getItem(k)).body.html)""")
+    assert len(held) == 2 and any("Second interrupted edit" in x for x in held) and any("Recovered text" in x for x in held)
+    for remaining in [1, 0]:
+        with c.expect_response(lambda res: res.url.endswith("/api/files") and res.request.post_data_json.get("action") == "create") as saved:
+            c.click("#rescue")
+        assert saved.value.ok
+        c.wait_for_function("n=>Object.keys(sessionStorage).filter(k=>k.startsWith('recover:')).length===n",arg=remaining)
     c.wait_for_selector("#rescue", state="detached")
+    assert "Second interrupted edit" not in a.inner_text(".tiptap")
     assert "Recovered text" not in a.inner_text(".tiptap")
     print("PASS disconnected edit rebase and private recovery after reload")
     # A response lost after commit must neither duplicate text nor reject

@@ -1,3 +1,6 @@
+import { writingChecks } from "./writing.js";
+import { calendarText } from "./agenda.js";
+import { deadlineCheck } from "./deadline.js";
 import {
   questionEvidence,
   citationChecks,
@@ -32,6 +35,7 @@ import {
   toast,
   table,
   csv,
+  download,
   e,
   catalog,
   query,
@@ -432,30 +436,11 @@ function assess(body, r, explicit, rubric = []) {
           "Check title, authors and year against the original.",
         );
     }
-  for (const match of text.matchAll(
-    /Missing target|Missing citation|\b(?:teh|recieve|seperate|occured|adress)\b/gi,
-  )) {
-    const broken = /^Missing/.test(match[0]);
-    add(
-      broken ? "Unresolved field" : "Check spelling",
-      null,
-      match[0],
-      broken
-        ? "Check the target or replace the field."
-        : "Review this word in context.",
-    );
+  for (const match of sourceText.matchAll(/Missing target|Missing citation/gi)) {
+    add("Unresolved field", null, match[0], "Check the target or replace the field.");
     checks.at(-1).position = locate(match.index, match[0].length);
   }
-  const repeated = text.match(/\b([A-Za-z]+)\s+\1\b/i);
-  if (repeated)
-    add(
-      "Possible repeated word",
-      null,
-      repeated[0],
-      "Read in context and remove any accidental repetition.",
-    );
-  if (repeated)
-    checks.at(-1).position = locate(repeated.index, repeated[0].length);
+  checks.push(...writingChecks(sourceText, locate));
   // A page image is uncertain evidence even when the engine reports high confidence.
   if (body.ocr?.length) {
     for (const rule of checks) {
@@ -479,6 +464,8 @@ function assess(body, r, explicit, rubric = []) {
 function renderReview(root, body, r, explicit, rubric = []) {
   const text = explicit ?? textOf(body.html);
   let { words, checks } = assess(body, r, text, rubric);
+  const deadline = typeof r.deadline === "string" && r.deadline.trim() ? deadlineCheck(r.deadline) : null;
+  if (deadline) checks.unshift(deadline);
   const passage = ({ start, end, line }) => {
     const left = Math.max(0, start - 65),
       right = Math.min(text.length, end + 90);
@@ -511,7 +498,11 @@ function renderReview(root, body, r, explicit, rubric = []) {
     "<p class=hint>Checks cover explicit rules. A match does not establish academic accuracy or predict a grade.</p>" +
     '<div class="bar review-controls">' +
     '<label>Show findings<select data-review-filter><option value="all">All (' + checks.length + ')</option><option value="issue">Issues (' + issues + ')</option><option value="manual">Manual review (' + manual + ')</option><option value="pass">Passed (' + (checks.length - issues - manual) + ')</option></select></label>' +
-    '<button type="button" data-review-export>Download findings CSV</button></div><p role="status" data-review-count></p>' +
+    '<button type="button" data-review-export>Download findings CSV</button>' +
+    (deadline?.due && Date.parse(deadline.due) > Date.now()
+      ? '<button type="button" data-deadline-export>Save deadline to calendar</button>'
+      : "") +
+    '</div><p role="status" data-review-count></p>' +
     checks
       .map(
         (x) =>
@@ -543,6 +534,17 @@ function renderReview(root, body, r, explicit, rubric = []) {
       )
       .join("")
   );
+  root.querySelector("[data-deadline-export]")?.addEventListener("click", () => {
+    if (Date.parse(deadline.due) <= Date.now()) {
+      toast("This deadline has passed. Check the latest course instructions.");
+      return;
+    }
+    const id = crypto.randomUUID();
+    download("submission-deadline.ics",
+      calendarText([{ id, title: r.deadlineTitle || "Assignment submission", due: deadline.due,
+        complete: Date.parse(deadline.due) - Date.now() <= 86400000 }]),
+      "text/calendar");
+  });
   const filter = root.querySelector("[data-review-filter]");
   const count = root.querySelector("[data-review-count]");
   const update = () => {
@@ -581,6 +583,9 @@ function checker() {
         ) +
         '<p>Review the extracted text and enter explicit requirements below. Choose only suggestions that match the brief. Labeled rubric rows can become review phrases. Weights stay with the source. Check for exceptions, conflicting limits and optional sections.</p><div role="status" id="briefStatus"></div><div id="candidates" class="stack"></div><details><summary>Extracted source text</summary><div class="scroll" id="brief"></div></details></details>' +
         rules(r) +
+        field("deadline", "Submission deadline with time zone (optional)", r.deadline || "", "text",
+          'maxlength="128" placeholder="2027-03-05 17:00 +05:30" aria-describedby="deadlineHelp"') +
+        '<small id="deadlineHelp">Include a UTC offset or Z. Check the local time before adding a calendar reminder.</small>' +
         "<details><summary>Locate rubric evidence</summary><small>List up to 60 criterion names or key phrases. Matches point to text for your review. They never award marks.</small>" +
         field(
           "reviewCriteria",
@@ -677,7 +682,7 @@ function checker() {
     extracted.textContent = documents
       .map((d) => [d.name, d.notice, d.text].filter(Boolean).join("\n"))
       .join("\n\n");
-    const { list, conflicts, limited, sectionList = [], sectionConflicts = [] } = compareBriefs(documents);
+    const { list, conflicts, limited, sectionList = [], sectionConflicts = [], deadlineUnclear } = compareBriefs(documents);
     status.textContent = [
       documents.length +
         " source" +
@@ -689,6 +694,8 @@ function checker() {
       limited
         ? "Extraction exceeds the review limit. Check the full text manually."
         : "",
+      deadlineUnclear ? "Confirm the deadline and UTC offset in the original. No date was suggested." : "",
+      sectionConflicts.length ? "Conflicting section limits withheld for " + sectionConflicts.join(", ") + "." : "",
       conflicts.length
         ? "Conflicting instructions withheld. Review " +
           conflicts.join(", ") +
@@ -741,7 +748,7 @@ function checker() {
       if (x.allSides)
         for (const side of ["top", "right", "bottom"])
           $("#rules").elements[side + "Margin"].value = x.value;
-      for (let b of $("#candidates").querySelectorAll("button"))
+      for (let b of $("#candidates").querySelectorAll("[data-proposal]"))
         if (list[+b.dataset.proposal].key === x.key) b.disabled = false;
       btn.disabled = true;
       try {
@@ -776,12 +783,13 @@ function checker() {
       const original = $("[name=work]").value;
       const imported = await convert(f, $("[name=draftLanguage]").value).catch(
         (err) => {
+          if (f !== ev.target.files[0] || original !== $("[name=work]").value) return null;
           $("#findings").textContent =
             "Import failed. Your previous text is unchanged. " + err.message;
           throw err;
         },
       );
-      if (f !== ev.target.files[0] || original !== $("[name=work]").value)
+      if (!imported || f !== ev.target.files[0] || original !== $("[name=work]").value)
         return;
       body = {
         ...imported,
@@ -1624,7 +1632,7 @@ async function classroom() {
             !review.isConnected
           )
             return;
-          renderReview(review, record.body, t.rules, undefined, t.rubric);
+          renderReview(review, record.body, { ...t.rules, deadline: t.due, deadlineTitle: t.title }, undefined, t.rubric);
         });
         submit("#submitForm", (d) => refresh("submit", { ...d, task: t.id }));
       });

@@ -164,7 +164,11 @@ export function submit(selector, fn) {
   );
 }
 export async function api(path, data = {}, blob = false) {
+  // A stalled exchange must release the editor's single in-flight request.
+  // Its commit status is unknown, so the next sync will poll before publishing.
   const res = await fetch("/api/" + path, {
+    signal: path === "sync" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(20000) : undefined,
     method: "POST",
     headers: {
       "Content-Type": "application/json",

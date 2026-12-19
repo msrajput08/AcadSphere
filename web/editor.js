@@ -511,6 +511,7 @@ function saveRescue() {
       rescueKey,
       JSON.stringify({
         revision: file.revision,
+        savedAt: Date.now(),
         title: title(),
         body: snapshot(),
       }),
@@ -522,41 +523,73 @@ function saveRescue() {
   }
 }
 function offerRescue() {
-  rescueKey = "recover:" + user.id + ":" + file.id;
-  let draft;
+  const prefix = "recover:" + user.id + ":" + file.id;
+  // Every editor instance owns a separate slot. An acknowledgement, quota
+  // failure or second abrupt reload must never erase an older unsaved draft.
+  if (!rescueKey?.startsWith(prefix + ":pending:"))
+    rescueKey = prefix + ":pending:" + crypto.randomUUID();
+  if ($("#rescue")) return;
+  let keys;
   try {
-    draft = JSON.parse(
-      sessionStorage.getItem(rescueKey) ||
-        sessionStorage.getItem(rescueKey + ":held"),
+    keys = Object.keys(sessionStorage).filter(
+      (key) => key !== rescueKey &&
+        (key === prefix || key === prefix + ":held" || key.startsWith(prefix + ":pending:")),
     );
   } catch {
     return;
   }
-  if (!draft?.body) return;
-  // Do not overwrite or republish either version. Save a private copy on request.
-  const held = rescueKey + ":held";
-  sessionStorage.removeItem(rescueKey);
-  sessionStorage.setItem(held, JSON.stringify(draft));
-  const panel = document.createElement("div");
-  panel.className = "panel actions";
-  panel.setAttribute("role", "status");
-  panel.innerHTML =
-    '<span>This tab has unsynced changes from an earlier session.</span><button id="rescue">Save recovered copy</button><button id="forgetDraft">Discard</button>';
-  app.prepend(panel);
-  const clear = () => {
-    sessionStorage.removeItem(held);
-    panel.remove();
+  const show = () => {
+    while (keys.length) {
+      const key = keys.shift();
+      let draft, original;
+      try {
+        original = sessionStorage.getItem(key);
+        draft = JSON.parse(original);
+      } catch {
+        continue;
+      }
+      if (!draft?.body || typeof draft.body !== "object") continue;
+      const name = String(draft.title || "Draft").slice(0, 165);
+      const panel = document.createElement("div");
+      panel.className = "panel actions noprint";
+      panel.setAttribute("role", "status");
+      panel.innerHTML =
+        '<span></span><button id="rescue">Save recovered copy</button><button id="forgetDraft">Discard</button>';
+      panel.querySelector("span").textContent =
+        "Unsynced draft · " + name +
+        (Number.isInteger(draft.revision) ? " · based on v" + draft.revision : "") +
+        (Number.isFinite(draft.savedAt) ? " · " + new Date(draft.savedAt).toLocaleString() : "") +
+        (keys.length ? " · " + keys.length + " more to review" : "");
+      const clear = () => {
+        // A different generation of this key is never ours to delete.
+        if (sessionStorage.getItem(key) === original) sessionStorage.removeItem(key);
+        panel.remove();
+        show();
+      };
+      const saveButton = panel.querySelector("#rescue"),
+        discard = panel.querySelector("#forgetDraft");
+      on(discard, () => {
+        if (window.confirm("Discard this unsynced draft? The shared file will stay unchanged.")) clear();
+      });
+      on(saveButton, async () => {
+        saveButton.disabled = discard.disabled = true;
+        try {
+          await files("create", {
+            title: name + " (recovered)",
+            kind: slides ? "slides" : "document",
+            body: draft.body,
+          });
+          clear();
+          toast("Recovered copy saved in your workspace.");
+        } finally {
+          saveButton.disabled = discard.disabled = false;
+        }
+      });
+      app.prepend(panel);
+      return;
+    }
   };
-  on("#forgetDraft", clear);
-  on("#rescue", async () => {
-    await files("create", {
-      title: (draft.title || "Draft").slice(0, 165) + " (recovered)",
-      kind: slides ? "slides" : "document",
-      body: draft.body,
-    });
-    clear();
-    toast("Recovered copy saved in your workspace.");
-  });
+  show();
 }
 function pauseSharedDraft(reason) {
   lostAccess = true;
@@ -2153,6 +2186,9 @@ export async function start() {
   );
   await beginLive();
   window.addEventListener("pagehide", saveRescue);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) saveRescue();
+  });
   if (file) {
     setInterval(async () => {
       if (

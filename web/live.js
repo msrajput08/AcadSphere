@@ -95,6 +95,7 @@ export function connect(
     if (closed) return;
     closed = true;
     clearInterval(timer);
+    window.removeEventListener("online", resume);
     // Tiptap appends a suffix to string names. Supply the actual keys so a
     // revoked or rotated session cannot leave stale cursors or collab state.
     ed.unregisterPlugin([plugin.spec.key, key]);
@@ -296,11 +297,15 @@ export function connect(
       running = null;
     }
   }
-  const timer = setInterval(() => {
-    if (!running && !document.hidden)
+  function resume() {
+    if (!closed && !running)
       sync().catch(() => {
         if (!closed) onStatus(false);
       });
+  }
+  window.addEventListener("online", resume);
+  const timer = setInterval(() => {
+    if (!document.hidden) resume();
   }, 750);
   label.textContent = "Connecting…";
   return { stop, sync };

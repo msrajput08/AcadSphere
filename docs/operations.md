@@ -145,3 +145,13 @@ Keep the worker and all outgoing connections disabled in restores and drills. Cl
 * Install [the schedule](../ops/maintenance.cron) under the dedicated operator with the correct checkout, Compose project name, protected destination and public encryption recipient. Run the check with `--record` every five minutes. On the host, `bash ops/check_archive.sh` checks encrypted bytes and reports only the archive creation timestamp or failure to Django. Run it after the first backup and hourly thereafter. This checks local freshness only. Verify the independent copy separately.
 * Use `python manage.py check_services --strict` in the production app container after provisioning the scanner, real SMTP configuration, approved test inboxes, alerts, backups, retention and scheduled checks. The gate also checks the scheduled jobs and rejects staging. A successful probe cannot establish external delivery, restore success, DNS, TLS at the public edge or launch approval.
 * A mail worker heartbeat older than three minutes, a message overdue by five minutes or a recent terminal failure raises an aggregate alert. Staff with operation access see counts. Configure independent host and alert-channel monitoring because a failed relay cannot deliver its own outage alert. Verify that the scheduler can reach the running Compose project before relying on it.
+
+## Isolated restoration rehearsal
+
+Use [rehearse_restore.sh](../ops/rehearse_restore.sh) only with a trusted archive on a dedicated, offline recovery machine. Keep the private age identity off the app server. The machine needs Docker, a locally reviewed postgres:17-alpine image, Python 3.11+, age, OpenSSL and Linux core utilities. Protect the host and disable unencrypted swap. Supply the operator-owned archive directory and an owner-only identity file as paths.
+
+```bash
+bash ops/rehearse_restore.sh /recovery/study-YYYYMMDDTHHMMSSZ /offline/identity
+```
+
+The command checks archive names, permissions, checksum and authenticated decryption before starting a temporary, network-disabled database. It restores in a single transaction, reads the account and coursework tables and requires migration 0015. It removes its own temporary container on exit. The 1 GiB temporary data volume targets small rehearsal archives. Larger installations require separately sized recovery infrastructure. Rehearsal cannot verify source row equality by itself. The [disposable CI comparison](../tests/recovery.sh) retains the separate source-to-restore checks. A successful rehearsal never connects an application or changes production traffic.

@@ -45,6 +45,9 @@ for table in $(docker exec "$CI_POSTGRES" psql -XqAt -U study -d study -c "SELEC
     test "$expected" = "$actual"
 done
 echo "Encrypted recovery verified against application tables"
+age-keygen -o "$private/wrong" 2>/dev/null
+if bash ops/rehearse_restore.sh "$archive" "$private/wrong"; then exit 1; fi
+bash ops/rehearse_restore.sh "$archive" "$private/key"
 rm -rf -- "$private"
 trap - EXIT
 
