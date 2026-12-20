@@ -72,9 +72,15 @@ assert (
     hashlib.sha256("\n".join(criteria).encode()).hexdigest()
     == "b1537a56e3421005a3ffbd394de422d46b98a30d4ba3f52eeb5378fb7bf55f15"
 )
+# Historical numbers cannot satisfy assertions about the current release.
+current = [line for line in summary.splitlines() if "· current evidence**" in line]
+assert len(current) == 1, "Keep one dated current evidence paragraph"
+assert "259 tested, 205 implemented, 481 partial" in next(
+    line for line in summary.splitlines() if line.startswith("At [78ce538]")
+)
 for status, total in counts.items():
     label = "technology alternatives" if status == "Alternative" else status.lower()
-    assert f"{total} {label}" in summary, (status, total)
+    assert re.search(rf"(?<!\d){total} {label}\b", current[0]), (status, total)
 for path in [
     *docs.glob("*.md"),
     *(docs / "acceptance").glob("*.md"),
