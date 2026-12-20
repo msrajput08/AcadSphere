@@ -37,6 +37,7 @@ class DocumentTests(SimpleTestCase):
         im.save(data, "PDF", resolution=130)
         copy = load("pdf", data.getvalue())
         self.assertIn("Academic report 735", copy["html"])
+        self.assertEqual((copy["parsedFormat"], copy["pages"]), ("pdf", 1))
         self.assertTrue(copy["ocr"][0]["recognized"])
         self.assertEqual(copy["ocr"][0]["page"], 1)
         for action in ("attachment", "excess", "empty", "encrypted"):
@@ -51,6 +52,26 @@ class DocumentTests(SimpleTestCase):
             writer.write(output)
             with self.assertRaises(ValueError):
                 load("pdf", output.getvalue())
+
+    def test_format_follows_parser_and_rejects_renamed_files(self):
+        from docx import Document
+
+        source = io.BytesIO()
+        d = Document()
+        d.add_paragraph("Methods")
+        d.save(source)
+        word = source.getvalue()
+        self.assertEqual(load("docx", word)["parsedFormat"], "docx")
+        for ext in ("md", "txt", "html"):
+            self.assertEqual(load(ext, "Δ 5".encode("utf-8-sig"))["parsedFormat"], ext)
+        for ext, data in [
+            ("md", b"%PDF-1.6\ntext"), ("txt", b"binary\x00file"),
+            ("pdf", b"Notes"), ("pdf", b"%PDF-1.7\ninvalid"),
+            ("docx", b"PK\x03\x04corrupt"), ("docx", b"plain text"),
+            ("txt", word), ("pdf", word), ("txt", b"{\\rtf1 example}"),
+        ]:
+            with self.subTest(ext=ext), self.assertRaises(ValueError):
+                load(ext, data)
 
     def test_passive_packages(self):
         from docx import Document

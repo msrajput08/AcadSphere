@@ -2260,3 +2260,41 @@ dialog.presentation #plot svg,
 .checkControls {
   margin-top: 22px;
 }
+
+/* The table scrolls within its own region on narrow screens. */
+.elementStudy, .elementStudy > *, #atom, #atomWindow { min-width: 0; }
+#atomWindow { overflow-x: auto; padding: 4px; }
+#atom .stats strong { font-size: 17px; overflow-wrap: anywhere; }
+#atom p { overflow-wrap: anywhere; }
+#app .elements.atomGrid {
+  min-width: 846px;
+  grid-template-columns: repeat(18,minmax(0,1fr));
+  gap: 5px;
+}
+#app .atomTile {
+  padding: 4px 6px;
+  min-width: 0;
+  display: grid;
+  line-height: 1.25;
+  gap: 2px;
+  background: var(--panel);
+  color: var(--ink);
+  justify-items: start;
+  justify-content: stretch;
+  font-variant-numeric: tabular-nums;
+}
+#app .atomTile small { font-size: 11px; color: inherit; }
+#app .atomTile b { font-size: 16px; }
+#app .atomTile:hover { background: var(--wash); border-color: var(--accent); }
+#app .atomTile[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
+.atomSeries {
+  grid-column: 3;
+  grid-row: 6;
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+  color: var(--soft);
+  background: var(--wash);
+  border-radius: 8px;
+}
+.atomSeries + .atomSeries { grid-row: 7; }

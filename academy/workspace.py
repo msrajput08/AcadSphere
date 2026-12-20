@@ -451,6 +451,17 @@ def courses(u, d):
 
         require(not sim or sim in pages and pages[sim]["type"] == "lab")
         require(isinstance(d["rules"], dict) and len(json.dumps(d["rules"])) < 20000)
+        limits = []
+        for key in ("minPages", "pages"):
+            value = d["rules"].get(key)
+            if value in (None, ""):
+                continue
+            require(
+                type(value) in (str, int) and re.fullmatch(r"[1-9][0-9]{0,2}", str(value)),
+                "Use a whole page count between 1 and 999.",
+            )
+            limits.append(int(value))
+        require(limits == sorted(limits), "Check minimum and maximum PDF pages.")
         t = c.task_set.create(
             title=field(d, "title"),
             instructions=field(d, "instructions", 12000),

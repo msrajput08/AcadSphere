@@ -4,6 +4,14 @@
 
 **Decision — hold commercial launch.** This is an internal evaluation build with synthetic users. No live application URL, production payments, public indexing, real enrolments, release to main or purchases. The [baseline](https://github.com/msrajput08/AcadSphere/commit/ab631ade353c748e6e44c48fb20cdbc1af305ca1) and [earlier passing continuation](https://github.com/msrajput08/AcadSphere/actions/runs/49225988463) are historical checks. Match the latest run to the head SHA in the delivery message. The report is versioned before the run and cannot certify its own future result.
 
+## Checking exported work and teaching chemistry · 20 December 2026
+
+The [file checks](../web/file-review.js) count physical pages in the final imported PDF, including covers. Enter the same minimum and maximum for an exact length. Review suggested limits before applying them. Conflicting page ranges are withheld. The [conversion worker](../academy/worker.py) checks format signatures and only returns file evidence after parsing. A fresh upload replaces previous evidence. Edited or pasted drafts require the final file for verification. UTF-8 alone cannot distinguish prose from Markdown. Scanned pages still need a visual check. [Browser tests](../tests/authoring.py) compare a rendered PDF against a separate page count, then change the rules and edit the text.
+
+The [periodic table](../web/periodic.js) groups all 118 elements, keeps the two detached series separate and lets a learner pin an element, compare another and transfer the findings to Studio or CSV. The layout uses the [IUPAC group numbering and collective names](https://iupac.org/what-we-do/periodic-table-of-elements/). [Dataset checks](../academy/test_chemistry.py) compare the symbols and masses to the pinned periodictable release. Independent curricular review remains open.
+
+The [chemistry tools](../academy/chemistry.py) accept neutral formulas with matched brackets, Unicode subscripts and middle-dot hydration. The [mobile workflow](../tests/chem_study.py) checks every column of the atom balance or mass contribution through CSV and verifies the report table. Coefficients express atom conservation only. Mass values depend on the tabulated source, including representative isotopes.
+
 ## Class handouts and learner progress · 20 December 2026
 
 In a teacher's saved Studio document, choose **Use in class**, then **New assignment**. Inspect the student preview before publishing. The [server](../academy/materials.py) checks the source revision and copies the displayed material. Changes to the original do not alter an assignment. The class resource endpoint also filters older snapshots. Layout settings, editing attributes, unused references and raw chart series stay out of the response. Inspect visible text, images, links and any metadata within the images before sharing. A document shared directly through a workspace link is separate from a class handout.

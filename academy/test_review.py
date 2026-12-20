@@ -76,6 +76,20 @@ class ClassroomReview(TestCase):
             courses(self.other, dict(action="join", invite=self.course.invite))
         self.assertTrue(self.course.students.filter(pk=person.pk).exists())
 
+    def test_page_limits_persist_and_conflicts_never_publish(self):
+        task = dict(
+            action="task", course=self.course.pk, title="Methods", instructions="Report",
+            due=now().isoformat(), published=True,
+            rubric=[{"label": "Method", "max": 5, "levels": "Evidence"}],
+        )
+        for low, high in [(3, 2), (False, "3"), ("2.5", "5"), ("0", ""), ("", "1000"), ([], "4")]:
+            with self.assertRaises(ValueError):
+                courses(self.owner, dict(task, rules={"minPages": low, "pages": high}))
+        self.assertFalse(Task.objects.filter(title="Methods").exists())
+        for bounds in [{"pages": "3"}, {"minPages": 2, "pages": "2"}]:
+            ident = courses(self.owner, dict(task, rules=bounds))["id"]
+            self.assertEqual(Task.objects.get(pk=ident).rules, bounds)
+
     def test_material_preview_publish_and_older_packet_privacy(self):
         teacher, student = self.owner, self.users[1]
         private = {

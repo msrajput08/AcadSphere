@@ -548,3 +548,34 @@ print(" ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(sys.stdin
     assert not p.locator("[data-deadline-export]").count()
     assert not errors, errors
     print("PASS mixed deadlines and sections, calendar download and precise writing suggestions")
+
+    # Use the actual exported PDF. Count the pages independently from the UI.
+    count = int(python_check(
+        "import sys, io; from pypdf import PdfReader; print(len(PdfReader(io.BytesIO(sys.stdin.buffer.read())).pages))",
+        pdf,
+    ))
+    go(p, "/tools/assignment-requirement-checker/")
+    p.locator("#rules summary").first.click()
+    p.set_input_files("[name=brief]", {
+        "name":"instructions.txt","mimeType":"text/plain",
+        "buffer":f"Submit as PDF. Exactly {count} pages.".encode(),
+    })
+    for label in ["format", "minimum PDF pages", "maximum PDF pages"]:
+        p.locator("[data-proposal]").filter(has_text="Apply "+label).click()
+    status = lambda name: p.locator("#findings .item").filter(has_text=name).locator("strong")
+    expect(status("File format")).to_have_text("MANUAL")
+    p.set_input_files("[name=file]", {"name":"REPORT.PDF","mimeType":"application/pdf","buffer":pdf})
+    expect(status("File format")).to_have_text("PASS", timeout=15000)
+    expect(status("Exactly ")).to_have_text("PASS")
+    p.select_option("[name=format]", "docx")
+    p.fill("[name=minPages]", str(count+1))
+    p.fill("[name=pages]", "")
+    p.click("#rules button.primary")
+    expect(status("File format")).to_have_text("ISSUE")
+    expect(status("below the minimum")).to_have_text("ISSUE")
+    p.fill("[name=work]","An edited copy")
+    p.click("#rules button.primary")
+    expect(status("File format")).to_have_text("MANUAL")
+    expect(status("Import the final PDF")).to_have_text("MANUAL")
+    assert not errors, errors
+    print("PASS PDF page and file checks on a rendered file, mismatch and edit invalidation")

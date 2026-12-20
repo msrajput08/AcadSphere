@@ -1,3 +1,4 @@
+import { pageProposals } from "./file-review.js";
 import { deadlineProposals } from "./deadline.js";
 import { sectionBriefs, sectionScope } from "./section-review.js";
 
@@ -92,10 +93,7 @@ function candidates(input) {
     );
     if (format && !/\b(or|either|and)\b/i.test(s))
       add("format", format[1].toLowerCase(), line);
-    const pages = s.match(
-      /(?:no more than|maximum(?: of)?|up to|at most|limit of)\s+(\d{1,3})\s+pages?\b/i,
-    );
-    if (pages) add("pages", +pages[1], line);
+    pageProposals(s, line, add);
     if (
       !/\b(?:or|either|except|binding|gutter|inner|outer|different|mirror|minimum|maximum|at least|up to|between)\b/i.test(
         s,
@@ -302,6 +300,12 @@ export function compareBriefs(documents) {
   if (lows.some((x) => highs.some((y) => x.value > y.value))) {
     conflicts.add("min");
     conflicts.add("max");
+  }
+  const floor = values.find(x => x.key === "minPages");
+  const ceiling = values.find(x => x.key === "pages");
+  if (conflicts.has("minPages") || conflicts.has("pages") || floor?.value > ceiling?.value) {
+    if (floor) conflicts.add("minPages");
+    if (ceiling) conflicts.add("pages");
   }
   const sections = sectionBriefs(documents);
   const deadline = deadlineProposals(documents);

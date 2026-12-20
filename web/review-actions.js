@@ -33,7 +33,7 @@ const rules = [
     "Match each requirement to a specific answer and verify that the evidence addresses it.",
   ],
   [
-    /spacing|margin|layout|font|formatting|pages|size \(pt\)/i,
+    /spacing|margin|layout|font|formatting|pages?\b|size \(pt\)/i,
     "Compare Layout settings with the brief and inspect the final page preview.",
   ],
   [
@@ -54,7 +54,7 @@ export function revisionStep({ status, requirement }) {
   const severity =
     status === "manual"
       ? "Review"
-      : /^(Submission deadline|File format|Linked citation|Unresolved field|Heading:|Minimum \d+|Question \d+)/i.test(
+      : /^(Submission deadline|File format|Linked citation|Unresolved field|Heading:|(?:Minimum|Maximum|Exactly|Between) \d+|Question \d+)/i.test(
             requirement,
           )
         ? "High"

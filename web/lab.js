@@ -55,6 +55,9 @@ const stats = (obj) =>
     .join("") +
   "</div>";
 const round = (rows) => rows.map((a) => a.map(fmt));
+const chemRow = row => row.map(v =>
+  typeof v === "number" && !Number.isInteger(v) ? Number(v.toPrecision(7)) : v,
+);
 function current() {
   if (!data) throw Error("Correct the input first.");
   return data.frames?.[index] || data;
@@ -63,8 +66,8 @@ function exportChart() {
   if (!data) throw Error("Correct the inputs before exporting.");
   if (data.visual) return illustration(data, index, true);
   return chart(
-    current().rows,
-    data.labels,
+    data.plotRows || current().rows,
+    data.plotLabels || data.labels,
     data.frames ? 0 : index,
     data.bars,
     true,
@@ -84,6 +87,7 @@ function exportsUI() {
     current();
     return csv(slug || "observations", [
       [slug ? "Simulated • " + model.title : page.title],
+      ...(data.method ? [["Input", data.input], ["Result", data.stats.Result], ["Method", data.method]] : []),
       ...(data.frames
         ? [
             ["Step", "Operation", ...data.labels],
@@ -99,7 +103,7 @@ function exportsUI() {
     let rows = current().rows,
       observations = data.observations?.length
         ? data.observations
-        : rows.length > 26
+        : rows.length > 26 && !data.method
           ? rows.filter(
               (_, i) =>
                 i % Math.ceil(rows.length / 20) === 0 || i === rows.length - 1,
@@ -119,7 +123,7 @@ function exportsUI() {
       "<h1>" +
       e(name) +
       "</h1><h2>Objective</h2><p></p><h2>Method</h2><p>" +
-      e(model?.formula || "User-provided inputs") +
+      e(data.method || model?.formula || "User-provided inputs") +
       "</p>" +
       (labEquation.has(slug) ? '<div data-type="block-math" data-latex="' + e(labEquation.get(slug)) + '"></div>' : "") +
       "<p>" +
@@ -133,7 +137,7 @@ function exportsUI() {
                   v.name + " = " + (v.choices?.[params[i]] ?? params[i]),
               )
               .join(", ")
-          : "",
+          : data.input || "",
       ) +
       "</p><h2>Results</h2><p>" +
       e(
@@ -154,7 +158,7 @@ function exportsUI() {
       "</p><p>" +
       (observations.length === rows.length ? "Data" : "Selected observations") +
       "</p>" +
-      table(data.labels, round(observations)) +
+      table(data.labels, data.method ? observations.map(chemRow) : round(observations)) +
       "<h2>Discussion</h2><p></p><h2>Conclusion</h2><p></p>";
     transfer({
       html,
@@ -434,61 +438,8 @@ function lab() {
 export async function start() {
   if (slug) return lab();
   if (page.type === "elements") {
-    let elements = (await import("./elements.json")).default;
-    app.innerHTML =
-      '<div class="stack"><input id="find" type="search" aria-label="Find element" placeholder="Search elements"><div class="panel" id="atom" aria-live="polite"></div><div class="elements"></div></div>';
-    const { structure } = await import("./atoms.js");
-    function show([n, s, name, m]) {
-      $("#atom").innerHTML =
-        "<h2>" +
-        e(s) +
-        " · " +
-        e(name) +
-        "</h2>" +
-        stats({
-          "Atomic number": n,
-          "Atomic mass (u)": m,
-          Protons: n,
-          "Electrons (neutral)": n,
-          ...structure(n).stats,
-        }) +
-        (catalog.some((x) => x.path === "/simulations/atomic-structure/")
-          ? '<a href="/simulations/atomic-structure/?v=' +
-            encodeURIComponent(JSON.stringify([n])) +
-            '">Explore electron shells</a>'
-          : "");
-    }
-    function filter() {
-      let hits = elements.filter((a) =>
-        a
-          .slice(0, 3)
-          .join(" ")
-          .toLowerCase()
-          .includes($("#find").value.toLowerCase()),
-      );
-      $("#app .elements").innerHTML = hits
-        .map(
-          ([n, s, name]) =>
-            '<button data-n="' +
-            n +
-            '" title="' +
-            e(name) +
-            '">' +
-            n +
-            " " +
-            s +
-            "</button>",
-        )
-        .join("");
-      all("[data-n]").forEach(
-        (b) => (b.onclick = () => show(elements[b.dataset.n - 1])),
-      );
-      if (hits.length) show(hits[0]);
-      else $("#atom").textContent = "No match.";
-    }
-    $("#find").oninput = filter;
-    filter();
-    return;
+    const { periodic } = await import("./periodic.js");
+    return periodic();
   }
   let chem = page.type === "chem",
     fn = page.mode === "function";
@@ -499,7 +450,11 @@ export async function start() {
           "formula",
           "Chemical " + (page.mode === "mass" ? "formula" : "equation"),
           page.mode === "mass" ? "Ca(OH)2" : "Fe + O2 -> Fe2O3",
-        )
+          "text", 'maxlength="1500" aria-describedby="chemHelp"',
+        ) +
+          '<small id="chemHelp">Enter neutral formulas with matched brackets. Subscripts and hydrates such as CuSO₄·5H₂O are supported. ' +
+          (page.mode === "mass" ? 'Use the middle dot for water of hydration.' : 'Use → or -> and omit coefficients. Ion charges and non-unique solutions are unsupported.') +
+          '</small>'
       : fn
         ? field("expr", "f(x)", "sin(x)") +
           field("a", "From", 0, "number") +
@@ -514,7 +469,7 @@ export async function start() {
     revision++;
     data = null;
     $("#result").textContent =
-      "Calculate again to update the graph and downloads.";
+      chem ? "Calculate again to refresh the result and downloads." : "Calculate again to update the graph and downloads.";
     all("#send,#csv,#svg,#png").forEach((button) => (button.disabled = true));
   }
   const getGraph =
@@ -528,18 +483,22 @@ export async function start() {
       if (chem) {
         let r = await api("chem", { formula: val("formula"), mode: page.mode });
         if (id !== revision) return;
+        const mass = page.mode === "mass";
+        const method = mass
+          ? "Multiply each atom count by its tabulated mass and sum the contributions. Divide each contribution by the total and multiply by 100 for mass percent. Values use the periodictable dataset."
+          : "Compare the atom counts with every coefficient set to one. Solve one conservation equation per element, then reduce the positive coefficients to the smallest whole-number ratio. Equal counts do not establish reaction feasibility.";
+        const column = mass ? 2 : 1;
         data = {
-          rows: r.rows.map((a) => [a[0], a[2]]),
-          labels: [r.labels[0], r.labels[2]],
+          input: r.formula, method, rows: r.rows, labels: r.labels,
+          plotRows: r.rows.map(row => [row[0], row[column]]),
+          plotLabels: [r.labels[0],r.labels[column]],
           bars: true,
           stats: { Result: r.result },
         };
         $("#result").innerHTML =
-          "<h2>" +
-          e(r.result) +
-          "</h2>" +
-          table(r.labels, round(r.rows)) +
-          chart(data.rows, data.labels, 0, true);
+          "<h2>" + e(r.result) + "</h2><p>" + e(method) + "</p>" +
+          table(r.labels, r.rows.map(chemRow)) +
+          chart(data.plotRows, data.plotLabels, 0, true);
         return;
       }
       if (fn) {

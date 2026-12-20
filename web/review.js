@@ -1,3 +1,4 @@
+import { fileChecks, pageBounds } from "./file-review.js";
 import { revisionStep } from "./review-actions.js";
 import { objectEvidence } from "./object-review.js";
 import { canonicalDoi, duplicateHints } from "./reference-identity.js";
@@ -76,7 +77,8 @@ const rules = (r = {}) =>
     "number",
     'min="0" max="100"',
   ) +
-  field("pages", "Maximum PDF pages", r.pages || "", "number", 'min="1"') +
+  field("minPages", "Minimum PDF pages", r.minPages || "", "number", 'min="1" max="999"') +
+  field("pages", "Maximum PDF pages", r.pages || "", "number", 'min="1" max="999"') +
   field(
     "margin",
     "Left margin (mm)",
@@ -117,6 +119,7 @@ const rules = (r = {}) =>
     r.format,
   ) +
   "</div>" +
+  '<small>Set both limits to the same number for an exact length. Page checks count every page of an imported PDF, including the cover and references.</small>' +
   '<details id="diagramRules"><summary>Figures and captions</summary><small>Check labels in embedded image descriptions and neighboring captions. Review visual accuracy yourself.</small>' +
   field("diagramLabels", "Required diagram labels, one per line", r.diagramLabels || "", "area", 'maxlength="3629"') +
   '<label><input type="checkbox" name="numberCaptions" '+(r.numberCaptions?"checked":"")+'> Require sequential captions such as Figure 1. Distance or Table 1. Results</label></details>' +
@@ -161,7 +164,7 @@ function textOf(html, mask = false) {
     )
     .join("\n");
 }
-function assess(body, r, explicit, rubric = []) {
+function assess(body, r, explicit, rubric = [], original) {
   if (+r.min > +r.max)
     throw Error("Minimum words cannot exceed maximum words.");
   const doc = new DOMParser().parseFromString(clean(body.html), "text/html");
@@ -233,20 +236,8 @@ function assess(body, r, explicit, rubric = []) {
   const images = [...doc.images];
   checks.push(...objectEvidence(doc,body,r,text,locate));
   checks.push(...questionEvidence(text, Number(r.questions), locate));
-  if (r.format && r.format !== "Any")
-    add(
-      "File format",
-      body.ext ? body.ext === r.format : null,
-      body.ext || "Draft has no extension",
-      "Export as " + r.format,
-    );
-  if (r.pages)
-    add(
-      "Maximum " + r.pages + " pages",
-      body.pages ? body.pages <= +r.pages : null,
-      body.pages ? body.pages + " PDF pages" : "No PDF page evidence",
-      "Check PDF pagination.",
-    );
+  const physical = fileChecks(r, original);
+  checks.push(...physical);
   for (const side of ["left", "right", "top", "bottom"]) {
     const required = r[side === "left" ? "margin" : side + "Margin"];
     if (required == null || required === "") continue;
@@ -447,11 +438,7 @@ function assess(body, r, explicit, rubric = []) {
   // A page image is uncertain evidence even when the engine reports high confidence.
   if (body.ocr?.length) {
     for (const rule of checks) {
-      if (
-        !["File format", "Maximum " + r.pages + " pages"].includes(
-          rule.requirement,
-        )
-      ) {
+      if (!physical.includes(rule)) {
         rule.status = "manual";
         rule.evidence += " · Check the original scan.";
       }
@@ -464,9 +451,9 @@ function assess(body, r, explicit, rubric = []) {
   }
   return { checks, words };
 }
-function renderReview(root, body, r, explicit, rubric = []) {
+function renderReview(root, body, r, explicit, rubric = [], original) {
   const text = explicit ?? textOf(body.html);
-  let { words, checks } = assess(body, r, text, rubric);
+  let { words, checks } = assess(body, r, text, rubric, original);
   const deadline = typeof r.deadline === "string" && r.deadline.trim() ? deadlineCheck(r.deadline) : null;
   if (deadline) checks.unshift(deadline);
   checks = checks.map(check=>({...check,...revisionStep(check)}));
@@ -573,6 +560,7 @@ function renderReview(root, body, r, explicit, rubric = []) {
   );
 }
 function checker() {
+  let fileEvidence = null, fileVersion = 0, reading = false;
   let body = take() || {},
     r = body.rules || { headings: "" };
   const draft = textOf(body.html);
@@ -638,12 +626,14 @@ function checker() {
     work.scrollIntoView({ block: "center" });
   });
   const run = () => {
+    if (reading) return;
     $("#findings").replaceChildren();
     renderReview(
       $("#findings"),
       body,
       Object.fromEntries(new FormData($("#rules"))),
       $("[name=work]").value,
+      [], fileEvidence,
     );
   };
   let generation = 0;
@@ -726,6 +716,8 @@ function checker() {
                 ? "all margins (mm)"
                 : x.key === "reviewCriteria"
                   ? "rubric phrases"
+                  : x.key === "minPages" ? "minimum PDF pages"
+                  : x.key === "pages" ? "maximum PDF pages"
                   : x.key.replace(/Margin$/, " margin (mm)"),
             ) +
             " · " +
@@ -785,24 +777,29 @@ function checker() {
   on(
     "[name=file]",
     async (ev) => {
-      let f = ev.target.files[0];
+      const f = ev.target.files[0];
+      const current = ++fileVersion;
+      fileEvidence = null;
+      reading = !!f;
+      body = {};
+      $("#findings").textContent = f ? "Reading your document…" : "Choose the original file again to check it.";
       if (!f) return;
-      $("#findings").textContent = "Reading your document…";
-      const original = $("[name=work]").value;
-      const imported = await convert(f, $("[name=draftLanguage]").value).catch(
-        (err) => {
-          if (f !== ev.target.files[0] || original !== $("[name=work]").value) return null;
-          $("#findings").textContent =
-            "Import failed. Your previous text is unchanged. " + err.message;
-          throw err;
-        },
-      );
-      if (!imported || f !== ev.target.files[0] || original !== $("[name=work]").value)
+      const ext = f.name.includes(".") ? f.name.split(".").pop().toLowerCase() : "";
+      try {
+        if (!["docx","pdf","txt","md","html"].includes(ext))
+          throw Error("Choose a PDF, DOCX, TXT, Markdown or HTML file.");
+        const imported = await convert(f, $("[name=draftLanguage]").value);
+        if (current !== fileVersion) return;
+        body = { ...imported, ext };
+        fileEvidence = { format: imported.parsedFormat, pages: imported.pages };
+      } catch (err) {
+        if (current !== fileVersion) return;
+        $("#findings").textContent =
+          "Import failed. Your previous text is unchanged. " + err.message;
         return;
-      body = {
-        ...imported,
-        ext: f.name.split(".").pop().toLowerCase(),
-      };
+      } finally {
+        if (current === fileVersion) reading = false;
+      }
       $("[name=work]").value = textOf(body.html);
       run();
     },
@@ -811,6 +808,10 @@ function checker() {
   on(
     "[name=work]",
     () => {
+      fileVersion++;
+      reading = false;
+      fileEvidence = null;
+      $("[name=file]").value = "";
       body = {};
       $("#findings").textContent =
         "Recheck after editing. File-specific evidence is unavailable for edited text.";
@@ -1421,6 +1422,7 @@ async function classroom() {
         }) => {
           if (resource && !preview.querySelector("article"))
             throw Error("Review the class copy first.");
+          pageBounds(rules);
           sectionRules(rules.sectionLimits);
           let criteria = rubric
             ? (await files("get", { id: rubric })).body.rubric

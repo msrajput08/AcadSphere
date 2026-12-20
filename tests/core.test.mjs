@@ -879,3 +879,31 @@ import { learnerProgress } from "../web/insights.js";
     "PASS teacher progress separates final zero from pending marks and isolates learner feedback",
   );
 }
+
+import { fileChecks, pageBounds } from "../web/file-review.js";
+{
+  const suggested = input => Object.fromEntries(proposals(input).map(x=>[x.key,x.value]));
+  for (const text of ["Between 3 and 6 pages.", "Report length 3–6 pages.", "At least 3 pages and at most 6 pages."]) {
+    assert.deepEqual(suggested(text), {minPages:3, pages:6});
+  }
+  assert.deepEqual(suggested("Exactly 3 pages."),{minPages:3,pages:3});
+  for (const text of ["At least 3 pages per section.", "Minimum 3 pages or a poster.", "Exactly 2 pages excluding the cover.", "At most 2.5 pages.", "3–2 pages.", "About 4 to 6 pages."])
+    assert.deepEqual(suggested(text), {});
+  for (const text of ["Maximum 2 pages.", "At least 4 pages."]) {
+    const comparison = compareBriefs([{text:"Exactly 3 pages."},{text}]);
+    assert.deepEqual(comparison.list,[]);
+    assert.deepEqual(new Set(comparison.conflicts),new Set(["minPages","pages"]));
+  }
+  for(const key of [0,-1,"1.1",true,[1],1000]) assert.throws(()=>pageBounds({pages:key}));
+  assert.throws(()=>pageBounds({pages:"3",minPages:4}));
+  for(const pages of [1,2,3,4,5]) {
+    const checks=fileChecks({format:"pdf",minPages:2,pages:"4"},{format:"pdf",pages});
+    assert.equal(checks[0].status,"pass");
+    assert.equal(checks[1].status,pages>=2 && pages<=4?"pass":"issue");
+  }
+  for(const source of [null, {format:"docx",pages:3},{format:"pdf",pages:"3"},{format:"pdf",pages:101}])
+    assert.equal(fileChecks({pages:"5"},source)[0].status,"manual");
+  assert.equal(fileChecks({format:"txt"},{format:"md"})[0].status,"issue");
+  assert.equal(fileChecks({format:"txt"})[0].status,"manual");
+  console.log("PASS physical file evidence, PDF limits, conflicting page rules and draft fallback");
+}

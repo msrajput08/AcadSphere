@@ -91,7 +91,7 @@ tool(
     "chem",
     "Balance neutral chemical equations using exact rational arithmetic. Inspect atom counts on both sides.",
     "Enter Fe + O2 -> Fe2O3 without coefficients. Iron needs four atoms and oxygen needs six on each side.",
-    "Can I use ions or hydrates?|Use neutral formulas with optional parentheses. Charges, hydrate dots and ambiguous balances are unsupported.",
+    "Can I use ions or hydrates?|Use neutral formulas. Enter a middle dot before water of hydration, as in CuSO₄·5H₂O. Charges and ambiguous balances are unsupported.",
     "Chemistry",
     mode="balance",
 )

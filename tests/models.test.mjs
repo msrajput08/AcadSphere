@@ -633,3 +633,18 @@ console.log(
   assert.throws(()=>simulate(states,11));
   console.log("PASS many-body circular solution, conservation, eight-body and input bounds");
 }
+
+{
+  const { position, matchElements } = await import("../web/element-grid.js");
+  const elements = JSON.parse((await import("node:fs")).readFileSync("web/elements.json", "utf8"));
+  const grid = elements.map(([n])=>position(n));
+  assert.equal(new Set(grid.map(({row,column})=>row+"/"+column)).size,118);
+  assert.deepEqual(Array.from({length:7},(_,i)=>grid.filter(x=>x.period===i+1).length),[2,8,8,18,18,32,32]);
+  for(const [n,group,period] of [[1,1,1],[2,18,1],[8,16,2],[26,8,4],[57,undefined,6],[72,4,6],[103,undefined,7],[118,18,7]]) {
+    assert.deepEqual([position(n).group,position(n).period],[group,period]);
+  }
+  for(const invalid of [null,-1,0,1.5,119]) assert.throws(()=>position(invalid));
+  for(const [query,n] of [["118",118],[" 8 ",8],["O",8],["iron",26],["Na",11],["zzx",undefined]])
+    assert.equal(matchElements(elements,query)[0]?.[0],n);
+  console.log("PASS all 118 periodic positions, period counts, selected groups and exact symbol matches");
+}

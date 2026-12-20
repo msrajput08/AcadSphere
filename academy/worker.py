@@ -99,8 +99,22 @@ def para(text, tag="p"):
 def unpack(ext, data, language="eng"):
     if len(data) > 4500000:
         raise ValueError
+    # Reject misleading extensions before choosing a parser. A signature
+    # alone is never sufficient: the corresponding parser must also succeed.
+    if ext == "pdf" and not re.match(rb"%PDF-\d\.\d\b", data):
+        raise ValueError
+    if ext in ("txt", "md", "html", "csv"):
+        text = data.decode("utf-8-sig")
+        if (
+            not text.strip()
+            or re.search(r"[\x00-\x08\x0e-\x1f\x7f]", text)
+            or text.lstrip().startswith(("%PDF-", "PK\x03\x04", "{\\rtf"))
+        ):
+            raise ValueError
     stream = io.BytesIO(data)
     if ext in ("docx", "xlsx", "pptx"):
+        if not data.startswith(b"PK\x03\x04"):
+            raise ValueError
         with zipfile.ZipFile(stream) as z:
             inspect_office(z)
             for name in z.namelist():
@@ -643,7 +657,6 @@ def unpack(ext, data, language="eng"):
                 raise ValueError
             result.append(row)
         return dict(html=tbl(result))
-    text = data.decode("utf-8-sig")
     if ext == "txt":
         return dict(html="".join(para(x) for x in text.splitlines()))
     if ext == "md":
@@ -1575,14 +1588,13 @@ if __name__ == "__main__":
     isolate()
     args = json.load(sys.stdin)
     if sys.argv[1] == "import":
-        out = json.dumps(
-            unpack(
-                args["ext"],
-                base64.b64decode(args["data"], validate=True),
-                args.get("ocrLanguage", "eng"),
-            ),
-            allow_nan=False,
-        ).encode()
+        parsed = unpack(
+            args["ext"],
+            base64.b64decode(args["data"], validate=True),
+            args.get("ocrLanguage", "eng"),
+        )
+        parsed["parsedFormat"] = args["ext"]
+        out = json.dumps(parsed, allow_nan=False).encode()
     elif sys.argv[1] == "chem":
         from chemistry import compute
 

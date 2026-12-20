@@ -558,6 +558,8 @@ def flows(b):
     student.wait_for_selector("#result h2")
     assert "74." in student.inner_text("#result")
     print("PASS chemistry")
+    from chem_study import exercise as chemistry_study
+    chemistry_study(b, setup, go)
     go(student, "/tools/citation-generator/")
     records = "@book{newton1687, title={Principia},author={Newton, Isaac},year={1687}}"
     for ext in ("ris", "bibtex", None):
