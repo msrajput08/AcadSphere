@@ -50,6 +50,7 @@ with sync_playwright() as w:
         set_plan("student", "active")
         open_styles()
         p.fill("[name=saveName]", "Seminar")
+        p.select_option("[name=citationStyle]", "ieee")
         p.select_option("[name=paper]", "Letter")
         p.check("[name=syncProfile]")
         p.fill("[name=margin]", "23")
@@ -59,6 +60,7 @@ with sync_playwright() as w:
         open_styles()
         p.select_option("[name=profileName]", label="Account · Seminar")
         assert p.input_value("[name=margin]") == "23"
+        assert p.input_value("[name=citationStyle]") == "ieee"
         assert p.input_value("[name=paper]") == "Letter"
         shot(p, "academic-format-profiles")
         p.keyboard.press("Escape")

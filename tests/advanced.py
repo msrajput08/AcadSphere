@@ -176,6 +176,39 @@ assert "After" in pages[-1].extract_text()
         "PASS section overrides, mixed native A4 and Letter PDF media boxes, running text and margin reset"
     )
 
+    p.click("#layoutBtn")
+    p.fill("[name=margin]", "24")
+    p.click("#sectionDetails > summary")
+    p.locator("#sectionDetails details summary").nth(1).click()
+    p.fill("[name=section1_left]", "31")
+    p.fill("[name=section1_bottom]", "20")
+    p.fill("[name=section1_header]", "Appendix")
+    p.select_option("[name=section1_paper]", "A4")
+    p.check("[name=unifyMargins]")
+    assert "remove 2 custom margins in section 2" in p.inner_text("#marginReport")
+    assert p.locator("[name=section1_left]").is_disabled()
+    p.uncheck("[name=unifyMargins]")
+    assert p.input_value("[name=section1_left]") == "31"
+    p.check("[name=unifyMargins]")
+    p.click("#layout button.primary")
+    p.click("#previewPages")
+    p.wait_for_selector("#pageTotal:has-text('A4')")
+    assert p.locator(".printPage").evaluate_all(
+        "pages=>pages.length>1 && pages.every(el=>['Left','Right','Top','Bottom'].every(k=>el.style['padding'+k]==='24mm'))"
+    )
+    assert p.locator(".running").last.inner_text() == "Appendix"
+    p.keyboard.press("Escape")
+    p.click("#layoutBtn")
+    assert p.input_value("[name=section1_left]") == ""
+    assert p.input_value("[name=section1_bottom]") == ""
+    assert p.input_value("[name=section1_paper]") == "A4"
+    p.click("#sectionDetails > summary")
+    p.locator("#sectionDetails details summary").nth(1).click()
+    p.fill("[name=section1_header]", "")
+    p.select_option("[name=section1_paper]", "")
+    p.click("#layout button.primary")
+    print("PASS one-step margin correction across mixed page sizes")
+
     p.locator(".tiptap").evaluate(
         """el=>el.editor.chain().setContent('<p>Calibration </p>').focus('end').run()"""
     )

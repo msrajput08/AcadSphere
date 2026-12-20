@@ -118,6 +118,13 @@ def files(u, d):
                     "Unsupported paragraph style.",
                 )
                 values[key] = value
+            if "citationStyle" in d:
+                require(
+                    d["citationStyle"]
+                    in ("apa", "mla", "ieee", "chicago", "harvard1", "vancouver"),
+                    "Unsupported citation style.",
+                )
+                values["citationStyle"] = d["citationStyle"]
             p.formatting[name] = values
         p.save(update_fields=["formatting"])
         return dict(formatting=p.formatting)
@@ -208,8 +215,56 @@ def files(u, d):
         f.revision += 1
         f.save()
         return describe(f)
+    if op == "use_template":
+        if (
+            not u.is_authenticated
+            or not share_token
+            or access != "view"
+            or f.kind != "template"
+        ):
+            raise PermissionDenied
+        require(
+            d.get("revision") == f.revision,
+            "This template changed. Reopen it to review the latest copy.",
+        )
+        return files(
+            u,
+            dict(
+                action="create",
+                kind="document",
+                title=d["title"],
+                body=published_copy(f.body),
+            ),
+        )
     if access != "owner":
         raise PermissionDenied
+    if op in ("preview_template", "publish_template"):
+        if (
+            u.member.role != "teacher"
+            or f.trash
+            or f.kind not in ("template", "document")
+        ):
+            raise PermissionDenied
+        require(
+            d.get("revision") == f.revision,
+            "This file changed. Preview it again before publishing.",
+        )
+        body = published_copy(f.body)
+        require(body["html"].strip(), "Add content to the template before publishing.")
+        if op == "preview_template":
+            return body
+        # Create and share a separate file within this transaction. The original
+        # keeps its sharing settings, comments, collaborators and version history.
+        copy = files(
+            u, dict(action="create", kind="template", title=d["title"], body=body)
+        )
+        share = files(
+            u,
+            dict(
+                action="share", id=copy["id"], revision=copy["revision"], access="view"
+            ),
+        )
+        return {**copy, **share}
     if op in ("copy_version", "restore_version"):
         require(not f.trash and f.kind in ("document", "slides", "template"))
         require(type(d["number"]) is int and 0 < d["number"] < f.revision)

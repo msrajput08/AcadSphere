@@ -124,6 +124,87 @@ def service_status(browser):
     print("PASS live service status, degraded worker, lost network and recovery")
 
 
+def draft_profiles(p):
+    for name, style in [
+        ("IEEE", "ieee"),
+        ("APA", "apa"),
+        ("MLA", "mla"),
+        ("Vancouver", "vancouver"),
+        ("Harvard", "harvard1"),
+        ("Chicago author-date", "chicago"),
+    ]:
+        p.click("#layoutBtn")
+        p.select_option("[name=profileName]", label=name + " draft")
+        assert p.input_value("[name=citationStyle]") == style
+        assert p.input_value("[name=size]") == ("10" if style == "ieee" else "12")
+        if style == "ieee":
+            p.fill("[name=saveName]", "Lab submission")
+        p.click("#layout button.primary")
+        p.locator("dialog").wait_for(state="hidden")
+        p.click("#cite")
+        assert p.input_value("[name=style]") == style
+        assert "Newton" in p.inner_text("#bib")
+        p.keyboard.press("Escape")
+        assert "Newton" in p.inner_text(".tiptap [data-academic=bibliography]")
+        if style == "ieee":
+            assert "[1]" in p.inner_text(".tiptap [data-academic=citation]")
+        if style == "apa":
+            assert "Newton" in p.inner_text(".tiptap [data-academic=citation]")
+    p.click("#layoutBtn")
+    p.select_option("[name=profileName]", label="Custom · Lab submission")
+    assert p.input_value("[name=citationStyle]") == "ieee"
+    p.keyboard.press("Escape")
+    print("PASS six draft profiles, linked citations and reusable style")
+
+
+def share_template(teacher, student):
+    go(teacher, "/templates/worksheet/?new=1")
+    teacher.click("#templateGuide")
+    teacher.fill("[name=entry1]", "Explain the pattern in your own words.")
+    teacher.click("#sectionDraft button.primary")
+    teacher.click("#copyDoc")
+    teacher.select_option("#promptForm [name=kind]", "template")
+    teacher.fill("#promptForm [name=title]", "Private reusable worksheet")
+    teacher.click("#promptForm button.primary")
+    teacher.wait_for_selector("#message:has-text('Saved in your workspace')")
+    go(teacher, "/workspace/")
+    teacher.locator("#items a").filter(
+        has_text="Private reusable worksheet"
+    ).first.click()
+    teacher.wait_for_selector("#publishTemplate")
+    teacher.click("#publishTemplate")
+    teacher.wait_for_selector("#templatePreview:has-text('Explain the pattern')")
+    teacher.fill("#promptForm [name=title]", "Class worksheet")
+    teacher.click("#promptForm button.primary")
+    teacher.wait_for_selector("#templateLink")
+    link = teacher.input_value("#templateLink").removeprefix(base)
+    assert link.startswith("/shared/#")
+    go(student, link)
+    assert student.locator(".tiptap").get_attribute("contenteditable") == "false"
+    assert student.inner_text("#copyDoc") == "Use template"
+    student.click("#copyDoc")
+    student.fill("#promptForm [name=title]", "My independent answer")
+    student.click("#promptForm button.primary")
+    student.wait_for_url("**/tools/academic-report-maker/?file=*")
+    student.wait_for_selector(".tiptap:has-text('Explain the pattern')")
+    private = student.url.removeprefix(base)
+    student.locator(".tiptap").press("Control+End")
+    student.keyboard.type("A private response")
+    student.click("#save")
+    student.wait_for_selector("#saved:has-text('Saved')")
+    teacher.click("#manageTemplate")
+    teacher.wait_for_selector(".tiptap:has-text('Explain the pattern')")
+    assert "A private response" not in teacher.inner_text(".tiptap")
+    teacher.click("#Share2")
+    teacher.select_option("[name=access]", "private")
+    teacher.click("#shareForm button")
+    teacher.wait_for_selector("#linkResult:has-text('Private')")
+    teacher.click("#X")
+    go(student, private)
+    assert "A private response" in student.inner_text(".tiptap")
+    print("PASS classroom template, independent draft and revocation")
+
+
 def flows(b):
     service_status(b)
     teacher = register(b, "teacher")
@@ -455,6 +536,7 @@ def flows(b):
     go(student, "/classes/")
     assert not student.locator("[data-submit]").count()
     print("PASS removal confirmation, invite replacement and roster access")
+    share_template(teacher, student)
     go(student, "/tools/assignment-formatter/")
     student.fill("[name=margin]", "25")
     student.click("#layout button")
@@ -513,6 +595,7 @@ def flows(b):
     student.click("#use")
     assert "Newton" in student.inner_text(".tiptap")
     assert student.locator(".tiptap h2:text-is('References')").count() == 1
+    draft_profiles(student)
     student.click("#import")
     student.set_input_files(
         "[name=file]",

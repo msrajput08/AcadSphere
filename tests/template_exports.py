@@ -23,6 +23,12 @@ with sync_playwright() as w:
         go(p, route + "?new=1")
         outline = p.locator(".tiptap h2").all_text_contents()
         assert len(outline) >= 4
+        p.click("#templateGuide")
+        p.wait_for_selector("#sectionDraft textarea")
+        p.locator("#sectionDraft textarea").evaluate_all(
+            "els=>els.forEach((e,i)=>e.value='Section record '+i)"
+        )
+        p.click("#sectionDraft button.primary")
         text = (
             f"Control {index+1}. At 20 °C the mean of 1.41 mm and 1.43 mm is 1.42 mm."
         )
@@ -50,6 +56,9 @@ print(json.dumps([len(blob),decoded["html"]]))
         p.locator(".tiptap").evaluate("(el,s)=>el.editor.commands.setContent(s)", copy)
         assert p.locator(".tiptap h2").all_text_contents() == outline, route
         assert text in p.inner_text(".tiptap"), route
+        assert p.locator(".tiptap h2").evaluate_all(
+            "els=>els.map(e=>e.nextElementSibling.textContent)"
+        ) == [f"Section record {i}" for i in range(len(outline))], (route, html[:750], copy[:800])
         assert p.locator(".tiptap strong").filter(has_text=text).count() == 1
         report.append([route, len(outline), size])
         print(route, len(outline), size, flush=True)

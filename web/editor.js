@@ -272,7 +272,19 @@ function format() {
           );
         }).join("") +
         "</details>";
+  const styles = [
+    ["apa", "APA", 2, 12],
+    ["ieee", "IEEE", 1, 10],
+    ["mla", "MLA", 2, 12],
+    ["chicago", "Chicago author-date", 2, 12],
+    ["harvard1", "Harvard", 1.5, 12],
+    ["vancouver", "Vancouver", 2, 12],
+  ];
   const profiles = new Map([
+    ...styles.map(([citationStyle, name, spacing, size]) => [
+      name + " draft",
+      { citationStyle, font: "Times New Roman", spacing, size, margin: 25.4 },
+    ]),
     [
       "Double-spaced manuscript",
       { font: "Times New Roman", spacing: 2, size: 12, margin: 25.4 },
@@ -320,6 +332,13 @@ function format() {
             "Current settings",
             ...profiles.keys(),
           ]) +
+          select(
+            "citationStyle",
+            "Citation style",
+            styles,
+            layout.citationStyle || "apa",
+          ) +
+          "<small>Draft profiles pair citation styles with editable typography. Check the required page format with your instructor or publisher.</small>" +
           (Object.keys(user?.formatting || {}).length
             ? '<label><input type="checkbox" name="removeProfile"> Delete the selected account profile when applying</label>'
             : "") +
@@ -365,10 +384,15 @@ function format() {
             "<small>Use {title}, {page}, {pages}, {section} or {sectionPages} in a running header or footer. Preview to see the numbers.</small>") +
         field("header", "Header", layout.header) +
         field("footer", "Footer", layout.footer) +
-        (slides ? "" :
-          '<label><input type="checkbox" name="evenPages" ' +
-          (layout.evenPages === true ? "checked" : "") +
-          "> Use different even-page headers and footers</label>") +
+        (slides
+          ? ""
+          : '<label><input type="checkbox" name="evenPages" ' +
+            (layout.evenPages === true ? "checked" : "") +
+            "> Use different even-page headers and footers</label>") +
+        (sectionCount && sectionCount <= 200
+          ? '<label><input type="checkbox" name="unifyMargins"> Apply the document margin to every section</label>' +
+            '<small role="status" id="marginReport"></small>'
+          : "") +
         sectionForm +
         '<div id="sample" class="panel">Preview of your paragraph spacing and font. Adjust the margins to match your department requirements.</div><label><input name="remember" type="checkbox"> Remember as my default on this device</label>',
       "Apply layout",
@@ -376,6 +400,33 @@ function format() {
   );
   function preview() {
     let f = $("#layout").elements;
+    if (f.unifyMargins) {
+      let edges = 0;
+      const affected = [];
+      for (let i = 0; i < sectionCount; i++) {
+        let customized = false;
+        for (const side of ["left", "right", "top", "bottom"]) {
+          const input = f["section" + i + "_" + side];
+          input.disabled = f.unifyMargins.checked;
+          if (input.value !== "") {
+            edges++;
+            customized = true;
+          }
+        }
+        if (customized) affected.push(i + 1);
+      }
+      $("#marginReport").textContent = !edges
+        ? "All sections use the document margin."
+        : (f.unifyMargins.checked
+            ? "Applying " + f.margin.value + " mm will remove "
+            : "Keeping ") +
+          edges +
+          (edges === 1 ? " custom margin" : " custom margins") +
+          " in section" +
+          (affected.length === 1 ? " " : "s ") +
+          affected.join(", ") +
+          ". Paper sizes and running text are unchanged.";
+    }
     Object.assign($("#sample").style, {
       fontFamily: f.font.value,
       fontSize: f.size.value + "pt",
@@ -389,7 +440,9 @@ function format() {
       const choice = profiles.get(ev.target.value) || layout;
       for (const k of ["size", "font", "margin", "spacing"])
         $("#layout").elements[k].value = choice[k];
-      if (choice.paper) $("#layout").elements.paper.value = choice.paper;
+      $("#layout").elements.paper.value = choice.paper || layout.paper || "A4";
+      $("#layout").elements.citationStyle.value =
+        choice.citationStyle || layout.citationStyle || "apa";
       preview();
     },
     "change",
@@ -405,6 +458,7 @@ function format() {
       profileName,
       syncProfile,
       removeProfile,
+      unifyMargins,
       ...d
     }) => {
       // Overrides describe this document only. Never publish running text in a reusable profile.
@@ -427,6 +481,11 @@ function format() {
             "evenFooter",
           ]) {
             const fieldName = prefix + key;
+            if (
+              unifyMargins &&
+              ["left", "right", "top", "bottom"].includes(key)
+            )
+              delete d[fieldName];
             if (d[prefix + "omit_" + key]) result[key] = "";
             else if (d[fieldName])
               result[key] = ["left", "right", "top", "bottom"].includes(key)
@@ -442,6 +501,12 @@ function format() {
         if (!sections.some((s) => Object.keys(s).length)) sections = [];
       }
       if (!slides) d.evenPages = Boolean(d.evenPages);
+      const updateLabels =
+        !slides &&
+        refs.length &&
+        d.citationStyle !== (layout.citationStyle || "apa")
+          ? (await import("./refs.js")).sourceLabels(refs, d.citationStyle)
+          : null;
       if (removeProfile) {
         if (!profileName?.startsWith("Account · ") || syncProfile)
           throw Error(
@@ -462,6 +527,7 @@ function format() {
         const { size, font, margin, spacing } = d;
         custom.set("Custom · " + saveName.trim(), {
           paper: d.paper,
+          citationStyle: d.citationStyle,
           size,
           font,
           margin,
@@ -478,6 +544,7 @@ function format() {
         else delete deck[active].master;
       }
       layout = { ...layout, ...d, sections };
+      if (updateLabels) refreshFields(editor, updateLabels);
       if (remember) localStorage.layout = JSON.stringify(d);
       apply();
       changed();
@@ -2180,27 +2247,117 @@ export async function start() {
         "Send report",
       ),
     );
-  on("#copyDoc", () =>
-    ask(
-      "Save a separate copy",
-      field(
-        "title",
-        "Name",
-        title().slice(0, 180) + " • Copy",
-        "text",
-        'required maxlength="200"',
-      ) +
-        select("kind", "Type", [
-          ["document", "Document"],
-          ["template", "Reusable template"],
-        ]),
-      async (d) => {
-        const f = await files("create", { ...d, body: snapshot() });
-        toast("Saved in your workspace");
-      },
-      "Save copy",
-    ),
-  );
+  if (user?.role === "teacher" && !slides && !shared) {
+    $("#copyDoc").insertAdjacentHTML(
+      "afterend",
+      '<button id="publishTemplate">Publish template</button>',
+    );
+    on("#publishTemplate", async () => {
+      if (busy || lostAccess)
+        throw Error("Wait for access and saving to finish.");
+      if (!file || dirty) await save(true);
+      if (!file || busy || dirty || lostAccess)
+        throw Error("Save your latest changes first.");
+      const source = { id: file.id, revision: file.revision };
+      const preview = await files("preview_template", source);
+      ask(
+        "Publish a classroom template",
+        field(
+          "title",
+          "Template name",
+          title().slice(0, 183) + " • Template",
+          "text",
+          'required maxlength="200"',
+        ) +
+          "<p>Anyone with the link can read and keep a copy. Your original stays separate. Review the text, images and links below for private information.</p>" +
+          "<small>Comments, source records, page settings and editing history stay with the original. Linked fields become static text.</small>" +
+          '<div class="panel" style="overflow:auto;max-height:35vh" id="templatePreview">' +
+          clean(preview.html) +
+          "</div>",
+        async ({ title }) => {
+          if (dirty || busy || lostAccess || file.revision !== source.revision)
+            throw Error("This document changed. Preview it again.");
+          const copy = await files("publish_template", { ...source, title });
+          const url = location.origin + "/shared/#" + copy.link;
+          modal(
+            "Template ready",
+            '<label>Read-only link<input id="templateLink" readonly value="' +
+              e(url) +
+              '"></label>' +
+              '<button id="copyTemplateLink">Copy link</button><p>To stop new copies, open the published template and set Share to Private. Existing copies remain available to their owners.</p>' +
+              '<a id="manageTemplate" href="' +
+              e(openFile(copy)) +
+              '">Open published template</a>',
+          );
+          on("#copyTemplateLink", async () => {
+            $("#templateLink").select();
+            try {
+              await navigator.clipboard.writeText(url);
+              $("#copyTemplateLink").textContent = "Link copied";
+            } catch {
+              toast(
+                "Link selected. Copy it with your keyboard or device menu.",
+              );
+            }
+          });
+        },
+        "Publish read-only copy",
+      );
+    });
+  }
+  if (shared && file.kind === "template" && file.access === "view") {
+    if (user) {
+      $("#copyDoc").textContent = "Use template";
+      on("#copyDoc", () =>
+        ask(
+          "Start a private document",
+          field(
+            "title",
+            "Document name",
+            title().slice(0, 180) + " • Copy",
+            "text",
+            'required maxlength="200"',
+          ) +
+            "<p>Only you can see your new document until you choose to share it.</p>",
+          async ({ title }) => {
+            const copy = await files("use_template", {
+              link,
+              revision: file.revision,
+              title,
+            });
+            location.assign(openFile(copy));
+          },
+          "Create my copy",
+        ),
+      );
+    } else {
+      $("#saved").textContent =
+        "Sign in and reopen this link to make a private copy.";
+    }
+  } else {
+    on("#copyDoc", () =>
+      ask(
+        "Save a separate copy",
+        field(
+          "title",
+          "Name",
+          title().slice(0, 180) + " • Copy",
+          "text",
+          'required maxlength="200"',
+        ) +
+          select("kind", "Type", [
+            ["document", "Document"],
+            ["template", "Reusable template"],
+          ]),
+        async (d) => {
+          await files("create", { ...d, body: snapshot() });
+          dialog.close();
+          toast("Saved in your workspace");
+        },
+        "Save copy",
+      ),
+    );
+  }
   $("#Columns2").setAttribute("aria-expanded", "true");
   on("#Columns2", () => {
     const hidden = $(".desk").classList.toggle("focus");
@@ -2263,16 +2420,7 @@ export async function start() {
     build.textContent = "Build section";
     $(".toolbar").append(build);
     on(build, async () => (await import("./builders.js")).builder(editor));
-    on(button, () =>
-      modal(
-        page.title,
-        "<p>" +
-          e(page.example) +
-          "</p><h3>Suggested headings</h3><ol>" +
-          page.sections.map((h) => "<li>" + e(h) + "</li>").join("") +
-          "</ol><p>Use Check work to compare these headings with your draft. Adjust the list to match your own brief.</p>",
-      ),
-    );
+    on(button, async () => (await import("./template-guide.js")).guide(editor));
   }
   on("#check", async () => {
     if (busy)

@@ -4,6 +4,14 @@
 
 **Decision — hold commercial launch.** This is an internal evaluation build with synthetic users. No live application URL, production payments, public indexing, real enrolments, release to main or purchases. The [baseline](https://github.com/msrajput08/AcadSphere/commit/ab631ade353c748e6e44c48fb20cdbc1af305ca1) and [earlier passing continuation](https://github.com/msrajput08/AcadSphere/actions/runs/49225988463) are historical checks. Match the latest run to the head SHA in the delivery message. The report is versioned before the run and cannot certify its own future result.
 
+## Guided templates and private student copies · 20 December 2026
+
+Open a template and select **Writing guide**. The [guide](../web/template-guide.js) provides 115 subject-specific prompts across 19 templates. Adding notes preserves existing writing. Undo removes the batch together. A missing or repeated heading needs correction before that section can receive notes. The [catalog checks](../tests/catalog.py) also fill each table builder and verify its destination. The [Word check](../tests/template_exports.py) exports and imports the notes under their original headings.
+
+A teacher can use **Make a copy** to save a reusable template, then **Publish template** to review a separate copy. Anyone with the link can read the visible material. Review the text, images and links for sensitive content. Comments, page settings, unused sources and history stay with the original. Signed-in readers can select **Use template** to create a private document. Set Share to Private on the published copy to stop future access through that link. Existing copies remain with their owners. [Browser flow](../tests/browser.py) · [Permission and privacy checks](../academy/test_review.py)
+
+Layout offers six editable draft profiles and synchronizes linked citations and bibliography. Users can save a device profile or use their plan’s account profiles. Applying a single margin to all sections displays affected sections and preserves paper sizes and headers. Check specialist layouts against the course or publisher instructions.
+
 ## Checking exported work and teaching chemistry · 20 December 2026
 
 The [file checks](../web/file-review.js) count physical pages in the final imported PDF, including covers. Enter the same minimum and maximum for an exact length. Review suggested limits before applying them. Conflicting page ranges are withheld. The [conversion worker](../academy/worker.py) checks format signatures and only returns file evidence after parsing. A fresh upload replaces previous evidence. Edited or pasted drafts require the final file for verification. UTF-8 alone cannot distinguish prose from Markdown. Scanned pages still need a visual check. [Browser tests](../tests/authoring.py) compare a rendered PDF against a separate page count, then change the rules and edit the text.

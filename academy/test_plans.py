@@ -148,6 +148,11 @@ class Allowances(TestCase):
         self.event(1, price="pri_studentannual")
         profile = files(self.owner, payload)["formatting"]["Thesis"]
         self.assertEqual(profile["paper"], "Letter")
+        for style in ("apa", "mla", "chicago", "ieee", "harvard1", "vancouver"):
+            saved = files(self.owner, dict(payload, citationStyle=style))
+            self.assertEqual(saved["formatting"]["Thesis"]["citationStyle"], style)
+        with self.assertRaises(ValueError):
+            files(self.owner, dict(payload, citationStyle="unknown"))
         landscape = files(self.owner, dict(payload, paper="Letter Landscape"))["formatting"]["Thesis"]
         self.assertEqual(landscape["paper"], "Letter Landscape")
         with self.assertRaises(ValueError):

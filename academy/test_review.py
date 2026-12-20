@@ -40,6 +40,86 @@ class ClassroomReview(TestCase):
             "feedback": "Revise method",
         }
 
+    def test_published_template_is_a_separate_projection_and_copies_stay_private(self):
+        from .workspace import files
+
+        self.owner.member.role = "teacher"
+        self.owner.member.save(update_fields=["role"])
+        source = File.objects.create(
+            user=self.owner,
+            kind="template",
+            title="Draft",
+            body={
+                "html": '<h2>Motion</h2><p data-hidden="secret">Record distance</p>',
+                "refs": [{"title": "secret"}],
+                "layout": {"footer": "secret"},
+            },
+        )
+        source.comment_set.create(user=self.owner, text="confidential")
+        args = dict(id=source.pk, revision=source.revision, title="Motion")
+        preview = files(self.owner, dict(args, action="preview_template"))
+        self.assertEqual(preview, {"html": "<h2>Motion</h2><p>Record distance</p>"})
+        published = files(self.owner, dict(args, action="publish_template"))
+        self.assertNotEqual(published["id"], source.pk)
+        source.refresh_from_db()
+        self.assertIsNone(source.link)
+        link = published["link"]
+        visible = files(self.viewer, dict(action="get", link=link))
+        self.assertEqual(visible["body"], preview)
+        self.assertEqual(visible["access"], "view")
+        self.assertEqual(visible["comments"], [])
+        use = dict(
+            action="use_template", link=link, title="Mine", revision=visible["revision"]
+        )
+        with self.assertRaises(ValueError):
+            files(self.viewer, dict(use, revision=0))
+        copy = files(self.viewer, dict(use, body={"html": "ignored"}))
+        private = self.viewer.file_set.get(pk=copy["id"])
+        self.assertEqual(
+            (private.kind, private.access, private.body),
+            ("document", "private", preview),
+        )
+        self.assertIsNone(private.link)
+        with self.assertRaises(File.DoesNotExist):
+            files(self.owner, dict(action="get", id=copy["id"]))
+        files(self.owner, dict(action="share", id=published["id"], access="private"))
+        with self.assertRaises(File.DoesNotExist):
+            files(self.viewer, use)
+        self.assertEqual(
+            files(self.viewer, dict(action="get", id=copy["id"]))["body"], preview
+        )
+
+    def test_template_publication_requires_current_teacher_owned_draft(self):
+        from .workspace import files
+
+        source = File.objects.create(
+            user=self.owner, title="Draft", body={"html": "<p>Read</p>"}
+        )
+        args = dict(
+            action="publish_template",
+            id=source.pk,
+            revision=source.revision,
+            title="Read",
+        )
+        with self.assertRaises(PermissionDenied):
+            files(self.owner, args)
+        self.owner.member.role = "teacher"
+        self.owner.member.save(update_fields=["role"])
+        with self.assertRaises(ValueError):
+            files(self.owner, dict(args, revision=0))
+        with self.assertRaises(File.DoesNotExist):
+            files(self.other, args)
+        link = files(self.owner, dict(action="share", id=source.pk, access="view"))[
+            "link"
+        ]
+        with self.assertRaises(PermissionDenied):
+            files(self.owner, dict(args, link=link))
+        source.trash = True
+        source.save(update_fields=["trash"])
+        with self.assertRaises(PermissionDenied):
+            files(self.owner, args)
+        self.assertEqual(self.owner.file_set.count(), 1)
+
     def test_class_link_removal_rejects_reuse_and_protects_resources(self):
         person = self.users[1]
         request = dict(action="remove", course=self.course.pk, uid=person.pk)
