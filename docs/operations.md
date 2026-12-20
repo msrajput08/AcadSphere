@@ -46,7 +46,8 @@ All JSON mutations and body reads use same-origin POST and the Django CSRF cooki
 | /api/contact and /api/visit | Submitted email, topic, details or an allowed public path | Public |
 | /api/billing | history, preview, checkout, storage, portal, invoice, refund, cancel, pause, resume, retain, reconcile | Session, configured sandbox for provider actions |
 | /api/webhook | Paddle POST signed raw body, CSRF exemption only here | Verified webhook secret |
-| /health/ | GET application and database check | Public, no credentials returned |
+| /health/ | GET or HEAD checks the app and database | Keep as the container startup check |
+| /ready/ | GET or HEAD checks recorded job freshness | Public 200 or 503 with a single boolean, no diagnostic details |
 
 Example document creation body
 
@@ -155,3 +156,9 @@ bash ops/rehearse_restore.sh /recovery/study-YYYYMMDDTHHMMSSZ /offline/identity
 ```
 
 The command checks archive names, permissions, checksum and authenticated decryption before starting a temporary, network-disabled database. It restores in a single transaction, reads the account and coursework tables and requires migration 0015. It removes its own temporary container on exit. The 1 GiB temporary data volume targets small rehearsal archives. Larger installations require separately sized recovery infrastructure. Rehearsal cannot verify source row equality by itself. The [disposable CI comparison](../tests/recovery.sh) retains the separate source-to-restore checks. A successful rehearsal never connects an application or changes production traffic.
+
+### Service status and incident response
+
+Use an independent monitor for both routes. Keep the container probe on /health/ so the app can start before its mail worker. Avoid restarting the app on /ready/ failures. A stale backup requires operator action and students should retain access to their drafts. Staging checks the account worker. Production additionally checks monitoring, retention, backup and the scheduled conversion, migration and mail backlog probe. A missing or failed record, a stale record or a clock more than five seconds ahead makes the check return 503. Scheduled probes can lag an incident.
+
+For /ready/ failures, inspect the staff dashboard and run the strict service check from the app container. An active staff account with confirmed TOTP is required for the strict check. Repair the failed job and run it again. Verify that fresh records restore the public status. For /health/ failures, inspect application and database connectivity first. Keep alert delivery independent from the affected service. Check real inbox delivery and restore the off-host backup in isolation before admitting pilot users.

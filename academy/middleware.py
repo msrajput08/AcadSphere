@@ -49,7 +49,7 @@ class Policy:
                     {"error": "This evaluation session has ended."}, status=403
                 )
 
-    def __call__(self, r):
+    def dispatch(self, r):
         if (r.path.startswith("/api/") and r.path != "/api/webhook") or (
             r.path == "/admin/login/" and r.method == "POST"
         ):
@@ -85,12 +85,19 @@ class Policy:
                     status=429,
                     headers={"Retry-After": "60"},
                 )
-            if int(r.META.get("CONTENT_LENGTH") or 0) > 7 * 1024**2:
+            length = str(r.META.get("CONTENT_LENGTH") or 0)
+            if not length.isascii() or not length.isdecimal() or len(length) > 20:
+                return JsonResponse({"error": "Invalid content length."}, status=400)
+            if int(length) > 7 * 1024**2:
                 return JsonResponse({"error": "File too large."}, status=413)
-        x = self.next(r)
+        return self.next(r)
+
+    def __call__(self, r):
+        # Apply the same response policy to errors returned by our own guards.
+        x = self.dispatch(r)
         if (
             (r.path == "/api/auth" and x.status_code == 400)
-            or x.status_code >= 500
+            or (x.status_code >= 500 and r.path not in ("/ready/", "/health/"))
             or (r.path.startswith("/api/") and x.status_code in (401, 403))
         ):
             import logging
@@ -126,6 +133,8 @@ class Policy:
         x["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if (
             not settings.INDEX
+            or x.status_code >= 400
+            or r.path in ("/health/", "/ready/")
             or r.path.startswith(
                 (
                     "/api/",
@@ -147,9 +156,19 @@ class Policy:
         x["Content-Security-Policy"] = (
             "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; connect-src 'self'"
         )
-        if r.path == "/billing/checkout/" and x.status_code == 200:
+        if r.path.startswith(
+            (
+                "/reset/",
+                "/verify/",
+                "/shared/",
+                "/join/",
+                "/api/auth/github/",
+                "/billing/checkout/",
+            )
+        ):
             x["Referrer-Policy"] = "no-referrer"
+        if r.path == "/billing/checkout/" and x.status_code == 200:
             x["Content-Security-Policy"] = (
-                "default-src 'self'; script-src 'self' https://cdn.paddle.com; frame-src https://*.paddle.com; connect-src 'self' https://*.paddle.com; img-src 'self' data: https://*.paddle.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+                "default-src 'self'; form-action 'self'; script-src 'self' https://cdn.paddle.com; frame-src https://*.paddle.com; connect-src 'self' https://*.paddle.com; img-src 'self' data: https://*.paddle.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
             )
         return x

@@ -3,9 +3,9 @@ from django.conf import settings
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_safe
 from django.core.exceptions import PermissionDenied, ObjectDoesNotExist, ValidationError
-from django.db import connection, IntegrityError
+from django.db import connection, IntegrityError, DatabaseError
 from django.db.models import F
 from .registry import pages, public
 from .models import Ticket, Visit, Publication, CatalogRevision
@@ -43,11 +43,33 @@ def preload(kind):
     return list(dict.fromkeys(bundles["app"] + bundles.get(group, [])))
 
 
+@require_safe
 def health(r):
-    with connection.cursor() as c:
-        c.execute("SELECT 1")
-        c.fetchone()
+    try:
+        with connection.cursor() as c:
+            c.execute("SELECT 1")
+            c.fetchone()
+    except DatabaseError:
+        return JsonResponse({"application": "unavailable"}, status=503)
     return JsonResponse({"application": "online", "database": "connected"})
+
+
+@require_safe
+def ready(r):
+    """One bounded query. Scheduled checks, never external calls from the web."""
+    from django.utils.timezone import now
+    from .operations import job_health
+
+    try:
+        jobs = job_health(now())
+        available = all(
+            job["state"] == "On schedule"
+            for job in jobs
+            if settings.APP_ENV == "production" or job["name"] == "account_mail"
+        )
+    except DatabaseError:
+        available = False
+    return JsonResponse({"ready": available}, status=200 if available else 503)
 
 
 def classroom(r):

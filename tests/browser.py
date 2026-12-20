@@ -98,7 +98,34 @@ def export(p, ext):
     return path
 
 
+def service_status(browser):
+    p = browser.new_page(viewport={"width": 360, "height": 780})
+    p.set_default_timeout(8000)
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.route("**/ready/", lambda route: route.fulfill(status=503, body="internal detail"))
+    go(p, "/status/")
+    p.wait_for_selector("#checkTitle:has-text('delayed')")
+    assert p.inner_text("#siteCheck") == "Available"
+    assert p.inner_text("#jobCheck") == "Delayed"
+    assert "internal detail" not in p.inner_text("#app")
+    assert "download a copy" in p.inner_text("#checkAdvice")
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    p.unroute("**/ready/")
+    p.route("**/health/", lambda route: route.abort())
+    p.click("#checkAgain")
+    p.wait_for_selector("#siteCheck:has-text('Unknown')")
+    assert "confirm service status" in p.inner_text("#checkTitle")
+    p.unroute("**/health/")
+    p.click("#checkAgain")
+    p.wait_for_selector("#checkTitle:has-text('passed')")
+    assert p.inner_text("#jobCheck") == p.inner_text("#siteCheck") == "Available"
+    assert p.inner_text("#checkedAt").startswith("Checked at ")
+    p.close()
+    print("PASS live service status, degraded worker, lost network and recovery")
+
+
 def flows(b):
+    service_status(b)
     teacher = register(b, "teacher")
     student = register(b, "student")
     print("PASS local email activation, login, workspace")

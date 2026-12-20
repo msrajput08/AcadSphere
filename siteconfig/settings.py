@@ -36,10 +36,16 @@ EVALUATION_USERS = (
 ORIGIN = env("ORIGIN", "http://127.0.0.1:8000").rstrip("/")
 from urllib.parse import urlsplit
 
+from django.http.request import split_domain_port
+
 address = urlsplit(ORIGIN)
 if (
     address.scheme not in ("http", "https")
     or not address.hostname
+    or not split_domain_port(address.netloc)[0]
+    or address.netloc.endswith(":")
+    or address.port == 0
+    or not ORIGIN.isprintable()
     or address.path
     or address.username is not None
     or address.password is not None
@@ -57,8 +63,14 @@ if DEBUG:
         key.chmod(0o600)
     SECRET_KEY = key.read_text()
 else:
-    SECRET_KEY = os.environ["SECRET_KEY"]
-    if not ORIGIN.startswith("https://") or len(SECRET_KEY) < 50:
+    SECRET_KEY = env("SECRET_KEY", "")
+    if (
+        not ORIGIN.startswith("https://")
+        or len(SECRET_KEY) < 50
+        or len(set(SECRET_KEY)) < 5
+        or SECRET_KEY.startswith("django-insecure-")
+        or SECRET_KEY.strip() != SECRET_KEY
+    ):
         raise ValueError("Configure HTTPS and a private random key")
     SECURE_SSL_REDIRECT = True
     SECURE_HSTS_SECONDS = 86400
@@ -81,6 +93,10 @@ DEFAULT_FROM_EMAIL = env("MAIL_FROM", "local@localhost")
 PASSWORD_RESET_TIMEOUT = 3600
 DATA_UPLOAD_MAX_MEMORY_SIZE = 7 * 1024**2
 SESSION_COOKIE_AGE = 7 * 86400
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Lax"
+# The same-origin client reads the rotating CSRF token for JSON requests.
+CSRF_COOKIE_HTTPONLY = False
 INDEX = env("APP_ENV") == "production" and env("INDEX") == "1"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "collected"

@@ -4,6 +4,12 @@
 
 **Decision — hold commercial launch.** This is an internal evaluation build with synthetic users. No live application URL, production payments, public indexing, real enrolments, release to main or purchases. The [baseline](https://github.com/msrajput08/AcadSphere/commit/ab631ade353c748e6e44c48fb20cdbc1af305ca1) and [earlier passing continuation](https://github.com/msrajput08/AcadSphere/actions/runs/49225988463) are historical checks. Match the latest run to the head SHA in the delivery message. The report is versioned before the run and cannot certify its own future result.
 
+## Readiness and private sessions · 20 December 2026
+
+[CI for ecf7f2a](https://github.com/msrajput08/AcadSphere/actions/runs/50553142061) passed 25 core steps and 11 ARM64 steps. Local follow-up on that revision exercised 24 simultaneous browser sessions, three offline interruptions of 120 revisions each, 19 template round trips and 261 simulation exports. A temporary local TLS mail relay rejected a delivery once and accepted the retry. These observations do not establish production capacity or real inbox delivery.
+
+The new [deployment tests](../academy/test_production.py) cover production cookie attributes, cross-origin and stale CSRF tokens, isolated checkout policy, rejected requests, invalid configurations, expired job records and recovery. The [status page test](../tests/browser.py) exercises delayed services and lost connectivity before retrying. Check the branch run for this revision separately. The release decision remains on hold.
+
 ## Assignment review and interrupted work · 20 December 2026
 
 The [checker](../web/review.js) now reads explicit deadlines with numeric offsets or UTC. The selected date is shown in local time and can be saved to a calendar. Unclear or inconsistent dates require review. English writing suggestions point to the text and leave the original unchanged. [Unit tests](../tests/core.test.mjs) cover date conflicts and language offsets. [Browser checks](../tests/authoring.py) combine a deadline and a section limit from one brief and verify the calendar file.

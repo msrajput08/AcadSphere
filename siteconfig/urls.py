@@ -7,6 +7,7 @@ from academy.billing import webhook, checkout
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", v.health),
+    path("ready/", v.ready),
     path("robots.txt", v.robots),
     path("classroom/simulations.html", v.classroom),
     path("sitemap.xml", v.sitemap),

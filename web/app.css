@@ -2212,3 +2212,51 @@ dialog.presentation #plot svg,
 [data-review-status][hidden] { display: none !important; }
 .review-controls { flex-wrap: wrap; align-items: end; }
 .review-controls label { flex: 1 1 12rem; }
+
+.serviceCheck {
+  max-width: 660px;
+  margin-inline: auto;
+}
+.serviceCheck h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+.serviceCheck h2::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 5px var(--wash);
+  margin-left: 5px;
+}
+.serviceCheck[data-state="warning"] h2::before {
+  background: var(--orange);
+  box-shadow: 0 0 0 5px var(--peach);
+}
+.serviceCheck dl div,
+.checkControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+.serviceCheck dl div {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.serviceCheck dd {
+  margin: 0;
+  font-weight: 600;
+}
+.serviceCheck p,
+.checkControls small {
+  color: var(--soft);
+}
+.checkControls {
+  margin-top: 22px;
+}

@@ -55,5 +55,19 @@ for service in app converter db mail_worker; do
 done
 docker compose exec -T app python manage.py migrate --check
 docker compose exec -T app python manage.py check_services
+docker compose exec -T app python - <<'PYTHON'
+import http.client, json, os
+from urllib.parse import urlsplit
+client = http.client.HTTPConnection("127.0.0.1", 8000, timeout=5)
+client.request("GET", "/ready/", headers={
+    "Host": urlsplit(os.environ["ORIGIN"]).netloc, "X-Forwarded-Proto": "https"
+})
+response = client.getresponse()
+assert response.status == 200 and json.load(response) == {"ready": True}
+assert "no-store" in response.getheader("Cache-Control", "")
+assert "noindex" in response.getheader("X-Robots-Tag", "")
+client.close()
+print("ARM64 staging worker readiness passed")
+PYTHON
 docker compose exec -T -e CONVERT_SOCKET=/srv/convert/study.sock converter python -c 'from academy.convert_service import dispatch; import json; assert b"Hello" in dispatch("import", json.dumps(dict(ext="txt",data="SGVsbG8=")).encode())'
 echo "Private staging started. No public launch, DNS, live mail or payments authorized."

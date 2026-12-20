@@ -27,6 +27,14 @@ def conversion_ready():
     )
 
 
+def staff_ready():
+    from django_otp.plugins.otp_totp.models import TOTPDevice
+
+    return TOTPDevice.objects.filter(
+        user__is_active=True, user__is_staff=True, confirmed=True
+    ).exists()
+
+
 def deployment_config():
     receiver = os.getenv("ALERT_EMAIL", "")
     try:
@@ -34,6 +42,11 @@ def deployment_config():
         validate_email(receiver)
     except ValidationError:
         return False
+    for email in settings.EVALUATION_USERS or ():
+        try:
+            validate_email(email)
+        except ValidationError:
+            return False
     return all(
         (
             settings.APP_ENV == "production",
@@ -42,6 +55,11 @@ def deployment_config():
             settings.SECURE_SSL_REDIRECT,
             settings.CSRF_COOKIE_SECURE,
             settings.SESSION_COOKIE_SECURE,
+            settings.SESSION_COOKIE_HTTPONLY,
+            settings.SECURE_HSTS_SECONDS > 0,
+            settings.SECURE_CONTENT_TYPE_NOSNIFF,
+            settings.SESSION_COOKIE_SAMESITE in ("Lax", "Strict"),
+            settings.CSRF_COOKIE_SAMESITE in ("Lax", "Strict"),
             settings.ACCOUNT_MAIL_QUEUED,
             settings.EMAIL_USE_TLS,
             settings.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend",
@@ -90,6 +108,7 @@ class Command(BaseCommand):
             check("document conversion/screening", conversion_ready)
         if strict:
             check("production configuration", deployment_config)
+            check("active staff with confirmed MFA", staff_ready)
 
         def jobs_ready():
             instant = now()

@@ -196,7 +196,13 @@ async function profile() {
       form(
         "revokeConfirm",
         "<p>This device will stay signed in. Save changes on your other devices first.</p>" +
-          field("password", "Current password", "", "password", 'required autocomplete="current-password"'),
+          field(
+            "password",
+            "Current password",
+            "",
+            "password",
+            'required autocomplete="current-password"',
+          ),
         "Sign out other devices",
       ),
     );
@@ -489,9 +495,68 @@ export async function start() {
     return;
   }
   if (t === "status") {
-    let h = await (await fetch("/health/")).json();
-    app.innerHTML = table(["Component", "Live check"], Object.entries(h));
-    return;
+    app.innerHTML = `
+      <section class="panel serviceCheck" aria-labelledby="checkTitle">
+        <div role="status" aria-atomic="true">
+          <h2 id="checkTitle">Checking services…</h2>
+          <dl>
+            <div><dt>Website and database</dt><dd id="siteCheck">Checking</dd></div>
+            <div><dt>Background services</dt><dd id="jobCheck">Checking</dd></div>
+          </dl>
+          <p id="checkAdvice"></p>
+        </div>
+        <div class="checkControls">
+          <button class="primary" id="checkAgain">Check again</button>
+          <small id="checkedAt"></small>
+        </div>
+      </section>`;
+    async function probe(url, accept) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        const res = await fetch(url, {
+          signal: controller.signal,
+          cache: "no-store",
+          credentials: "omit",
+          redirect: "error",
+        });
+        if (res.status === 503) return "Delayed";
+        return res.ok && accept(await res.json()) ? "Available" : "Unknown";
+      } catch {
+        return "Unknown";
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    async function check() {
+      $("#checkAgain").disabled = true;
+      $("#checkTitle").textContent = "Checking services…";
+      const [site, jobs] = await Promise.all([
+        probe(
+          "/health/",
+          (h) => h.application === "online" && h.database === "connected",
+        ),
+        probe("/ready/", (h) => h.ready === true),
+      ]);
+      const ok = site === "Available" && jobs === "Available";
+      const delayed = [site, jobs].includes("Delayed");
+      $("#siteCheck").textContent = site;
+      $("#jobCheck").textContent = jobs;
+      $(".serviceCheck").dataset.state = ok ? "ok" : "warning";
+      $("#checkTitle").textContent = ok
+        ? "Service checks passed"
+        : delayed
+          ? "Some services are delayed"
+          : "Couldn’t confirm service status";
+      $("#checkAdvice").textContent = ok
+        ? "These checks cover the website, database and scheduled tasks. Check your workspace to confirm a specific save or submission."
+        : "Keep open drafts in their tabs and download a copy if possible. Check your submission history before trying again.";
+      $("#checkedAt").textContent =
+        "Checked at " + new Date().toLocaleTimeString();
+      $("#checkAgain").disabled = false;
+    }
+    on("#checkAgain", check);
+    return check();
   }
   if (!user) return login();
   if (t === "teams") return (await import("./teams.js")).start();
