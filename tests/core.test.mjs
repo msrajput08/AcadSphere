@@ -789,3 +789,50 @@ import { lineLocator as writingPosition } from "../web/evidence.js";
   assert.equal(writingChecks(many,writingPosition(many)).length,81);
   console.log("PASS English writing prompts, code and URL exclusions, multilingual offsets and bounded review");
 }
+
+import { graphData, inspectColumns, series } from "../web/graph-data.js";
+{
+  const rows = [["ID", "a", "b"], ["one", "-2.4", ".5"], ["two", "1e2", "5"]];
+  assert.deepEqual(inspectColumns(rows), {width:3, x:1, y:2, header:true});
+  assert.deepEqual(series(rows,2,1,true), [[0.5,-2.4], [5,100]]);
+  assert.equal(inspectColumns([["1e-5","1e3"],["5","3"]]).header, false);
+  assert.throws(() => series(rows,1,1,true), /different/);
+  assert.throws(() => series([["x","y"], ["1","2"],["3"]],0,1,true), /Row 3, column 2/);
+  for (const text of ["1,2\n3,0x11","1,2\n,7","1,2\n3,","1,2\n3,1e14","1,2\n4,=2","2,3,4\n4,3,2","1,2\n".repeat(1001)])
+    assert.throws(()=>graphData(text, "Time", "Value"));
+  assert.equal(graphData("1,2\r\n".repeat(1000), "x", "y").rows.length,1000);
+  assert.throws(()=>graphData("1,2\n2,4"," ","a"));
+  console.log("PASS worksheet column mapping, finite decimal values, missing rows and graph limits");
+}
+
+import { reviseReference, matchesReference } from "../web/reference-identity.js";
+{
+  const originals = [
+    { id:"alpha", title:"Optics", author:[{family:"Lee", given:"M"}, {literal:"Research Group"}],
+      issued:{"date-parts":[[2020,12,15]]}, volume:"2", DOI:"10.1234/sample" },
+    { id:"beta", title:"Tests", DOI:"10.1234/other" }
+  ];
+  const fields = {title:"Revised", family:"Li", given:"M", year:"2021", journal:"Series", doi:"https://doi.org/10.1234/SAMPLE"};
+  const next = reviseReference(originals,0,fields);
+  assert.equal(next.id,"alpha");
+  assert.equal(next.DOI,"10.1234/sample");
+  assert.equal(next.volume,"2");
+  assert.equal(next.author[1].literal,"Research Group");
+  assert.deepEqual(next.issued["date-parts"],[[2021,12,15]]);
+  assert.equal(originals[0].author[0].family,"Lee");
+  assert(matchesReference(next,"GROUP revised 2021"));
+  assert(!matchesReference(next,"2020"));
+  for(const doi of ["wrong","doi:10.1234/OTHER"]) assert.throws(()=>reviseReference(originals,0,{...fields,doi}));
+  console.log("PASS reference changes preserve stable IDs, coauthors and dates and reject DOI collisions");
+}
+
+import { revisionStep } from "../web/review-actions.js";
+{
+  const heading = {requirement:"Heading: Results", status:"issue"};
+  assert.equal(revisionStep(heading).severity,"High");
+  assert.equal(revisionStep({...heading,status:"manual"}).severity,"Review");
+  assert.deepEqual(revisionStep({...heading,status:"pass"}),{severity:"None",action:""});
+  assert.match(revisionStep({requirement:"Line spacing",status:"issue"}).action,/Layout/);
+  assert.match(revisionStep({requirement:"Linked citation",status:"issue"}).action,/publication/);
+  console.log("PASS revision priorities, corrective guidance and manual uncertainty");
+}

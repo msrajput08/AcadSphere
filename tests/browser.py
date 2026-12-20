@@ -233,7 +233,14 @@ def flows(b):
     student.locator("#rules button").last.click()
     assert "Section text: Objective" in student.inner_text("#findings")
     assert "Heading: Discussion" in student.inner_text("#findings")
-    print("PASS simulation to report, DOCX image and requirement checks")
+    student.select_option("#findings [data-review-filter]", "high")
+    missing = student.locator("#findings [data-priority=High]").filter(has_text="Heading: Discussion")
+    assert missing.is_visible() and "section title" in missing.locator("[data-action]").inner_text()
+    student.fill("[name=work]", "## Objective\nMeasure range.\n## Method\nRun simulation.\n## Results\nMeasured a value.\n## Discussion\nDiscuss uncertainty.\n## Conclusion\nRepeat the measurement.")
+    student.click("#rules button.primary")
+    assert "0 issues" in student.inner_text("#findings")
+    assert not student.locator("#findings [data-priority=High]").count()
+    print("PASS simulation to report, DOCX image, requirement checks and corrected student draft")
     go(student, "/workspace/")
     student.locator("#items a").first.click()
     student.wait_for_selector(".tiptap img")
@@ -532,6 +539,20 @@ def flows(b):
     student.wait_for_selector("[data-remove]")
     assert "Newton" in student.inner_text("#bib")
     print("PASS BibTeX to RIS to BibTeX, account storage and reopen")
+    original_collection = student.url
+    for name, value in dict(family="Example", title="Synthetic source", year="2020").items():
+        student.fill("#manual [name="+name+"]", value)
+    student.click("#manual button")
+    student.select_option("[name=style]", "ieee")
+    student.click('[data-earlier="1"]')
+    student.click("#store")
+    student.wait_for_selector("#message:has-text('saved')")
+    assert original_collection == student.url
+    go(student, original_collection.removeprefix(base))
+    assert student.input_value("[name=style]") == "ieee"
+    assert "Synthetic source" in student.locator("[data-source-index]").first.inner_text()
+    assert student.locator("[data-remove]").count() == 2
+    print("PASS reference order and style saved to the existing collection")
     import subprocess, sys
 
     subprocess.run([sys.executable, "tests/quota_window.py", "9"], check=True)

@@ -1,5 +1,10 @@
 import { Cite, plugins } from "@citation-js/core";
-import { stageReferences, duplicateHints } from "./reference-identity.js";
+import {
+  stageReferences,
+  duplicateHints,
+  reviseReference,
+  matchesReference,
+} from "./reference-identity.js";
 import "@citation-js/plugin-csl";
 import "@citation-js/plugin-bibtex";
 import "@citation-js/plugin-ris";
@@ -43,7 +48,8 @@ export function sourceLabels(refs, style = "apa") {
   }
   return labels;
 }
-let style = "apa";
+let style = "apa",
+  collection;
 function draw(refs, insert, initialStyle, notice = "") {
   if (
     initialStyle &&
@@ -80,13 +86,21 @@ function draw(refs, insert, initialStyle, notice = "") {
   if (inside) modal("Citations", markup);
   else app.innerHTML = markup;
   function add(list) {
-    const { added, skipped } = stageReferences(refs, list, () => crypto.randomUUID());
+    const { added, skipped } = stageReferences(refs, list, () =>
+      crypto.randomUUID(),
+    );
     if (added.length) {
       refs.push(...added);
       sync();
     }
-    const message = added.length + " reference" + (added.length === 1 ? "" : "s") +
-      " added. " + skipped + " repeated DOI record" + (skipped === 1 ? "" : "s") +
+    const message =
+      added.length +
+      " reference" +
+      (added.length === 1 ? "" : "s") +
+      " added. " +
+      skipped +
+      " repeated DOI record" +
+      (skipped === 1 ? "" : "s") +
       " skipped.";
     draw(refs, insert, style, message);
   }
@@ -124,33 +138,140 @@ function draw(refs, insert, initialStyle, notice = "") {
   $("#bib").innerHTML =
     '<div style="white-space:pre-line">' +
     e(bib) +
-    "</div>" +
+    '</div><h4>Manage sources</h4><label>Search author, title, DOI or year<input id="sourceSearch" type="search"></label>' +
+    '<label><input type="checkbox" id="onlyWarnings"> Show records to review</label><small role="status" id="matchCount"></small>' +
     refs
       .map(
         (ref, i) =>
-          '<div class="item"><small>' +
+          '<div class="item" data-source-index="' +
+          i +
+          '"><small>' +
+          (i + 1) +
+          ". " +
           e(ref.title) +
           (ref.author?.length && ref.issued ? "" : " · Check author and year") +
           (hints.has(i) ? " · " + e(hints.get(i).join(" · ")) : "") +
           '</small><div class="actions">' +
           (inside ? '<button data-cite="' + i + '">Cite</button>' : "") +
+          '<button data-edit-source="' +
+          i +
+          '">Edit</button>' +
+          '<button data-earlier="' +
+          i +
+          '"' +
+          (i ? "" : " disabled") +
+          ">Move up</button>" +
           '<button data-remove="' +
           i +
           '">Remove</button></div></div>',
       )
       .join("");
+  function commit(list, message) {
+    // Finish formatting before mutating the shared source list.
+    const labels = sourceLabels(list, style);
+    refs.splice(0, refs.length, ...list);
+    if (insert) insert(null, null, style, labels);
+    draw(refs, insert, style, message);
+  }
+  const cards = all("[data-source-index]");
+  function filter() {
+    let total = 0;
+    cards.forEach((card, i) => {
+      const match =
+        matchesReference(refs[i], $("#sourceSearch").value) &&
+        (!$("#onlyWarnings").checked ||
+          hints.has(i) ||
+          !refs[i].author?.length ||
+          !refs[i].issued);
+      card.hidden = !match;
+      card.style.display = match ? "" : "none";
+      if (match) total++;
+    });
+    $("#matchCount").textContent =
+      total + " of " + refs.length + " records. Exports include all records.";
+  }
+  on("#sourceSearch", filter, "input");
+  on("#onlyWarnings", filter, "change");
+  filter();
+  all("[data-earlier]").forEach((button, i) =>
+    on(button, () => {
+      if (!i) return;
+      const list = [...refs];
+      [list[i - 1], list[i]] = [list[i], list[i - 1]];
+      commit(
+        list,
+        "Source order updated. The bibliography follows the selected style.",
+      );
+    }),
+  );
+  all("[data-edit-source]").forEach((button, i) =>
+    on(button, () => {
+      const original = refs[i],
+        author = original.author?.[0] || {};
+      $("#editSource")?.remove();
+      cards[i].insertAdjacentHTML(
+        "afterend",
+        form(
+          "editSource",
+          "<h4>Edit source " +
+            (i + 1) +
+            "</h4><small>Additional authors, dates and edition details are preserved. Check changes against the publication.</small>" +
+            field("title", "Source title", original.title, "text", "required") +
+            field(
+              "family",
+              author.literal ? "Organization" : "First author family name",
+              author.literal || author.family,
+            ) +
+            field(
+              "given",
+              "First author given name",
+              author.given,
+              "text",
+              author.literal ? "readonly" : "",
+            ) +
+            field(
+              "year",
+              "Publication year",
+              original.issued?.["date-parts"]?.[0]?.[0],
+              "number",
+              'min="1" max="9999"',
+            ) +
+            field(
+              "journal",
+              "Journal or book series",
+              original["container-title"],
+            ) +
+            field("doi", "DOI", original.DOI) +
+            '<button type="button" id="cancelSource">Cancel edit</button>',
+          "Update source",
+        ),
+      );
+      $("#editSource [name=title]").focus();
+      on("#cancelSource", () => {
+        $("#editSource").remove();
+        button.focus();
+      });
+      submit("#editSource", (d) => {
+        if (refs[i] !== original)
+          throw Error("The source changed. Reopen it first.");
+        const list = [...refs];
+        list[i] = reviseReference(refs, i, d);
+        commit(list, "Source updated. Linked fields refreshed.");
+      });
+    }),
+  );
   all("[data-cite]").forEach((b, i) =>
     on(b, () => {
-      let text = cite.format("citation", { ...opts, entry: [refs[i].id] });
       sync(null, refs[i].id);
       dialog.close();
     }),
   );
   all("[data-remove]").forEach((b, i) =>
     on(b, () => {
-      refs.splice(i, 1);
-      sync();
-      draw(refs, insert);
+      commit(
+        refs.filter((_, j) => j !== i),
+        "Source removed.",
+      );
     }),
   );
   on("#use", () => {
@@ -169,17 +290,43 @@ function draw(refs, insert, initialStyle, notice = "") {
     on("#" + key, () =>
       download("sources." + (key === "ris" ? "ris" : "bib"), cite.format(key)),
     );
-  on("#store", async () => {
-    await files("create", {
-      title: refs[0].title.slice(0, 150) + " • Sources",
-      kind: "references",
-      body: { refs },
-    });
-    toast("Collection saved");
+  if (collection && $("#store")) $("#store").textContent = "Update collection";
+  on("#store", async (ev) => {
+    const button = ev.currentTarget;
+    if (saving) return;
+    saving = button.disabled = true;
+    const body = { refs, citationStyle: style };
+    try {
+      collection = collection
+        ? await files("save", {
+            id: collection.id,
+            title: collection.title,
+            revision: collection.revision,
+            body,
+          })
+        : await files("create", {
+            title: refs[0].title.slice(0, 150) + " • Sources",
+            kind: "references",
+            body,
+          });
+      history.replaceState(
+        null,
+        "",
+        location.pathname + "?file=" + collection.id,
+      );
+      if ($("#store")) $("#store").textContent = "Update collection";
+      toast("Collection saved");
+    } finally {
+      saving = button.disabled = false;
+    }
   });
 }
+let saving = false;
 export const panel = draw;
 export async function start() {
   const id = query.get("file");
-  draw(id ? (await files("get", { id })).body.refs : []);
+  collection = id ? await files("get", { id }) : null;
+  if (collection && collection.kind !== "references")
+    throw Error("Open a reference collection.");
+  draw(collection?.body.refs || [], null, collection?.body.citationStyle);
 }

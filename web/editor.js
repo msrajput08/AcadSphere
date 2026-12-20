@@ -921,7 +921,7 @@ function ask(label, body, fn, button = "Insert") {
   modal(label, form("promptForm", body, button));
   submit("#promptForm", async (d, f) => {
     await fn(d, f);
-    dialog.close();
+    if (f.isConnected) dialog.close();
   });
 }
 function editNote(kind, current) {
@@ -1052,6 +1052,20 @@ function reviewChanges() {
     }),
   );
 }
+// A second insert can replace the node selected by the first insert.
+// Keep object and caption together in one undoable transaction.
+function insertCaptioned(node, caption) {
+  if (!editor.isEditable || lostAccess) throw Error("Editing permission changed.");
+  const label = node.type === "image" ? "Figure" : "Table";
+  let count = 0;
+  editor.state.doc.forEach((item) => {
+    if (item.type.name === node.type) count++;
+  });
+  const text = label + " " + (count + 1) + "." + (caption.trim() ? " " + caption.trim() : "");
+  if (!editor.chain().focus().insertContent([node, {
+    type: "paragraph", content: [{ type: "text", text }],
+  }]).run()) throw Error("Place the cursor in the document body first.");
+}
 function insertMenu() {
   let buttons = [
     "Equation",
@@ -1080,6 +1094,7 @@ function insertMenu() {
     "Suggest replacement",
     "Review changes",
     "Toggle first-row headers",
+    "Insert or edit graph",
   ];
   modal(
     "Insert and edit",
@@ -1095,6 +1110,10 @@ function insertMenu() {
     on(b, () => {
       dialog.close();
       const cmd = () => editor.chain().focus();
+      if (i === 26)
+        return import("./illustrations.js").then(({ graphDialog }) =>
+          graphDialog(editor, insertCaptioned),
+        );
       if (i === 25 && !cmd().toggleHeaderRow().run())
         toast("Select a cell in the table first.");
       if (i === 20 || i === 21) {
@@ -1201,19 +1220,24 @@ function insertMenu() {
             field("alt", "Describe the image", "", "text", "required") +
             field("caption", "Caption"),
           async (d, f) => {
-            let src = await readFile(f.elements.image.files[0]);
+            if (!d.alt.trim()) throw Error("Describe the image.");
+            const { doc, selection } = editor.state;
+            const src = await readFile(f.elements.image.files[0]);
             if (!/^data:image\/(png|jpeg);base64,/.test(src))
               throw Error("Choose PNG or JPEG.");
-            cmd()
-              .setImage({ src, alt: d.alt })
-              .insertContent(
-                "<p>Figure " +
-                  (all(".tiptap img").length + 1) +
-                  ". " +
-                  e(d.caption) +
-                  "</p>",
-              )
-              .run();
+            const picture = new window.Image();
+            picture.src = src;
+            try {
+              await picture.decode();
+            } catch {
+              throw Error("Choose a readable PNG or JPEG.");
+            }
+            if (picture.naturalWidth * picture.naturalHeight > 12000000)
+              throw Error("Resize this image to 12 megapixels or less.");
+            if (!dialog.open || !f.isConnected) return;
+            if (editor.state.doc !== doc || !selection.eq(editor.state.selection))
+              throw Error("Document changed. Reopen the image tool.");
+            insertCaptioned({ type: "image", attrs: { src, alt: d.alt.trim() } }, d.caption);
           },
         );
       if (i === 2)
@@ -1222,22 +1246,16 @@ function insertMenu() {
           field("rows", "Rows", 3, "number", 'required min="1" max="50"') +
             field("cols", "Columns", 3, "number", 'required min="1" max="12"') +
             field("caption", "Caption"),
-          (d) =>
-            cmd()
-              .insertTable({
-                rows: +d.rows,
-                cols: +d.cols,
-                withHeaderRow: true,
-              })
-              .focus("end")
-              .insertContent(
-                "<p>Table " +
-                  (all(".tiptap table").length + 1) +
-                  ". " +
-                  e(d.caption) +
-                  "</p>",
-              )
-              .run(),
+          (d) => insertCaptioned({
+            type: "table",
+            content: Array.from({ length: +d.rows }, (_, row) => ({
+              type: "tableRow",
+              content: Array.from({ length: +d.cols }, () => ({
+                type: row ? "tableCell" : "tableHeader",
+                content: [{ type: "paragraph" }],
+              })),
+            })),
+          }, d.caption),
         );
       if (
         i >= 3 &&
@@ -2005,7 +2023,18 @@ export async function start() {
       Anchor,
       StarterKit.configure({ codeBlock: false, link: { openOnClick: false } }),
       TableKit,
-      Image.configure({ allowBase64: true }),
+      Image.extend({
+        addAttributes() {
+          return {
+            ...this.parent(),
+            plot: {
+              default: null,
+              parseHTML: (el) => el.getAttribute("data-plot"),
+              renderHTML: ({ plot }) => plot ? { "data-plot": plot } : {},
+            },
+          };
+        },
+      }).configure({ allowBase64: true }),
       Mathematics.configure({
         katexOptions: { throwOnError: false, maxSize: 10 },
       }),

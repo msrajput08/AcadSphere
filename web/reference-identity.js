@@ -65,3 +65,49 @@ export function duplicateHints(refs) {
   }
   return hints;
 }
+
+// Patch only the fields on the editing form. CSL records may carry additional
+// authors, affiliations, an edition, a full publication date and custom data.
+export function reviseReference(refs, index, fields) {
+  const original = refs[index];
+  if (!original || !fields.title.trim()) throw Error("A title is required.");
+  const updated = { ...original, title: fields.title.trim() };
+  const raw = fields.doi.trim();
+  const doi = canonicalDoi(raw);
+  if (raw && !doi) throw Error("Check the DOI syntax or leave it blank.");
+  if (doi && refs.some((r, i) => i !== index && canonicalDoi(r.DOI) === doi))
+    throw Error("That DOI already belongs to another record in this list.");
+  if (doi) updated.DOI = doi;
+  else delete updated.DOI;
+  if (fields.journal.trim()) updated["container-title"] = fields.journal.trim();
+  else delete updated["container-title"];
+  const author = original.author?.[0] || {};
+  const family = fields.family.trim(), given = fields.given.trim();
+  if (!family && (given || original.author?.length))
+    throw Error("Enter a family name or organization for the first author.");
+  if (family) {
+    updated.author = [
+      author.literal ? { ...author, literal: family } : { ...author, family, given },
+      ...(original.author || []).slice(1),
+    ];
+  }
+  const dates = original.issued?.["date-parts"] || [];
+  if (fields.year || dates[0]?.[0]) {
+    if (!/^\d{1,4}$/.test(fields.year) || +fields.year < 1)
+      throw Error("Enter a year from 1 to 9999.");
+    if (String(dates[0]?.[0]) !== fields.year) {
+      updated.issued = { ...original.issued, "date-parts":
+        [[Number(fields.year), ...(dates[0] || []).slice(1)], ...dates.slice(1)] };
+      delete updated.issued.literal;
+      delete updated.issued.raw;
+    }
+  }
+  return updated;
+}
+
+export function matchesReference(ref, query) {
+  const haystack = norm([ref.title, ref.DOI, ref["container-title"],
+    ref.issued?.["date-parts"]?.[0]?.[0],
+    ...(ref.author || []).flatMap(a => [a.family, a.given, a.literal])].join(" "));
+  return norm(query).split(" ").every(word => haystack.includes(word));
+}

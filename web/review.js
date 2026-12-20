@@ -1,3 +1,6 @@
+import { revisionStep } from "./review-actions.js";
+import { objectEvidence } from "./object-review.js";
+import { canonicalDoi, duplicateHints } from "./reference-identity.js";
 import { writingChecks } from "./writing.js";
 import { calendarText } from "./agenda.js";
 import { deadlineCheck } from "./deadline.js";
@@ -114,6 +117,9 @@ const rules = (r = {}) =>
     r.format,
   ) +
   "</div>" +
+  '<details id="diagramRules"><summary>Figures and captions</summary><small>Check labels in embedded image descriptions and neighboring captions. Review visual accuracy yourself.</small>' +
+  field("diagramLabels", "Required diagram labels, one per line", r.diagramLabels || "", "area", 'maxlength="3629"') +
+  '<label><input type="checkbox" name="numberCaptions" '+(r.numberCaptions?"checked":"")+'> Require sequential captions such as Figure 1. Distance or Table 1. Results</label></details>' +
   '<details><summary>Section word limits</summary><p class="hint">One line per exact marked heading: Heading | minimum | maximum. Example: Abstract | 100 | 250. Counts section text including nested sections, excluding marked headings and fenced code.</p>' +
   field("sectionLimits", "Section word limits", r.sectionLimits || "", "area", 'maxlength="6000" placeholder="Abstract | 100 | 250"') +
   "</details>";
@@ -225,19 +231,7 @@ function assess(body, r, explicit, rubric = []) {
     add("Section word limits", null, error.message, "Correct the section limits before relying on this check.");
   }
   const images = [...doc.images];
-  for (let [k, n] of [
-    ["figures", images.length],
-    ["tables", doc.querySelectorAll("table").length],
-  ])
-    if (+r[k])
-      add(
-        "Minimum " + r[k],
-        body.html && (!["pdf", "txt", "md"].includes(body.ext) || n >= +r[k])
-          ? n >= +r[k]
-          : null,
-        n + " detected of " + r[k] + " required",
-        "Review original objects and add missing evidence.",
-      );
+  checks.push(...objectEvidence(doc,body,r,text,locate));
   checks.push(...questionEvidence(text, Number(r.questions), locate));
   if (r.format && r.format !== "Any")
     add(
@@ -390,28 +384,36 @@ function assess(body, r, explicit, rubric = []) {
   const linked = [...doc.querySelectorAll('[data-academic="citation"]')],
     used = new Set(linked.map((el) => el.dataset.target));
   let citationOffset = 0;
-  const doiIndex = new Set();
-  for (const ref of body.refs || []) {
-    const doi = String(ref.DOI || ref.doi || "")
-      .trim()
-      .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")
-      .toLowerCase();
+  const sources = Array.isArray(body.refs) ? body.refs : [];
+  const doiIndex = new Set(), sourceIndex = new Map();
+  const ambiguous = new Set();
+  for (const ref of sources) {
+    if (ref.id && sourceIndex.has(ref.id)) ambiguous.add(ref.id);
+    if (ref.id) sourceIndex.set(ref.id,ref);
+    const raw = ref.DOI || ref.doi;
+    const doi = canonicalDoi(raw);
+    if (raw && !doi)
+      add("Source identifier syntax",null,String(raw).slice(0,160),"Check the DOI against the publication.");
     if (!doi) continue;
     if (doiIndex.has(doi))
-      add(
-        "Repeated source identifier",
-        null,
-        doi,
-        "Check duplicate records before combining their citations.",
-      );
+      add("Repeated source identifier", null, doi, "Check duplicate records before combining their citations.");
     doiIndex.add(doi);
   }
+  for (const [i, hints] of duplicateHints(sources))
+    if (hints.some(h => h.startsWith("Same title")))
+      add("Possible duplicate source", null, sources[i].title, "Compare authors and edition before merging.");
+  if (linked.length) {
+    const bibs = Array.from(doc.querySelectorAll('[data-academic="bibliography"]'));
+    const populated = bibs.filter(el=>el.textContent.trim() && el.textContent.trim()!=="No references");
+    add("Linked bibliography", populated.length===1 && bibs.length===1 ? true : null, populated.length+" populated linked lists", "Review any manually prepared list or insert one from Citations.");
+  }
   for (const el of linked) {
-    const record = body.refs?.find((r) => r.id === el.dataset.target);
+    const record = sourceIndex.get(el.dataset.target);
+    const conflict = ambiguous.has(el.dataset.target);
     add(
       "Linked citation",
-      !!record,
-      record?.title || "No matching source in this draft",
+      !!record && !conflict && !/Missing citation/i.test(el.textContent),
+      conflict ? "Multiple sources share a link" : record?.title || "No matching source in this draft",
       "Reinsert the reference from Citations.",
     );
     let index = text.indexOf(el.textContent, citationOffset);
@@ -419,8 +421,8 @@ function assess(body, r, explicit, rubric = []) {
     if (index >= 0)
       checks.at(-1).position = locate(index, el.textContent.length);
   }
-  if (linked.length)
-    for (const ref of body.refs || []) {
+  if (sources.length)
+    for (const ref of sources) {
       if (!used.has(ref.id))
         add(
           "Source without linked citation",
@@ -428,7 +430,8 @@ function assess(body, r, explicit, rubric = []) {
           String(ref.title),
           "Check for manual citations or remove unused sources.",
         );
-      if (!ref.author?.length || !ref.issued || !ref.title)
+      if (!ref.author?.some(person => person?.family?.trim() || person?.literal?.trim()) ||
+          !ref.issued?.["date-parts"]?.[0]?.[0] || !ref.title?.trim())
         add(
           "Incomplete source metadata",
           null,
@@ -466,6 +469,8 @@ function renderReview(root, body, r, explicit, rubric = []) {
   let { words, checks } = assess(body, r, text, rubric);
   const deadline = typeof r.deadline === "string" && r.deadline.trim() ? deadlineCheck(r.deadline) : null;
   if (deadline) checks.unshift(deadline);
+  checks = checks.map(check=>({...check,...revisionStep(check)}));
+  const urgent = checks.filter(check=>check.severity==="High").length;
   const passage = ({ start, end, line }) => {
     const left = Math.max(0, start - 65),
       right = Math.min(text.length, end + 90);
@@ -496,8 +501,9 @@ function renderReview(root, body, r, explicit, rubric = []) {
     (manual ? " · " + manual + " to review" : "") +
     "</h3>" +
     "<p class=hint>Checks cover explicit rules. A match does not establish academic accuracy or predict a grade.</p>" +
+    (urgent ? '<p class="hint">'+urgent+' high priority. Check these first. Priorities help plan revisions and do not affect marks.</p>' : "") +
     '<div class="bar review-controls">' +
-    '<label>Show findings<select data-review-filter><option value="all">All (' + checks.length + ')</option><option value="issue">Issues (' + issues + ')</option><option value="manual">Manual review (' + manual + ')</option><option value="pass">Passed (' + (checks.length - issues - manual) + ')</option></select></label>' +
+    '<label>Show findings<select data-review-filter><option value="all">All (' + checks.length + ')</option><option value="high">High priority (' + urgent + ')</option><option value="issue">Issues (' + issues + ')</option><option value="manual">Manual review (' + manual + ')</option><option value="pass">Passed (' + (checks.length - issues - manual) + ')</option></select></label>' +
     '<button type="button" data-review-export>Download findings CSV</button>' +
     (deadline?.due && Date.parse(deadline.due) > Date.now()
       ? '<button type="button" data-deadline-export>Save deadline to calendar</button>'
@@ -506,7 +512,7 @@ function renderReview(root, body, r, explicit, rubric = []) {
     checks
       .map(
         (x) =>
-          '<div class="item" data-review-status="' + x.status + '"><strong class="' +
+          '<div class="item" data-priority="' + x.severity + '" data-review-status="' + x.status + '"><strong class="' +
           (x.status === "issue"
             ? "warn"
             : x.status === "manual"
@@ -519,6 +525,7 @@ function renderReview(root, body, r, explicit, rubric = []) {
           "<br><small>" +
           e(x.evidence) +
           "</small>" +
+          (x.action ? '<p data-action><b>'+e(x.severity==="Review"?"Manual review":x.severity+" priority")+'</b> · '+e(x.action)+'</p>' : "") +
           (explicit != null && x.position
             ? '<button type="button" data-jump="' +
               x.position.start +
@@ -550,7 +557,8 @@ function renderReview(root, body, r, explicit, rubric = []) {
   const update = () => {
     let shown = 0;
     for (const item of root.querySelectorAll("[data-review-status]")) {
-      item.hidden = filter.value !== "all" && filter.value !== item.dataset.reviewStatus;
+      item.hidden = filter.value === "high" ? item.dataset.priority !== "High" :
+        filter.value !== "all" && filter.value !== item.dataset.reviewStatus;
       if (!item.hidden) shown++;
     }
     count.textContent = shown ? "Showing " + shown + " of " + checks.length + " findings." : "No findings in this category.";
@@ -559,8 +567,8 @@ function renderReview(root, body, r, explicit, rubric = []) {
   update();
   root.querySelector("[data-review-export]").addEventListener("click", () =>
     csv("requirement-findings", [
-      ["Requirement", "Status", "Evidence and guidance", "Draft line"],
-      ...checks.map((x) => [x.requirement, x.status, x.evidence, x.position?.line ?? ""]),
+      ["Requirement", "Status", "Evidence and guidance", "Draft line", "Severity", "Next action"],
+      ...checks.map((x) => [x.requirement, x.status, x.evidence, x.position?.line ?? "", x.severity, x.action]),
     ]),
   );
 }

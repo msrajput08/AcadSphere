@@ -148,6 +148,10 @@ with sync_playwright() as w:
             print(
                 "PASS department membership, class analytics, accessible layouts, rename, CSV and empty-only deletion"
             )
+        if role == "researcher":
+            from research import research_flow
+
+            research_flow(p)
         p.close()
         print("PASS signed in sample", role)
     assert not errors, errors

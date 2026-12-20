@@ -170,52 +170,82 @@ export function builder(ed) {
   });
 }
 export function corrections(ed) {
-  const changes = [];
-  let counts = { Figure: 0, Table: 0 };
-  ed.state.doc.forEach((n, pos) => {
-    if (n.type.name !== "paragraph") return;
-    const cap = n.textContent.match(/^(Figure|Table) (\d+)\b/);
-    if (cap) {
-      const next = ++counts[cap[1]];
-      if (next !== +cap[2])
+  const doc = ed.state.doc,
+    changes = [],
+    runs = [],
+    paragraphs = [];
+  const counts = { Figure: 0, Table: 0 };
+  const section =
+    /^(?:(\d+(?:\.\d+)*)[.)]?\s+)?(?:abstract|introduction|background|literature review|aims?|objectives?|materials(?: and methods)?|methods?|methodology|results(?: and discussion)?|discussion|analysis|observations?|limitations|conclusions?|recommendations|references|bibliography|appendix(?: [a-z])?|acknowledg(?:e)?ments)\s*:?$/i;
+  doc.forEach((node, pos) => {
+    if (!["paragraph", "heading"].includes(node.type.name)) return;
+    const text = node.textContent.trim();
+    // Offsets inside atomic fields differ from string offsets. Leave these intact.
+    let plain = true;
+    node.forEach((child) => {
+      if (!child.isText) plain = false;
+    });
+    if (!plain) return;
+    const match = section.exec(text);
+    if (match) {
+      const depth = Math.min(6, 1 + (match[1]?.split(".").length || 1));
+      if (
+        node.type.name === "paragraph" ||
+        (node.attrs.level !== depth && node.attrs.level !== 1)
+      )
         changes.push({
           pos,
-          label: cap[0] + " → " + cap[1] + " " + next,
+          text,
+          label: "Use heading " + depth + " · " + text,
           apply: (tr) =>
-            tr.insertText(
-              String(next),
-              pos + 1 + cap[1].length + 1,
-              pos + 1 + cap[0].length,
+            tr.setNodeMarkup(pos, ed.schema.nodes.heading, {
+              ...node.attrs,
+              level: depth,
+            }),
+        });
+      return;
+    }
+    if (node.type.name !== "paragraph") return;
+    const cap = node.textContent.match(
+      /^(Figure|Table)\s+(\d+)(?=[.:](?:\s|$)|$)/i,
+    );
+    if (cap) {
+      const kind = cap[1][0].toUpperCase() + cap[1].slice(1).toLowerCase();
+      const next = ++counts[kind];
+      if (String(next) !== cap[2]) {
+        const start = pos + 1 + cap[0].length - cap[2].length;
+        changes.push({
+          pos,
+          text,
+          label: cap[0] + " → " + kind + " " + next,
+          apply: (tr) =>
+            tr.replaceWith(
+              start,
+              start + cap[2].length,
+              ed.schema.text(String(next), doc.nodeAt(start).marks),
             ),
         });
-    }
-    if (
-      /^(abstract|introduction|methods?|results|discussion|conclusion|references|appendix|acknowledgements)$/i.test(
-        n.textContent.trim(),
-      )
-    )
-      changes.push({
-        pos,
-        label: "Use heading 2 · " + n.textContent,
-        apply: (tr) =>
-          tr.setNodeMarkup(pos, ed.schema.nodes.heading, {
-            ...n.attrs,
-            level: 2,
-          }),
-      });
+      }
+    } else if (text) paragraphs.push({ pos, node, text });
+  });
+  doc.descendants((node, pos) => {
+    if (!node.isText) return;
+    const mark = ed.schema.marks.textStyle.isInSet(node.marks);
+    if (mark && (mark.attrs.fontFamily || mark.attrs.fontSize))
+      runs.push({ node, pos, mark });
   });
   modal(
     "Review formatting",
     form(
       "correct",
-      "<p>Select suggested changes. Undo restores the previous formatting.</p>" +
+      "<p>Choose changes to the working copy. Use Undo to restore the previous formatting. Check manual cross-references after renumbering.</p>" +
         changes
           .map(
-            (c, i) =>
+            (item, i) =>
               '<label><input type="checkbox" name="c' +
               i +
               '"> ' +
-              e(c.label) +
+              e(item.label) +
               "</label>",
           )
           .join("") +
@@ -226,24 +256,74 @@ export function corrections(ed) {
           "center",
           "right",
         ]) +
-        '<label><input type="checkbox" name="reset"> Remove local font and size overrides</label>',
+        '<label><input type="checkbox" name="reset"> Use document font and size for ' +
+        runs.length +
+        " locally styled text runs</label>" +
+        '<div class="panel" role="status" id="correctionPreview"></div>',
       "Apply selected changes",
     ),
   );
-  submit("#correct", (d) => {
+  const formNode = $("#correct");
+  function preview() {
+    const options = new FormData(formNode);
+    const summary = changes
+      .filter((_, i) => options.has("c" + i))
+      .map((c) => c.label);
+    const alignment = options.get("alignment");
+    if (alignment !== "Keep current")
+      for (const { node, text } of paragraphs) {
+        const prior = node.attrs.textAlign || "left";
+        if (prior !== alignment)
+          summary.push(prior + " → " + alignment + " · " + text.slice(0, 64));
+      }
+    if (options.has("reset"))
+      for (const { mark, node } of runs)
+        summary.push(
+          [mark.attrs.fontFamily, mark.attrs.fontSize]
+            .filter(Boolean)
+            .join(" ") +
+            " → document default · " +
+            node.text.slice(0, 48),
+        );
+    $("#correctionPreview").innerHTML = summary.length
+      ? "<strong>" +
+        summary.length +
+        " changes</strong><ol>" +
+        summary
+          .slice(0, 15)
+          .map((item) => "<li>" + e(item) + "</li>")
+          .join("") +
+        "</ol>" +
+        (summary.length > 15 ? "Showing the first 15 changes." : "")
+      : "Select a correction to preview its effect. Headings, captions, tables and fields keep their own alignment.";
+    formNode.querySelector(".primary").disabled = !summary.length;
+  }
+  formNode.onchange = preview;
+  preview();
+  submit(formNode, (d) => {
+    if (!ed.isEditable || ed.state.doc !== doc)
+      throw Error(
+        "The document changed. Reopen Format to review the latest text.",
+      );
     const tr = ed.state.tr;
     if (d.reset)
-      tr.removeMark(0, ed.state.doc.content.size, ed.schema.marks.textStyle);
+      for (const { node, pos, mark } of runs) {
+        const attrs = { ...mark.attrs, fontFamily: null, fontSize: null };
+        tr.removeMark(pos, pos + node.nodeSize, mark);
+        if (Object.values(attrs).some((value) => value != null))
+          tr.addMark(pos, pos + node.nodeSize, mark.type.create(attrs));
+      }
     if (d.alignment !== "Keep current")
-      ed.state.doc.forEach((n, p) => {
-        if (n.type.name === "paragraph")
-          tr.setNodeMarkup(p, null, { ...n.attrs, textAlign: d.alignment });
-      });
+      for (const { pos, node } of paragraphs)
+        if ((node.attrs.textAlign || "left") !== d.alignment)
+          tr.setNodeMarkup(pos, null, {
+            ...node.attrs,
+            textAlign: d.alignment,
+          });
     changes
-      .map((c, i) => (d["c" + i] ? c : null))
-      .filter(Boolean)
+      .filter((_, i) => d["c" + i])
       .reverse()
-      .forEach((x) => x.apply(tr));
+      .forEach((item) => item.apply(tr));
     ed.view.dispatch(tr);
     dialog.close();
   });

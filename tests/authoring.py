@@ -206,6 +206,25 @@ with sync_playwright() as w:
     assert "Figure 1." in p.inner_text(".tiptap")
     assert not errors, errors
     print("PASS question paper marks, selective heading and caption correction")
+    setbody('<p>1.2 Literature review</p><p>Results</p><p style="text-align:center"><span style="font-family:Arial;font-size:20pt"><strong>Body</strong></span></p><p>Figure <em>12</em>. Graph</p><p>Figure 12 shows the result.</p>')
+    p.click("#correctStyle")
+    assert p.locator("#correct input[type=checkbox]").count()==4
+    p.check("[name=c0]")
+    p.check("[name=c2]")
+    p.check("[name=reset]")
+    p.select_option("#correct [name=alignment]", "justify")
+    assert "Arial" in p.inner_text("#correctionPreview")
+    p.click("#correct button.primary")
+    assert p.inner_text(".tiptap h3")=="1.2 Literature review"
+    assert p.locator(".tiptap p").filter(has_text="Results").count()==1
+    assert p.inner_text(".tiptap em")=="1"
+    assert "Figure 12 shows the result." in p.inner_text(".tiptap")
+    assert p.inner_text(".tiptap strong")=="Body"
+    assert not p.locator(".tiptap [style*=Arial]").count()
+    assert p.locator(".tiptap strong").evaluate("el=>el.closest('p').style.textAlign")=="justify"
+    p.click("#Undo2")
+    assert p.inner_text(".tiptap em")=="12" and p.locator(".tiptap [style*=Arial]").count()
+    print("PASS opt-in heading depth, marked captions, font reset, body alignment and undo")
 
     # Check the rendered findings, not just the extraction functions.
     go(p, "/tools/assignment-requirement-checker/")
@@ -250,6 +269,11 @@ with sync_playwright() as w:
     with open(review_file.value.path(), newline="", encoding="utf-8") as exported:
         exported_rows = list(review_csv.DictReader(exported))
     assert {r["Status"] for r in exported_rows} == {"pass", "issue", "manual"}
+    for row in exported_rows:
+        if row["Status"]=="pass":
+            assert row["Severity"]=="None" and not row["Next action"]
+        else:
+            assert row["Severity"] in ("Standard","High","Review") and row["Next action"]
     p.select_option("[data-review-filter]", "all")
     p.locator("#rules summary").filter(has_text="Section word limits").click()
     p.fill("[name=sectionLimits]", "References | 1 | 2")

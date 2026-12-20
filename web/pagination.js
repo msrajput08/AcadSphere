@@ -228,7 +228,7 @@ export async function paginate(layout) {
   for (const node of $(".tiptap").children) {
     let block = node.cloneNode(true);
     block
-      .querySelectorAll(".peerCaret,.ProseMirror-widget")
+      .querySelectorAll(".peerCaret,.ProseMirror-widget,.ProseMirror-separator")
       .forEach((x) => x.remove());
     const table = block.matches("table")
       ? block

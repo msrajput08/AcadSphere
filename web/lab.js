@@ -1,3 +1,4 @@
+import { graphFields, graphControls, png } from "./graph-controls.js";
 import { renderChart } from "./chart.js";
 import { illustration } from "./diagrams.js";
 import {
@@ -20,22 +21,11 @@ import {
   on,
   csv,
   query,
-  convert,
 } from "./ui.js";
 import { models, fmt } from "./models.js";
 const home = page.type === "home",
   slug = home ? "projectile-motion" : page.slug;
 export const chart = (...args) => renderChart({ home, slug, page, e }, ...args);
-async function png(svg) {
-  let image = new Image();
-  image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-  await image.decode();
-  let canvas = document.createElement("canvas");
-  canvas.width = 1120;
-  canvas.height = 576;
-  canvas.getContext("2d").drawImage(image, 0, 0, 1120, 576);
-  return canvas.toDataURL();
-}
 let data,
   index = 0,
   timer,
@@ -76,12 +66,15 @@ function exportsUI() {
   on("#svg", () => download("figure.svg", exportChart(), "image/svg+xml"));
   on("#png", async () => {
     let a = document.createElement("a");
+    const previous = data;
     a.href = await png(exportChart());
+    if (previous !== data) return;
     a.download = "figure.png";
     a.click();
   });
-  on("#csv", () =>
-    csv(slug || "observations", [
+  on("#csv", () => {
+    current();
+    return csv(slug || "observations", [
       [slug ? "Simulated • " + model.title : page.title],
       ...(data.frames
         ? [
@@ -91,8 +84,8 @@ function exportsUI() {
             ),
           ]
         : [data.labels, ...current().rows]),
-    ]),
-  );
+    ]);
+  });
   on("#send", async () => {
     if (model) stop();
     let rows = current().rows,
@@ -105,7 +98,15 @@ function exportsUI() {
             )
           : rows;
     let name = (slug ? "Simulated • " : "") + (model?.title || page.title);
+    const previous = data;
     let src = await png(exportChart());
+    if (previous !== data) return;
+    const embedded =
+      !model && page.type === "graph" && page.mode !== "function"
+        ? ' data-plot="' +
+          e(JSON.stringify({ rows: data.rows, labels: data.labels })) +
+          '"'
+        : "";
     let html =
       "<h1>" +
       e(name) +
@@ -134,7 +135,9 @@ function exportsUI() {
       e(name) +
       '" src="' +
       src +
-      '"><p>Figure 1. ' +
+      '"' +
+      embedded +
+      "><p>Figure 1. " +
       e(name) +
       "</p><p>" +
       e(current().label || "") +
@@ -491,49 +494,30 @@ export async function start() {
         ? field("expr", "f(x)", "sin(x)") +
           field("a", "From", 0, "number") +
           field("b", "To", 6.28, "number")
-        : field("x", "Horizontal label", "Time (s)") +
-          field("y", "Vertical label", "Temperature (°C)") +
-          field(
-            "pairs",
-            "One x,y pair per line",
-            "0,20\n1,25\n2,33\n3,35",
-            "area",
-          ) +
-          field(
-            "data",
-            "Import two columns",
-            "",
-            "file",
-            'accept=".csv,.xlsx"',
-          )) +
+        : graphFields()) +
     '<button id="run" class="primary">Calculate</button></div><div class="panel stack"><div id="result" aria-live="polite"></div>' +
     actions +
     "</div></div>";
   let val = (k) => $("[name=" + k + "]").value;
-  on(
-    "[name=data]",
-    async (ev) => {
-      let doc = new DOMParser().parseFromString(
-        (await convert(ev.target.files[0])).html,
-        "text/html",
-      );
-      $("[name=pairs]").value = [...doc.querySelectorAll("tr")]
-        .map((r) =>
-          [...r.cells]
-            .slice(0, 2)
-            .map((x) => x.textContent)
-            .join(","),
-        )
-        .join("\n");
-    },
-    "change",
-  );
-  async function run() {
+  let revision = 0;
+  function invalidate() {
+    revision++;
     data = null;
+    $("#result").textContent =
+      "Calculate again to update the graph and downloads.";
+    all("#send,#csv,#svg,#png").forEach((button) => (button.disabled = true));
+  }
+  const getGraph =
+    !chem && !fn ? graphControls($("#values"), invalidate, run) : null;
+  if (!getGraph) $("#values").addEventListener("input", invalidate);
+  async function run() {
+    invalidate();
+    const id = revision;
     $("#result").textContent = "Calculating…";
     try {
       if (chem) {
         let r = await api("chem", { formula: val("formula"), mode: page.mode });
+        if (id !== revision) return;
         data = {
           rows: r.rows.map((a) => [a[0], a[2]]),
           labels: [r.labels[0], r.labels[2]],
@@ -548,33 +532,11 @@ export async function start() {
           chart(data.rows, data.labels, 0, true);
         return;
       }
-      if (fn)
-        data = (await import("./plot.js")).sample(
-          val("expr"),
-          Number(val("a")),
-          Number(val("b")),
-        );
-      else {
-        let rows = val("pairs")
-          .trim()
-          .split(/\n/)
-          .map((r) =>
-            r.split(",").map((s) => (s.trim() === "" ? NaN : Number(s))),
-          );
-        if (
-          rows.length < 2 ||
-          rows.length > 1000 ||
-          rows.some(
-            (a) =>
-              a.length !== 2 ||
-              a.some((x) => !Number.isFinite(x) || Math.abs(x) > 1e12),
-          )
-        )
-          throw Error(
-            "Provide 2–1000 pairs of finite numbers without headers.",
-          );
-        data = { rows, labels: [val("x"), val("y")] };
-      }
+      if (fn) {
+        const { sample } = await import("./plot.js");
+        if (id !== revision) return;
+        data = sample(val("expr"), Number(val("a")), Number(val("b")));
+      } else data = getGraph();
       $("#result").innerHTML =
         chart(data.rows, data.labels) +
         stats(data.stats) +
@@ -582,7 +544,14 @@ export async function start() {
         table(data.labels, round(data.rows)) +
         "</details>";
     } catch (x) {
+      if (id !== revision) return;
+      data = null;
       $("#result").textContent = x.message;
+    } finally {
+      if (id === revision && data)
+        all("#send,#csv,#svg,#png").forEach(
+          (button) => (button.disabled = false),
+        );
     }
   }
   on("#run", run);

@@ -4,6 +4,14 @@
 
 **Decision — hold commercial launch.** This is an internal evaluation build with synthetic users. No live application URL, production payments, public indexing, real enrolments, release to main or purchases. The [baseline](https://github.com/msrajput08/AcadSphere/commit/ab631ade353c748e6e44c48fb20cdbc1af305ca1) and [earlier passing continuation](https://github.com/msrajput08/AcadSphere/actions/runs/49225988463) are historical checks. Match the latest run to the head SHA in the delivery message. The report is versioned before the run and cannot certify its own future result.
 
+## Research paper and assignment revisions · 20 December 2026
+
+[Research workflow](../tests/research.py) runs with the isolated researcher account in [sample.py](../tests/sample.py). The exercise starts with a mobile CSV column choice and an active Excel worksheet, creates and saves a paper, then checks the reopened graph, citation, equation, tables, Word package and browser PDF. All measurements are synthetic. The preview discards editor-only separator images. The graph stores the selected numeric series in the working document. Sharing a document shares that series. The accompanying observation table is a snapshot and must be updated separately if the graph changes. DOCX and PDF include a rendered figure.
+
+[Source management](../web/refs.js) keeps stable links when changing metadata, searches authors and records, and saves changes to the same collection with a version check. Check the original source when a duplicate hint appears. [Formatting review](../web/builders.js) previews selected edits before applying the group in one operation. It recognizes explicit section titles and caption conventions. It cannot certify journal compliance.
+
+[Assignment review](../web/review.js) reports a revision priority and a suggested action for unresolved findings. Numeric counts, optional caption checks and required label matches come from document markup. The text editor cannot verify diagram content or recover objects missing from extraction. Teachers retain grading control. The [matrix](acceptance.md) still covers the same 1,044 requirements across 27 sections. Its counts measure recorded evidence, not production readiness.
+
 ## Readiness and private sessions · 20 December 2026
 
 [CI for ecf7f2a](https://github.com/msrajput08/AcadSphere/actions/runs/50553142061) passed 25 core steps and 11 ARM64 steps. Local follow-up on that revision exercised 24 simultaneous browser sessions, three offline interruptions of 120 revisions each, 19 template round trips and 261 simulation exports. A temporary local TLS mail relay rejected a delivery once and accepted the retry. These observations do not establish production capacity or real inbox delivery.
