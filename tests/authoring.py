@@ -208,7 +208,8 @@ with sync_playwright() as w:
     print("PASS question paper marks, selective heading and caption correction")
     setbody('<p>1.2 Literature review</p><p>Results</p><p style="text-align:center"><span style="font-family:Arial;font-size:20pt"><strong>Body</strong></span></p><p>Figure <em>12</em>. Graph</p><p>Figure 12 shows the result.</p>')
     p.click("#correctStyle")
-    assert p.locator("#correct input[type=checkbox]").count()==4
+    # Format loads lazily. The previous dialog remains mounted while closed.
+    expect(p.locator("dialog[open] #correct input[type=checkbox]")).to_have_count(4)
     p.check("[name=c0]")
     p.check("[name=c2]")
     p.check("[name=reset]")
@@ -223,7 +224,10 @@ with sync_playwright() as w:
     assert not p.locator(".tiptap [style*=Arial]").count()
     assert p.locator(".tiptap strong").evaluate("el=>el.closest('p').style.textAlign")=="justify"
     p.click("#Undo2")
-    assert p.inner_text(".tiptap em")=="12" and p.locator(".tiptap [style*=Arial]").count()
+    expect(p.locator(".tiptap em")).to_have_text("12")
+    expect(p.locator(".tiptap [style*=Arial]")).to_have_count(1)
+    expect(p.locator(".tiptap h3")).to_have_count(0)
+    expect(p.locator(".tiptap strong")).to_have_text("Body")
     print("PASS opt-in heading depth, marked captions, font reset, body alignment and undo")
 
     # Check the rendered findings, not just the extraction functions.

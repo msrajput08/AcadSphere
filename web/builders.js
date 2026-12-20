@@ -1,3 +1,4 @@
+import { closeHistory } from "@tiptap/pm/history";
 import {
   page,
   e,
@@ -305,7 +306,7 @@ export function corrections(ed) {
       throw Error(
         "The document changed. Reopen Format to review the latest text.",
       );
-    const tr = ed.state.tr;
+    const tr = closeHistory(ed.state.tr);
     if (d.reset)
       for (const { node, pos, mark } of runs) {
         const attrs = { ...mark.attrs, fontFamily: null, fontSize: null };
