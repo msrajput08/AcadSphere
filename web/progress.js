@@ -1,5 +1,5 @@
 import { calendarText } from "./agenda.js";
-import { latestWork, classInsights } from "./insights.js";
+import { latestWork, classInsights, learnerProgress } from "./insights.js";
 import { api, e, on, csv, table, download } from "./ui.js";
 function summary(t, c) {
   const latest = latestWork(t, c);
@@ -118,6 +118,86 @@ export function progress(section, c) {
   view.querySelector("button").onclick = () =>
     csv("class-trends", [byMonth, ...periods, [], byConcept, ...concepts]);
   stats.append(view);
+  if (c.students.length) {
+    const learner = document.createElement("details");
+    learner.className = "learnerHistory";
+    learner.innerHTML =
+      "<summary>Individual progress</summary>" +
+      '<label>Student<select data-learner><option value="">Choose a student</option>' +
+      c.students
+        .map(
+          (m) =>
+            '<option value="' +
+            e(m.id) +
+            '">' +
+            e(m.first_name) +
+            " · " +
+            e(m.id) +
+            "</option>",
+        )
+        .join("") +
+      '</select></label><div data-learner-results aria-live="polite"></div>';
+    const choice = learner.querySelector("select");
+    const result = learner.querySelector("[data-learner-results]");
+    choice.onchange = () => {
+      const student = c.students.find((m) => String(m.id) === choice.value);
+      result.replaceChildren();
+      if (!student) return;
+      const history = learnerProgress(rows, student.id);
+      const headings = [
+        "Task",
+        "Due (UTC)",
+        "Status",
+        "Attempts",
+        "Final mark",
+        "Maximum",
+        "Latest feedback",
+      ];
+      const values = history.map((row) => [
+        row.title,
+        row.due,
+        row.status,
+        row.attempts,
+        row.mark ?? "",
+        row.maximum,
+        row.feedback,
+      ]);
+      const final = history.filter((r) => r.mark !== null);
+      result.innerHTML =
+        "<p>" +
+        final.length +
+        " of " +
+        history.length +
+        " graded · " +
+        history.filter((r) => r.status === "revision").length +
+        " awaiting revision. Only final marks are shown.</p>" +
+        history
+          .map(
+            (row) =>
+              '<div class="item"><b>' +
+              e(row.title) +
+              "</b><p>" +
+              e(row.status) +
+              " · " +
+              row.attempts +
+              " attempts" +
+              (row.mark === null ? "" : " · " + row.mark + " / " + row.maximum) +
+              "</p><small>Due " +
+              e(new Date(row.due).toLocaleString()) +
+              "</small>" +
+              (row.feedback ? "<p>" + e(row.feedback) + "</p>" : "") +
+              "</div>",
+          )
+          .join("") +
+        '<button type="button">Download selected student CSV</button>';
+      result.querySelector("button").onclick = () =>
+        csv("student-progress", [
+          ["Student", "ID", ...headings],
+          ...values.map((row) => [student.first_name, student.id, ...row]),
+        ]);
+    };
+    stats.append(learner);
+  }
   section.querySelector(".tasks").append(stats);
   const records = c.students.flatMap((m) =>
     rows.map(({ t, latest, max }) => {

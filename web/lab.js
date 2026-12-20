@@ -33,6 +33,14 @@ let data,
   model;
 const actions =
   '<div class="actions"><button class="primary" id="send">Add to report</button><button id="csv">CSV</button><button id="svg">SVG</button><button id="png">PNG</button></div>';
+// Keep the descriptive formula as text. Expand selected models with an
+// editable equation that also survives export to native Word math.
+const labEquation = new Map([
+  ["projectile-motion", String.raw`R=\frac{v^2\sin{(2\theta)}}{g}`],
+  ["newtons-second-law", String.raw`s=vt+\frac{Ft^2}{2m}`],
+  ["kinetic-energy", String.raw`K=\frac{mv^2}{2}`],
+  ["ohms-law", String.raw`I=\frac{V}{R}`],
+]);
 const stats = (obj) =>
   '<div class="stats">' +
   Object.entries(obj || {})
@@ -112,7 +120,9 @@ function exportsUI() {
       e(name) +
       "</h1><h2>Objective</h2><p></p><h2>Method</h2><p>" +
       e(model?.formula || "User-provided inputs") +
-      "</p><p>" +
+      "</p>" +
+      (labEquation.has(slug) ? '<div data-type="block-math" data-latex="' + e(labEquation.get(slug)) + '"></div>' : "") +
+      "<p>" +
       e(model?.note || "") +
       "</p><p>" +
       e(

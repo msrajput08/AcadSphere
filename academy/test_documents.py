@@ -632,6 +632,24 @@ class NativeSlideEquations(SimpleTestCase):
             result = load(ext, write(ext, source, slides=[dict(html=source)]))
             self.assertIn("$" + code + "$", result["html"])
 
+    def test_grouped_function_round_trip_and_ambiguous_operand(self):
+        from .documents import native_math, read_math, OMML
+
+        for name in ("sin", "cos", "ln", "exp", "arctan", "sinh"):
+            value = "\\" + name + r"{(2x)}"
+            native = native_math(value)
+            self.assertEqual(native.find(".//"+OMML+"fName/"+OMML+"r/"+OMML+"t").text, name)
+            self.assertEqual(read_math(native), value)
+        for bad in (r"\sin x", r"\sin^{2}{x}", r"\tan{}", r"\magic{x}"):
+            with self.assertRaises(ValueError):
+                native_math(bad)
+        expression = r"R=\frac{v^{2}\sin{(2θ)}}{g}"
+        for ext in ("docx", "pptx"):
+            source = f'<div data-type="block-math" data-latex="{expression}"></div>'
+            for _ in range(2):
+                source = load(ext, write(ext, source, slides=[dict(html=source)]))["html"]
+                self.assertIn(f'data-latex="{expression}"', source)
+
     def test_only_equation_and_literal_marker(self):
         source = r'<div data-type="block-math" data-latex="x_{i}^{2}"></div>'
         second = "<p>Literal \ufffc</p><p>Keep \ufffc</p>"

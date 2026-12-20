@@ -4,6 +4,12 @@
 
 **Decision — hold commercial launch.** This is an internal evaluation build with synthetic users. No live application URL, production payments, public indexing, real enrolments, release to main or purchases. The [baseline](https://github.com/msrajput08/AcadSphere/commit/ab631ade353c748e6e44c48fb20cdbc1af305ca1) and [earlier passing continuation](https://github.com/msrajput08/AcadSphere/actions/runs/49225988463) are historical checks. Match the latest run to the head SHA in the delivery message. The report is versioned before the run and cannot certify its own future result.
 
+## Class handouts and learner progress · 20 December 2026
+
+In a teacher's saved Studio document, choose **Use in class**, then **New assignment**. Inspect the student preview before publishing. The [server](../academy/materials.py) checks the source revision and copies the displayed material. Changes to the original do not alter an assignment. The class resource endpoint also filters older snapshots. Layout settings, editing attributes, unused references and raw chart series stay out of the response. Inspect visible text, images, links and any metadata within the images before sharing. A document shared directly through a workspace link is separate from a class handout.
+
+The [classroom browser test](../tests/browser.py) follows a laboratory manual from composition through enrolled access and checks the projectile report for native Word math, measured columns, a plotted figure and a simulated result. The individual progress view uses the last attempt for each published assignment and includes only final grades in the mark column. A current teacher can download one learner's status and feedback. [Backend fixtures](../academy/test_review.py) cover stale material, student access and isolation from later edits.
+
 ## Research paper and assignment revisions · 20 December 2026
 
 [Research workflow](../tests/research.py) runs with the isolated researcher account in [sample.py](../tests/sample.py). The exercise starts with a mobile CSV column choice and an active Excel worksheet, creates and saves a paper, then checks the reopened graph, citation, equation, tables, Word package and browser PDF. All measurements are synthetic. The preview discards editor-only separator images. The graph stores the selected numeric series in the working document. Sharing a document shares that series. The accompanying observation table is a snapshot and must be updated separately if the graph changes. DOCX and PDF include a rendered figure.

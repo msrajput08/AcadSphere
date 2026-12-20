@@ -1180,6 +1180,30 @@ function taskMarkup(c, t) {
     "</section>"
   );
 }
+async function renderMaterial(article, data) {
+  article.innerHTML = clean(data.html);
+  const equations = article.querySelectorAll("[data-latex]");
+  if (!equations.length) return;
+  const { default: katex } = await import("katex");
+  for (const block of equations) {
+    const code = block.dataset.latex;
+    if (code.length > 1500) {
+      block.textContent = code;
+      continue;
+    }
+    try {
+      katex.render(code, block, {
+        displayMode: block.tagName === "DIV",
+        trust: false,
+        maxSize: 10,
+        maxExpand: 500,
+        throwOnError: true,
+      });
+    } catch {
+      block.textContent = code;
+    }
+  }
+}
 async function classroom() {
   if (!user) return login();
   if (page.type === "join") {
@@ -1195,6 +1219,7 @@ async function classroom() {
     docs = (await files("list")).items.filter((f) => !f.trash);
   const teacher = user.role === "teacher";
   const returnLimit = plans[user.benefit].return_batch;
+  const prepared = teacher && docs.find(doc=>doc.kind==="document" && doc.id===query.get("material"));
   app.innerHTML =
     '<div class="bar"><h2>' +
     items.length +
@@ -1203,6 +1228,12 @@ async function classroom() {
       ? '<button id="create" class="primary">Create class</button>'
       : '<p>Open an invitation from your teacher to join. <a href="/account/">Switch role</a></p>') +
     '</div><div id="groups" class="stack gap"></div>';
+  if (prepared) {
+    const prompt = document.createElement("p");
+    prompt.className = "panel";
+    prompt.textContent = "Ready to attach “" + prepared.title + "”. Choose New assignment in the class below, then review the student copy. Nothing has been published.";
+    $("#groups").before(prompt);
+  }
   if (!items.length)
     $("#groups").innerHTML =
       '<div class="panel">Your assignments and feedback will appear here.</div>';
@@ -1248,6 +1279,10 @@ async function classroom() {
     const bind = (k, id, fn) => on("[data-" + k + '="' + id + '"]', fn);
     const refresh = async (op, d) => {
       await classes(op, d);
+      if (op==="task" && query.has("material")) {
+        query.delete("material");
+        history.replaceState(null,"",location.pathname);
+      }
       dialog.close();
       await classroom();
     };
@@ -1298,7 +1333,7 @@ async function classroom() {
         "New assignment",
         form(
           "assignment",
-          field("title", "Assignment title", "", "text", "required") +
+          field("title", "Assignment title", prepared?.title || "", "text", "required") +
             field("instructions", "Instructions", "", "area", "required") +
             field(
               "due",
@@ -1317,6 +1352,7 @@ async function classroom() {
               ["", "None"],
               ...list("document"),
             ]) +
+            '<div id="classCopy" class="stack" hidden aria-live="polite"></div>' +
             select("rubric", "Assessment rubric", [
               ["", "Evidence · 10 marks"],
               ...list("rubric"),
@@ -1327,6 +1363,50 @@ async function classroom() {
           "Save assignment",
         ),
       );
+      const assignment = $("#assignment");
+      const material = assignment.elements.resource;
+      const saveAssignment = assignment.querySelector("button.primary");
+      const preview = $("#classCopy");
+      const chosen = () =>
+        docs.find((doc) => doc.id === material.value && doc.kind === "document");
+      let generation = 0;
+      const showCopy = async () => {
+        const selected = chosen(),
+          token = ++generation;
+        saveAssignment.disabled = !!selected;
+        preview.hidden = !selected;
+        preview.replaceChildren();
+        if (!selected) return;
+        preview.textContent = "Preparing a read-only copy…";
+        try {
+          const copy = await classes("preview_material", {
+            course: c.id,
+            resource: selected.id,
+            revision: selected.revision,
+          });
+          if (!assignment.isConnected || token !== generation) return;
+          const article = document.createElement("article");
+          article.className = "reading scroll";
+          await renderMaterial(article, copy);
+          if (!assignment.isConnected || token !== generation) return;
+          preview.innerHTML =
+            "<small>Student view · version " +
+            e(selected.revision) +
+            ". This snapshot includes the text, links and images shown here. Later edits stay in your original.</small>";
+          preview.append(article);
+          saveAssignment.disabled = false;
+        } catch (error) {
+          if (token === generation)
+            preview.textContent =
+              error.message +
+              " Select None to detach the material or reselect it to retry.";
+        }
+      };
+      material.onchange = showCopy;
+      if (prepared) {
+        material.value = prepared.id;
+        showCopy();
+      }
       submit(
         "#assignment",
         async ({
@@ -1339,6 +1419,8 @@ async function classroom() {
           published,
           ...rules
         }) => {
+          if (resource && !preview.querySelector("article"))
+            throw Error("Review the class copy first.");
           sectionRules(rules.sectionLimits);
           let criteria = rubric
             ? (await files("get", { id: rubric })).body.rubric
@@ -1348,6 +1430,7 @@ async function classroom() {
             instructions,
             simulation,
             resource,
+            materialRevision: docs.find(doc=>doc.id===resource)?.revision,
             course: c.id,
             rubric: criteria.map(({ label, max, levels, bands, concept }) => ({
               concept,
@@ -1384,14 +1467,11 @@ async function classroom() {
         });
       });
       bind("publish", t.id, () => refresh("publish", { task: t.id }));
-      bind("resource", t.id, async () =>
-        modal(
-          "Reference material",
-          '<article class="reading">' +
-            clean((await classes("resource", { task: t.id })).html) +
-            "</article>",
-        ),
-      );
+      bind("resource", t.id, async () => {
+        const data = await classes("resource", {task:t.id});
+        modal("Reference material", '<article id="readMaterial" class="reading"></article>');
+        await renderMaterial($("#readMaterial"),data);
+      });
       bind("tracker", t.id, () => {
         const labels = { missing: "Not submitted", overdue: "Overdue", submitted: "Awaiting review", revision: "Revision requested", graded: "Graded" };
         const roster = submissionRoster(t, c.students);

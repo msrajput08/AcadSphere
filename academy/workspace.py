@@ -1,4 +1,5 @@
 from .accounts import require, field
+from .materials import assignment_copy, published_copy
 from .models import *
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -420,6 +421,9 @@ def courses(u, d):
         require(c.user != u, "You teach this class.")
         c.students.add(u)
         return {}
+    if op == "preview_material":
+        u.course_set.get(pk=d["course"])
+        return assignment_copy(u, d["resource"], d["revision"])
     if op in ("task", "rotate", "remove"):
         c = u.course_set.select_for_update().get(pk=d["course"])
         if op == "rotate":
@@ -438,7 +442,7 @@ def courses(u, d):
         due = parse_datetime(d["due"])
         require(due and is_aware(due), "Enter the deadline with timezone.")
         material = (
-            u.file_set.get(pk=d["resource"], trash=False).body
+            assignment_copy(u, d["resource"], d.get("materialRevision"))
             if d.get("resource")
             else {}
         )
@@ -530,7 +534,7 @@ def courses(u, d):
             or t.published
             and t.course.students.filter(pk=u.pk).exists()
         ):
-            return t.resource
+            return published_copy(t.resource)
         if (
             op == "submit"
             and t.published

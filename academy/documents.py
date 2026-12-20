@@ -307,6 +307,9 @@ def table_grid(obj, rich=False, allow_nested=False):
     ], merges
 
 
+_MATH_FUNCTIONS = frozenset(("sin","cos","tan","arcsin","arccos","arctan","sinh","cosh","tanh","log","ln","exp","min","max"))
+
+
 def native_math(latex):
     """Small reversible OMML subset. Fall back to the exact source for other TeX."""
     import re
@@ -434,6 +437,14 @@ def native_math(latex):
             raise ValueError
         if tok == r"\begin":
             return matrix(depth + 1)
+        if tok.startswith("\\") and tok[1:] in _MATH_FUNCTIONS:
+            # Only consume an explicitly grouped operand. Do not guess which
+            # following tokens belong to the function or a superscript.
+            if tokens[pos : pos + 1] != ["{"]:
+                raise ValueError
+            name = run(tok[1:])
+            name.insert(0, elem("rPr", prop("sty", "p")))
+            return [elem("func", elem("fName", name), elem("e", *atom(depth + 1)))]
         if tok in nary_chars:
             return nary(tok, depth + 1)
         if tok in accents:
@@ -562,6 +573,10 @@ def read_math(node):
                 if tag in parts and len(parts[tag]) and setting("naryPr", hidden) not in ("1", "true", "on"):
                     command += op + arg(tag)
             return command + arg("e")
+        if key == "func" and "fName" in parts and "e" in parts:
+            name = inner(parts["fName"])
+            if name in _MATH_FUNCTIONS:
+                return "\\" + name + arg("e")
         if key == "acc" and "e" in parts:
             command = {"\u0302": r"\hat", "\u0303": r"\tilde", "\u20d7": r"\vec",
                        "\u0307": r"\dot", "\u0308": r"\ddot"}.get(setting("accPr", "chr", "\u0302"))

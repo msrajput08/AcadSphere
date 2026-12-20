@@ -129,3 +129,23 @@ export function submissionRoster(task, students, now = Date.now()) {
     };
   });
 }
+
+// The class page already restricted rows to published assignments and
+// current enrollment. Keep the latest attempt even when it is still pending.
+export function learnerProgress(rows, id, now = Date.now()) {
+  return rows
+    .map(({ t, latest, max }) => {
+      const s = latest.find((item) => item.uid === id);
+      return {
+        title: t.title,
+        due: new Date(t.due).toISOString(),
+        attempts: s?.attempt || 0,
+        status: s?.status || (Date.parse(t.due) < now ? "overdue" : "missing"),
+        mark:
+          s?.status === "graded" ? s.scores.reduce((sum, v) => sum + v, 0) : null,
+        maximum: max,
+        feedback: s?.feedback || "",
+      };
+    })
+    .sort((a, b) => a.due.localeCompare(b.due));
+}

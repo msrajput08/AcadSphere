@@ -149,7 +149,22 @@ def flows(b):
     student.click("#join")
     student.wait_for_url("**/classes/")
     student.wait_for_selector("#groups h2")
+    go(teacher, "/templates/lab-manual/?new=1")
+    teacher.fill("#title", "Launch conditions")
+    teacher.locator(".tiptap h2").first.locator("xpath=following-sibling::p[1]").click()
+    teacher.keyboard.type("Compare time of flight with the measured range.")
+    teacher.click("#insert")
+    teacher.click('[data-act="0"]')
+    teacher.fill("#math textarea","v=d/t")
+    teacher.click("#math button")
+    teacher.wait_for_selector(".tiptap .katex")
+    teacher.click("#prepareAssignment")
+    teacher.wait_for_url("**/classes/?material=*")
     teacher.click("[data-task]")
+    teacher.wait_for_selector("#classCopy article .katex")
+    assert teacher.input_value("[name=title]")=="Launch conditions"
+    assert "Compare time of flight" in teacher.inner_text("#classCopy")
+    assert not teacher.is_checked("[name=published]")
     teacher.fill("[name=title]", "Range and launch angle")
     teacher.fill(
         "[name=instructions]",
@@ -179,6 +194,12 @@ def flows(b):
     go(student, task_path)
     student.wait_for_selector("section:focus [data-submit]")
     assert student.evaluate("document.activeElement.id") == task_path.split("#")[1]
+    student.click("[data-resource]")
+    student.wait_for_selector("#readMaterial .katex")
+    assert "Compare time of flight" in student.inner_text("#readMaterial")
+    student.click("#X")
+    student.locator("section[id^=assignment-]").first.focus()
+    print("PASS teacher-authored manual, explicit publication and enrolled student equation view")
     student.locator("section:focus a[href='/simulations/projectile-motion/']").click()
     student.wait_for_selector("#plot svg")
     print("PASS enrolled assignment link and unknown assignment fallback")
@@ -195,6 +216,8 @@ def flows(b):
     student.click("#send")
     student.wait_for_selector(".tiptap img")
     assert "40.775" in student.inner_text(".tiptap")
+    student.wait_for_selector(".tiptap .katex")
+    assert "sin" in student.locator(".tiptap [data-latex]").first.get_attribute("data-latex")
     student.locator(".tiptap h2").first.locator("xpath=following-sibling::p[1]").click()
     student.keyboard.type(
         "Compare horizontal range at fixed initial speed across launch angles."
@@ -220,6 +243,11 @@ def flows(b):
         assert "word/media/image1.png" in z.namelist() and b"40.775" in z.read(
             "word/document.xml"
         )
+        from xml.etree import ElementTree as ET
+        laboratory = ET.fromstring(z.read("word/document.xml"))
+        for tag in ["drawing","tbl","oMath","func","f"]:
+            assert laboratory.find(".//{*}"+tag) is not None,tag
+        assert "Simulated" in "".join(laboratory.itertext())
     (out / "lab-report.docx").write_bytes(doc.read_bytes())
     student.click("#check")
     student.wait_for_selector("#findings h3")
@@ -374,6 +402,20 @@ def flows(b):
     with teacher.expect_download() as dl:
         teacher.get_by_text("Progress CSV").click()
     assert "Sam" in dl.value.path().read_text()
+    teacher.click(".learnerHistory summary")
+    teacher.select_option("[data-learner]",index=1)
+    history = teacher.locator("[data-learner-results]")
+    assert "9 / 10" in history.inner_text() and "2 attempts" in history.inner_text()
+    with teacher.expect_download() as progress_download:
+        history.locator("button").click()
+    import csv
+    with open(progress_download.value.path(),newline="",encoding="utf-8") as report:
+        entries=list(csv.DictReader(report))
+    assert len(entries)==1 and entries[0]["Student"]=="Sam"
+    assert entries[0]["Final mark"]=="9" and entries[0]["Attempts"]=="2"
+    assert entries[0]["Latest feedback"].startswith("Accepted")
+    teacher.click(".learnerHistory summary")
+    print("PASS learner history and individual progress CSV after revision")
     shot(teacher, "teacher")
     teacher.click(".classTrends summary")
     assert "Projectile motion" in teacher.inner_text(".classTrends")

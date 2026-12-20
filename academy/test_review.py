@@ -3,6 +3,7 @@ from django.utils.timezone import now
 from django.core.exceptions import PermissionDenied
 from .models import User, Member, Course, Task, Submission, Institution, Seat, TeamClass
 from .workspace import courses
+from .models import File
 from .teams import teams
 
 
@@ -74,6 +75,68 @@ class ClassroomReview(TestCase):
         with self.assertRaises(Course.DoesNotExist):
             courses(self.other, dict(action="join", invite=self.course.invite))
         self.assertTrue(self.course.students.filter(pk=person.pk).exists())
+
+    def test_material_preview_publish_and_older_packet_privacy(self):
+        teacher, student = self.owner, self.users[1]
+        private = {
+            "html": '<h2>Method</h2><p>Use this reading.</p><img src="data:image/png;base64,iVBORw0KGgo=" alt="Speed" data-plot="unpublished observations"><div data-latex="v=d/t"></div><span data-note="private note">1</span>',
+            "layout": {"footer": "internal"},
+            "refs": [{"title": "unused paper"}],
+            "rules": {"headings": "answer key"},
+        }
+        doc = File.objects.create(user=teacher, title="Lab", body=private)
+        request = dict(
+            action="preview_material",
+            course=self.course.pk,
+            resource=doc.pk,
+            revision=doc.revision,
+        )
+        preview = courses(teacher, request)
+        self.assertEqual(set(preview), {"html"})
+        for phrase in ["Method", "Use this reading.", "Speed", "v=d/t", "iVBORw0KGgo"]:
+            self.assertIn(phrase, preview["html"])
+        for phrase in [
+            "unpublished",
+            "private note",
+            "data-plot",
+            "answer key",
+            "unused paper",
+        ]:
+            self.assertNotIn(phrase, str(preview))
+        with self.assertRaises(Course.DoesNotExist):
+            courses(student, request)
+        other = File.objects.create(user=student, title="Private", body=private)
+        with self.assertRaises(File.DoesNotExist):
+            courses(teacher, dict(request, resource=other.pk))
+        task = dict(
+            action="task",
+            course=self.course.pk,
+            resource=doc.pk,
+            materialRevision=doc.revision,
+            title="Trial",
+            instructions="Read the guide",
+            due=now().isoformat(),
+            rules={},
+            rubric=[{"label": "Method", "max": 5, "levels": "Evidence"}],
+            published=False,
+        )
+        ident = courses(teacher, task)["id"]
+        self.assertEqual(Task.objects.get(pk=ident).resource, preview)
+        read = dict(action="resource", task=ident)
+        with self.assertRaises(PermissionDenied):
+            courses(student, read)
+        courses(teacher, dict(action="publish", task=ident))
+        doc.revision += 1
+        doc.body = {"html": "Private revision"}
+        doc.save()
+        self.assertEqual(courses(student, read), preview)
+        with self.assertRaisesMessage(ValueError, "source document changed"):
+            courses(teacher, task)
+        self.task.resource = private
+        self.task.save()
+        self.assertEqual(
+            courses(student, dict(action="resource", task=self.task.pk)), preview
+        )
 
     def test_atomic_review_and_feedback(self):
         work = courses(self.owner, dict(self.base, action="review_set"))

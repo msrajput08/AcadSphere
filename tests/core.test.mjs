@@ -836,3 +836,46 @@ import { revisionStep } from "../web/review-actions.js";
   assert.match(revisionStep({requirement:"Linked citation",status:"issue"}).action,/publication/);
   console.log("PASS revision priorities, corrective guidance and manual uncertainty");
 }
+
+import { learnerProgress } from "../web/insights.js";
+{
+  const rows = [
+    {
+      t: { title: "Second", due: "2027-01-03T01:00:00Z" },
+      max: 10,
+      latest: [
+        {
+          uid: 2,
+          status: "revision",
+          scores: [8],
+          attempt: 2,
+          feedback: "Recheck",
+        },
+        { uid: 3, status: "graded", scores: [9], feedback: "Other student" },
+      ],
+    },
+    {
+      t: { title: "First", due: "2027-01-01T01:00:00Z" },
+      max: 5,
+      latest: [{ uid: 2, status: "graded", scores: [0], attempt: 1 }],
+    },
+  ];
+  const now = Date.parse("2027-01-02T00:00:00Z");
+  const history = learnerProgress(rows, 2, now);
+  assert.deepEqual(
+    history.map((r) => [r.title, r.mark, r.attempts]),
+    [
+      ["First", 0, 1],
+      ["Second", null, 2],
+    ],
+  );
+  assert.equal(history[1].feedback, "Recheck");
+  assert(!JSON.stringify(history).includes("Other student"));
+  assert.deepEqual(
+    learnerProgress(rows, 5, now).map((r) => r.status),
+    ["overdue", "missing"],
+  );
+  console.log(
+    "PASS teacher progress separates final zero from pending marks and isolates learner feedback",
+  );
+}

@@ -2011,7 +2011,7 @@ export async function start() {
   // A slow chunk fetch used to let the first input become the sync baseline.
   if (user && file?.mode === "edit")
     await (slides ? import("./deck-live.js") : import("./live.js"));
-  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${shared ? '<button id="reportLink">Report</button>' : ""}${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? icon("Share2", "Share") + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
+  app.innerHTML = `<div class="bar noprint"><input aria-label="File title" id="title" class="titleInput" value="${e(doc.title)}" ${read ? "readonly" : ""}><small id="saved"></small><small id="count"></small><div class="actions"><button id="comments">Comments</button>${shared ? '<button id="reportLink">Report</button>' : ""}${user && !slides ? '<button id="copyDoc">Make a copy</button>' : ""}${!shared ? icon("Share2", "Share") + icon("History", "History") : ""}${!read ? '<button id="save">Save</button>' : ""}${slides ? "" : '<button id="previewPages">Preview</button>'}${user?.role === "teacher" && !slides && !shared && (!file || file.kind === "document") ? '<button id="prepareAssignment">Use in class</button>' : ""}<button id="export">Export</button>${slides ? '<button id="present" class="primary">Present</button>' : '<button id="check" class="primary">Check work</button>'}</div></div>
  <div class="toolbar noprint" ${read ? "hidden" : ""}>${icon("Undo2", "Undo")}${icon("Redo2", "Redo")}<select id="heading" aria-label="Paragraph style">${options(["Paragraph", "Heading 1", "Heading 2", "Heading 3"])}</select>${icon("Bold", "Bold")}${icon("Italic", "Italic")}${icon("Underline", "Underline")}<select id="align" aria-label="Text alignment">${options(["left", "center", "right", "justify"])}</select><button id="insert">Insert</button><button id="layoutBtn">Layout</button><button id="correctStyle">Format</button><button id="cite">Citations</button><button id="import">Import</button>${icon("Columns2", "Toggle outline")}${icon("Maximize", "Fullscreen")}</div>
  <div class="desk"><aside>${slides ? '<div id="slides"></div><button id="addSlide">+ Add slide</button><button id="up">Move earlier</button><button id="down">Move later</button><button id="remove">Delete slide</button>' : ""}<h3>Outline</h3><div id="outline"></div>${!read && !slides ? '<details id="sourceShelf"><summary>Sources · <span id="sourceTotal"></span></summary><input id="findSource" type="search" autocomplete="off" aria-label="Filter sources" placeholder="Title or author"><div id="sources"></div><button type="button" id="manageSources">Manage citations</button></details>' : ""}</aside><div class="stage"><div class="sheet"><small id="head"></small><div id="paper"></div><ol id="bottomNotes" class="pageNotes"></ol><div id="endNotes"></div><small id="foot"></small></div>${slides ? '<label class="notes">Speaker notes<textarea id="notes"></textarea></label>' : ""}</div></div><div id="print"></div>`;
   const tracking = suggestions();
@@ -2143,6 +2143,14 @@ export async function start() {
   on("#import", loadImport);
   on("#export", exportFile);
   on("#save", () => save(true));
+  on("#prepareAssignment", async () => {
+    if (busy || lostAccess)
+      return toast("Wait for the latest save or check your access.");
+    if (!file || dirty) await save(true);
+    if (!file || dirty || busy || lostAccess)
+      return toast("Save your document before using it in class.");
+    location.assign("/classes/?material=" + encodeURIComponent(file.id));
+  });
   on("#Share2", share);
   on("#History", historyList);
   on("#comments", comments);
