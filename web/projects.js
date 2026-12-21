@@ -124,7 +124,7 @@ export function organizeProjects(folders, items, schedule, refresh, render) {
           "Workspace",
           available.map((t) => [t.id, t.name + " · " + t.mark]),
         ) +
-          "<p>Team members can copy the latest version of selected files, including speaker notes. The project goal, deadline and future files stay private. Moving a file does not withdraw it. Withdraw through Teams. Existing copies remain.</p>" +
+          "<p>Team members can copy the latest version of selected files, including speaker notes and recorded lab observations. Class links in lab notebooks stay private. The project goal, deadline and future files stay private. Moving a file does not withdraw it. Withdraw through Teams. Existing copies remain.</p>" +
           '<fieldset class="fileChoices"><legend>Choose up to 25 files</legend>' +
           candidates
             .map(

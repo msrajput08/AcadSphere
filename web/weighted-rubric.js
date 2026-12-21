@@ -70,3 +70,70 @@ export function parseWeightedRubric(input) {
     throw Error("Criterion maximums do not match the declared total.");
   return { criteria: entries, total: total / 100, unit, source: lines.slice(start, i).join("\n") };
 }
+
+// Structured imports require named columns. A previous student's score is
+// never used as a criterion maximum or transferred to a new assessment.
+const columnTypes = [
+  ["label", /^(?:criterion|criteria|criterion name)$/i],
+  ["max", /^(?:(?:max(?:imum)?\s+)?(?:marks?|points?)|max(?:imum)?)$/i],
+  ["percent", /^(?:weights?\s*)?(?:\(%\)|%)$/i],
+  ["levels", /^(?:levels?|performance levels?|descriptions?|descriptors?)$/i],
+  ["concept", /^(?:assessed )?concept$/i],
+  ["ignore", /^(?:awarded|score|marks awarded|points awarded)$/i],
+];
+
+export function reviewRubricSource(input) {
+  if (typeof input !== "string" || input.length > 50000)
+    throw Error("Copy one rubric with at most 50,000 characters.");
+  const lines = input.replace(/^\uFEFF/, "").split(/\r?\n/);
+  if (lines.length > 600) throw Error("Copy one rubric with at most 600 lines.");
+  const start = lines.findIndex(line => line.trim());
+  if (start < 0) throw Error("Paste a rubric or select a file.");
+  const title = /^#*\s*(?:(?:assessment|marking|evaluation)\s+)?rubric\s*:?\s*$/i;
+  const first = title.test(lines[start]) ? start + 1 : start;
+  const header = lines[first] || "";
+  const separator = header.includes("\t") ? "\t" : "|";
+  const split = line => line.split(separator).map(x => x.trim());
+  const keys = split(header).map(cell => columnTypes.find(([,pattern]) => pattern.test(cell))?.[0]);
+  if (keys.length < 2 || !keys.includes("label") ||
+      (separator === "|" && keys.length === 2 && headerAt(header)))
+    return parseWeightedRubric(input);
+  if (keys.some(k => !k) || new Set(keys).size !== keys.length ||
+      keys.includes("max") === keys.includes("percent"))
+    throw Error("Use one Criterion column, one Marks or Weight (%) column, and optional Levels, Concept or Awarded columns. Remove unknown or duplicate headings.");
+  const unit = keys.includes("percent") ? "percent" : "max";
+  const rows = [];
+  const labels = new Set();
+  let total = 0, declared;
+  for (let i = first + 1; i < lines.length; i++) {
+    const cells = split(lines[i]);
+    if (cells.every(x => !x)) continue;
+    const fail = reason => { throw Error("Row " + (i + 1) + " · " + reason); };
+    if (cells.length !== keys.length) fail("Keep the same number of columns as the header.");
+    if (declared !== undefined) fail("The total must be the last row.");
+    const item = Object.fromEntries(keys.map((key,j) => [key,cells[j]]));
+    const amount = /^(\d{1,6}(?:\.\d{1,2})?)\s*(%|marks?|points?)?$/i.exec(item[unit]);
+    if (!amount || (amount[2] && (amount[2] === "%") !== (unit === "percent")))
+      fail("Use a numeric maximum in the header's units.");
+    const max = hundredths(amount[1]);
+    if (max <= 0) fail("Maximums must be positive.");
+    if (/^total(?:\s+(?:marks|points|weight))?$/i.test(item.label)) {
+      declared = max;
+      continue;
+    }
+    if (max > 1000000 || !/\p{L}/u.test(item.label) || optional.test(item.label) ||
+        item.label.length > 200 || item.levels?.length > 1000 || item.concept?.length > 80)
+      fail("Check the criterion name, maximum, concept and levels. Resolve optional items first.");
+    const key = item.label.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+    if (labels.has(key)) fail("Duplicate criterion.");
+    labels.add(key);
+    total += max;
+    rows.push({label:item.label, max:max/100, levels:item.levels || "", concept:item.concept || ""});
+    if (rows.length > 60) fail("Use up to 60 criteria.");
+  }
+  if (rows.length < 2 && !(rows.length && keys.includes("levels") && keys.includes("ignore")))
+    throw Error("Enter at least two explicitly weighted criteria.");
+  if ((declared !== undefined && total !== declared) || (unit === "percent" && total !== 10000))
+    throw Error("Criterion maximums do not match the declared total. Percentage weights must add to 100.");
+  return {criteria:rows, total:total/100, unit:unit === "percent" ? "percent" : "marks", ignoredScores:keys.includes("ignore")};
+}

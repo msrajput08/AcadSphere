@@ -658,7 +658,21 @@ def unpack(ext, data, language="eng"):
         else:
             from openpyxl import load_workbook
 
-            rows = load_workbook(stream, read_only=True, data_only=True).active.values
+            sheet = load_workbook(stream, read_only=True, data_only=True, keep_links=False).active
+            if sheet is None or (sheet.max_column or 0) > 50 or (sheet.max_row or 0) > 1000:
+                raise ValueError
+
+            def shown(cell):
+                value = cell.value
+                # A weight displayed as 40% is stored as 0.4 in Excel. Preserve
+                # the unit only for explicit percentage formats, never by size.
+                if type(value) in (int, float) and re.fullmatch(
+                    r"[0#]+(?:\.[0#]+)?\s*%", cell.number_format or ""
+                ):
+                    return f"{100 * value:.12g}%"
+                return value
+
+            rows = ([shown(cell) for cell in row] for row in sheet.iter_rows())
         result = []
         for row in rows:
             if len(row) > 50 or len(result) >= 1000:

@@ -274,10 +274,12 @@ export function login() {
 export function simulationPath(file) {
   const path = file.body?.path;
   const lab = typeof path === "string" && catalog.find(x =>
-    x.type === "lab" && path.startsWith(x.path + "?"));
+    x.type === "lab" && (path === x.path || path.startsWith(x.path + "?")));
   if (!lab || file.kind !== "simulation" || file.trash)
     throw Error("This experiment is unavailable.");
   if (file.body.notebook) return lab.path + "?notebook=" + encodeURIComponent(file.id);
+  if (path === lab.path && Array.isArray(file.body.params))
+    return path + "?v=" + encodeURIComponent(JSON.stringify(file.body.params));
   return path;
 }
 

@@ -281,14 +281,21 @@ def teams(u, d):
                 ),
             )
         if op == "copy":
-            r = org.resource_set.get(pk=d["resource"], file__trash=False)
+            r = org.resource_set.select_related("file").get(
+                pk=d["resource"], file__trash=False
+            )
+            body = r.file.body
+            # A notebook is reusable by the team. Its owner's classroom and
+            # submission destination are specific to that account.
+            if r.file.kind == "simulation" and isinstance(body.get("notebook"), dict):
+                body = {**body, "notebook": {**body["notebook"], "assignment": ""}}
             return files(
                 u,
                 dict(
                     action="create",
                     title=r.file.title,
                     kind=r.file.kind,
-                    body=r.file.body,
+                    body=body,
                 ),
             )
         if op in (

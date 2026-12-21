@@ -17,7 +17,7 @@ import { collectFindings, submissionRoster } from "./insights.js";
 import { sectionRules, sectionChecks } from "./section-review.js";
 import { bands, achievement } from "./bands.js";
 import { compareBriefs } from "./brief.js";
-import { parseWeightedRubric } from "./weighted-rubric.js";
+import { reviewRubricSource } from "./weighted-rubric.js";
 import { progress } from "./progress.js";
 import {
   $,
@@ -1020,9 +1020,9 @@ async function rubric() {
     '<div class="stack">' +
     field("name", "Rubric title", existing?.title || "Assessment rubric") +
     '<details id="rubricImport" class="panel noprint"><summary>Import weighted criteria</summary><div class="stack">' +
-    '<p>Paste one rubric or extract a copy from a document. Specify marks or percentages. Review the maximums before replacing your existing rows; no grades are awarded.</p>' +
+    '<p>Paste a rubric or upload a document, CSV or Excel workbook. Use Criterion, Maximum, Levels and Concept columns. For percentages use Weight (%) with values totalling 100. Excel reads the active sheet. Awarded marks stay out of the new rubric.</p>' +
     scanField("rubricLanguage") +
-    field("rubricSourceFile", "Extract rubric from a document (optional)", "", "file", 'accept=".docx,.pdf,.txt,.md,.html"') +
+    field("rubricSourceFile", "Choose a rubric file (optional)", "", "file", 'accept=".csv,.xlsx,.docx,.pdf,.txt,.md,.html"') +
     field("rubricSource", "Rubric source text", "", "area", 'maxlength="50000" rows="7" placeholder="Criteria | Marks&#10;Evidence | 10&#10;Reasoning | 20&#10;Total | 30"') +
     '<button id="previewRubric" type="button">Review extracted criteria</button><div id="rubricImportStatus" role="status"></div><div id="rubricImportPreview"></div><button id="applyRubric" class="primary" type="button" disabled>Replace criteria with reviewed rows</button></div></details>' +
     '<div id="criteria" class="stack"></div><div class="bar"><h2 id="total" aria-live="polite"></h2><div class="actions noprint"><button id="add">Add criterion</button><button id="csv">CSV</button><button id="print">Print / PDF</button>' +
@@ -1055,11 +1055,15 @@ async function rubric() {
     try {
       const imported = await convert(file, $("[name=rubricLanguage]").value);
       if (generation !== extraction || !$("#rubricImportStatus")) return;
-      // Preserve cell boundaries: a third rubric column is not a mark.
+      // Keep empty cells and literal pipes in descriptors when copying a table.
       const doc = new DOMParser().parseFromString(clean(imported.html), "text/html");
       const source = [...doc.body.children].map(el =>
         el.tagName === "TABLE"
-          ? [...el.rows].map(tr => [...tr.cells].map(cell => cell.textContent.trim()).join(" | ")).join("\n")
+          ? [...el.rows].map(tr => [...tr.cells].map(cell => {
+              if (cell.colSpan !== 1 || cell.rowSpan !== 1 || cell.querySelector("table"))
+                throw Error("Unmerge rubric cells or paste a simple table for review.");
+              return cell.textContent.replace(/[\r\n\t]+/g, " ").trim();
+            }).join("\t")).join("\n")
           : (/^H[1-6]$/.test(el.tagName) ? "# " : "") + el.textContent
       ).join("\n");
       if (source.length > 50000) throw Error("Extracted text exceeds the import limit. Copy just the relevant rubric.");
@@ -1076,12 +1080,15 @@ async function rubric() {
   on("#previewRubric", () => {
     resetImport();
     try {
-      proposed = parseWeightedRubric($("[name=rubricSource]").value);
+      proposed = reviewRubricSource($("[name=rubricSource]").value);
       $("#rubricImportPreview").innerHTML =
         "<p><strong>" + proposed.criteria.length + " criteria · Total " + proposed.total +
         (proposed.unit === "percent" ? "%" : " marks") + "</strong></p>" +
-        table(["Criterion", "Maximum"], proposed.criteria.map(row => [row.label, row.max]));
-      $("#rubricImportStatus").textContent = "Check the names and maximums against your source before replacing. Describe performance levels after applying.";
+        table(["Criterion", "Maximum", "Performance levels", "Concept"],
+          proposed.criteria.map(row => [row.label, row.max, row.levels || "Add after import", row.concept || "—"]));
+      $("#rubricImportStatus").textContent =
+        (proposed.ignoredScores ? "Prior scores excluded. " : "") +
+        "Check the rows against your source. Replacing clears current scores.";
       $("#applyRubric").disabled = false;
     } catch (error) {
       $("#rubricImportStatus").textContent = error.message;
@@ -1090,7 +1097,7 @@ async function rubric() {
   on("#applyRubric", () => {
     if (!proposed) return;
     $("#criteria").replaceChildren();
-    proposed.criteria.forEach(row => criterion({ ...row, score: 0, levels: "" }));
+    proposed.criteria.forEach(row => criterion({ levels: "", ...row, score: 0 }));
     total();
     resetImport();
     $("#rubricImportStatus").textContent = "Criteria replaced locally. Complete performance levels and save when ready.";

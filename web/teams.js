@@ -312,7 +312,7 @@ async function detail(id) {
             "Share a resource",
             items.map((f) => [f.id, f.title + " · " + f.kind]),
           ) +
-            "<small>Everyone on this team can copy the latest version. Withdrawing it does not remove saved copies.</small>",
+            "<small>Everyone on this team can copy the latest version, including lab notes and recorded runs. To share inputs alone, choose a file created with Save setup. Withdrawing a resource leaves existing copies in place.</small>",
           "Share with team",
         )
       : "") +
