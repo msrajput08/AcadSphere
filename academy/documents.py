@@ -665,3 +665,142 @@ def resolve_slide_choices(slide):
             alt.addprevious(item)
         alt.getparent().remove(alt)
 
+
+
+# The editor can represent these native numbering formats without converting
+# their labels into text. Numbering instances, not paragraph styles, own counts.
+LIST_FORMATS = {
+    "decimal": "1", "upperLetter": "A", "lowerLetter": "a",
+    "upperRoman": "I", "lowerRoman": "i", "bullet": "",
+}
+
+
+def word_lists(doc, warnings):
+    import re
+    from docx.oxml.ns import qn
+
+    def prop(node, name, default=None):
+        child = node.find(qn("w:" + name)) if node is not None else None
+        return child.get(qn("w:val"), default) if child is not None else default
+
+    def index(node, tag, key):
+        return {child.get(qn("w:" + key)): child for child in node.findall(qn("w:" + tag))}
+
+    definitions, instances, counters = {}, {}, {}
+    for rel in doc.part.rels.values():
+        if not rel.is_external and rel.reltype.endswith("/numbering"):
+            root = fromstring(rel.target_part.blob)
+            definitions = {k: index(v, "lvl", "ilvl")
+                           for k, v in index(root, "abstractNum", "abstractNumId").items()}
+            instances = {k: (prop(v, "abstractNumId"), index(v, "lvlOverride", "ilvl"))
+                         for k, v in index(root, "num", "numId").items()}
+            break
+
+    def number(paragraph):
+        style = paragraph.style
+        built_in = re.fullmatch(r"List (Number|Bullet)(?: ([23]))?", style.name)
+        num = paragraph._p.find(qn("w:pPr") + "/" + qn("w:numPr"))
+        if num is None and built_in:
+            return (int(built_in[2] or 1), built_in[1],
+                    "1" if built_in[1] == "Number" else "", 1)
+        if num is None and re.fullmatch(r"Heading [1-6]", style.name):
+            return None
+        # A custom paragraph style can supply the number ID while the
+        # paragraph itself supplies only a nesting level.
+        ident, level = prop(num, "numId"), prop(num, "ilvl")
+        for _ in range(12):
+            if ident is not None or style is None:
+                break
+            inherited = style.element.find(qn("w:pPr") + "/" + qn("w:numPr"))
+            ident = prop(inherited, "numId")
+            if level is None:
+                level = prop(inherited, "ilvl")
+            style = style.base_style
+        if ident in (None, "0"):
+            return None
+        level = level or "0"
+        if not re.fullmatch("[0-8]", level):
+            return None
+        depth = int(level)
+        abstract, overrides = instances.get(ident, (None, {}))
+        definition = definitions.get(abstract, {}).get(level)
+        override = overrides.get(level)
+        specific = override.find(qn("w:lvl")) if override is not None else None
+
+        def setting(name, default):
+            return prop(specific, name, prop(definition, name, default))
+
+        fmt = setting("numFmt", "decimal")
+        if fmt == "none":
+            return None
+        expected = f"%{depth + 1}."
+        if fmt not in LIST_FORMATS or (fmt != "bullet" and setting("lvlText", expected) != expected):
+            warning = "Custom list labels were simplified. Check prefixes and multi-level numbering."
+            if warning not in warnings:
+                warnings.append(warning)
+        first = prop(override, "startOverride", setting("start", "1"))
+        first = int(first) if re.fullmatch(r"[0-9]{1,9}", first) else 1
+        levels = counters.setdefault(ident, {})
+        for child, (_, restart) in list(levels.items()):
+            if child > depth and restart > depth:
+                del levels[child]
+        value = levels.get(depth, (first, None))[0]
+        restart = setting("lvlRestart", str(depth))
+        restart = int(restart) if re.fullmatch("[0-8]", restart) else depth
+        levels[depth] = value + 1, restart
+        return depth + 1, ident, LIST_FORMATS.get(fmt, "1"), value
+
+    return number
+
+
+def word_list_writer(doc):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    root = doc.part.numbering_part.element
+    abstract_id = 1 + max(int(x.get(qn("w:abstractNumId"))) for x in root.findall(qn("w:abstractNum")))
+    num_id = 1 + max(int(x.get(qn("w:numId"))) for x in root.findall(qn("w:num")))
+    types = {v: k for k, v in LIST_FORMATS.items()}
+    templates = {}
+
+    def add(parent, name, **values):
+        child = OxmlElement("w:" + name)
+        for key, value in values.items():
+            child.set(qn("w:" + key), str(value))
+        parent.append(child)
+        return child
+
+    def allocate(node, depth):
+        nonlocal abstract_id, num_id
+        if depth > 9:
+            raise ValueError("Word lists support up to nine nested levels.")
+        kind = node.get("type", "1") if node.name == "ol" else ""
+        fmt = types.get(kind, "decimal")
+        if fmt not in templates:
+            definition = OxmlElement("w:abstractNum")
+            definition.set(qn("w:abstractNumId"), str(abstract_id))
+            root.insert_element_before(definition, "w:num", "w:numIdMacAtCleanup")
+            templates[fmt] = abstract_id
+            abstract_id += 1
+            add(definition, "multiLevelType", val="multilevel")
+            for i in range(9):
+                lvl = add(definition, "lvl", ilvl=i)
+                add(lvl, "start", val=1)
+                add(lvl, "numFmt", val=fmt)
+                add(lvl, "lvlText", val="•" if fmt == "bullet" else f"%{i + 1}.")
+                add(lvl, "lvlJc", val="left")
+                paragraph = add(lvl, "pPr")
+                left = 540 + 360 * i
+                add(add(paragraph, "tabs"), "tab", val="num", pos=left)
+                add(paragraph, "ind", left=left, hanging=360)
+        raw = node.get("start", "1")
+        first = int(raw) if raw.isascii() and raw.isdecimal() and len(raw) <= 9 else 1
+        instance = OxmlElement("w:num")
+        instance.set(qn("w:numId"), str(num_id))
+        root.insert_element_before(instance, "w:numIdMacAtCleanup")
+        add(instance, "abstractNumId", val=templates[fmt])
+        add(add(instance, "lvlOverride", ilvl=depth-1), "startOverride", val=first)
+        num_id += 1
+        return num_id - 1
+
+    return allocate

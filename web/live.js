@@ -63,6 +63,41 @@ function preservesEdits(transaction, pending, remoteCount) {
   }
   return true;
 }
+// A checkpoint has no step maps. Only transfer local edits when the same
+// top-level text blocks still exist, in order, and each changed on one side.
+// Recreate pending steps against the server document so subsequent peers
+// receive the local edits without replaying the server's previous changes.
+function checkpointState(state, base, remote) {
+  const local = state.doc;
+  const next = EditorState.create({ doc: remote, plugins: state.plugins });
+  if (local.eq(base)) return next;
+  if (base.childCount !== local.childCount || base.childCount !== remote.childCount)
+    return null;
+  const edits = [];
+  let offset = 0;
+  for (let i = 0; i < base.childCount; i++) {
+    const before = base.child(i), ours = local.child(i), theirs = remote.child(i);
+    const changedHere = !before.eq(ours);
+    const changedThere = !before.eq(theirs);
+    if (changedHere && changedThere) return null;
+    if (changedHere || changedThere) {
+      if (!before.isTextblock || !before.sameMarkup(ours) || !before.sameMarkup(theirs))
+        return null;
+      if (changedHere) edits.push({offset, end:offset + theirs.nodeSize, ours});
+    }
+    offset += theirs.nodeSize;
+  }
+  if (!edits.length || edits.length > 3000) return null;
+  const tr = next.tr;
+  for (const {offset, end, ours} of edits.reverse()) tr.replaceWith(offset, end, ours);
+  tr.doc.check();
+  const result = next.apply(tr);
+  const pending = sendableSteps(result);
+  if (!result.doc.eq(tr.doc) || pending?.steps.length !== edits.length ||
+      JSON.stringify(pending.steps).length > 4500000) return null;
+  return result;
+}
+
 export function connect(
   ed,
   file,
@@ -96,6 +131,7 @@ export function connect(
     closed = true;
     clearInterval(timer);
     window.removeEventListener("online", resume);
+    document.removeEventListener("visibilitychange", visible);
     // Tiptap appends a suffix to string names. Supply the actual keys so a
     // revoked or rotated session cannot leave stale cursors or collab state.
     ed.unregisterPlugin([plugin.spec.key, key]);
@@ -175,18 +211,14 @@ export function connect(
           const next = readCheckpoint(data.checkpoint);
           next.check();
           if (!next.eq(confirmed)) {
-            if (sendableSteps(ed.state) || !ed.state.doc.eq(confirmed)) {
+            const state = checkpointState(ed.state, confirmed, next);
+            if (!state) {
               stop(
                 "Both drafts changed while disconnected. Your draft is preserved here.",
               );
               return;
             }
-            // Do not represent a checkpoint as a new local edit. Drop the
-            // stale undo stack so Undo cannot replace another writer's work.
-            const state = EditorState.create({
-              doc: next,
-              plugins: ed.state.plugins,
-            });
+            // The fresh undo stack contains only recovered local changes.
             onRemote(() => ed.view.updateState(state));
             lastPeers = "";
           }
@@ -303,7 +335,11 @@ export function connect(
         if (!closed) onStatus(false);
       });
   }
+  function visible() {
+    if (!document.hidden) resume();
+  }
   window.addEventListener("online", resume);
+  document.addEventListener("visibilitychange", visible);
   const timer = setInterval(() => {
     if (!document.hidden) resume();
   }, 750);

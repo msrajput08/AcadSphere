@@ -128,7 +128,7 @@ function exportsUI() {
       "<h1>" +
       e(name) +
       "</h1><h2>Objective</h2><p></p><h2>Method</h2><p>" +
-      e(data.method || model?.formula || "User-provided inputs") +
+      e([data.method || model?.formula || "User-provided inputs", data.equation].filter(Boolean).join(" · ")) +
       "</p>" +
       (labEquation.has(slug) ? '<div data-type="block-math" data-latex="' + e(labEquation.get(slug)) + '"></div>' : "") +
       "<p>" +
@@ -185,7 +185,9 @@ function draw() {
     plot.innerHTML = data.visual
       ? illustration(data, index, false)
       : chart(f.rows, data.labels, data.frames ? 0 : index, data.bars);
-    $("#stats").innerHTML = stats(data.stats);
+    $("#stats").innerHTML = stats(data.stats) + (data.guidance
+      ? '<p>' + e(data.guidance) + '</p>' + (data.equation ? '<small>' + e(data.equation) + '</small>' : "")
+      : "");
     drawn = data;
   }
   if (!data.frames && !data.visual && !data.bars) {

@@ -17,14 +17,16 @@ const cell = (v) =>
   Number.isFinite(v) ||
   v == null ||
   typeof v === "boolean";
-const validInputs = (values, model) =>
-  Array.isArray(values) &&
-  values.length === model.params.length &&
-  values.every(
-    (v, i) =>
-      typeof v === typeof model.params[i].val &&
-      (typeof v === "string" ? v.length <= 350 : Number.isFinite(v)),
-  );
+function validInputs(values, model) {
+  model.upgradeInputs?.(values);
+  return Array.isArray(values) &&
+    values.length === model.params.length &&
+    values.every(
+      (v, i) =>
+        typeof v === typeof model.params[i].val &&
+        (typeof v === "string" ? v.length <= 350 : Number.isFinite(v)),
+    );
+}
 
 function validRuns(list, model) {
   if (

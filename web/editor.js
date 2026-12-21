@@ -1171,6 +1171,7 @@ function insertMenu() {
     "Review changes",
     "Toggle first-row headers",
     "Insert or edit graph",
+    "List numbering",
   ];
   modal(
     "Insert and edit",
@@ -1186,6 +1187,33 @@ function insertMenu() {
     on(b, () => {
       dialog.close();
       const cmd = () => editor.chain().focus();
+      if (i === 27) {
+        const { $from } = editor.state.selection;
+        let depth = $from.depth;
+        while (depth > 0 && !["orderedList", "bulletList"].includes($from.node(depth).type.name))
+          depth--;
+        if (!depth || $from.node(depth).type.name !== "orderedList")
+          return toast("Place the cursor in a numbered list first.");
+        const pos = $from.before(depth), list = $from.node(depth);
+        return ask(
+          "List numbering",
+          select("marker", "Style", [
+            ["1", "1, 2, 3"], ["a", "a, b, c"], ["A", "A, B, C"],
+            ["i", "i, ii, iii"], ["I", "I, II, III"],
+          ], list.attrs.type || "1") +
+          field("first", "Start at", list.attrs.start ?? 1, "number",
+            'required min="0" max="999999999" step="1"') +
+          '<small>Use 3 for C or III. This changes only the current list.</small>',
+          ({marker, first}) => {
+            if (!editor.isEditable || lostAccess || editor.state.doc.nodeAt(pos) !== list)
+              throw Error("This list changed. Open numbering again.");
+            editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, {
+              ...list.attrs, type: marker === "1" ? null : marker, start: Number(first),
+            }));
+            editor.commands.focus();
+          }, "Apply numbering",
+        );
+      }
       if (i === 26)
         return import("./illustrations.js").then(({ graphDialog }) =>
           graphDialog(editor, insertCaptioned),

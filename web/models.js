@@ -608,19 +608,68 @@ add(
   },
 );
 category = "Astronomy";
-curve(
+add(
   "orbital-motion",
   "Kepler Orbit Calculator",
-  [p("Star mass (solar)", 1, 0.1, 10), p("Semi-major axis (AU)", 1, 0.2, 40)],
+  [
+    p("Star mass (solar)", 1, 0.1, 10),
+    p("Semi-major axis (AU)", 1, 0.2, 40),
+    {name:"View", val:0, choices:["Compare periods", "Trace one orbit"]},
+    p("Eccentricity", 0.35, 0, 0.9, 0.01),
+  ],
   "P² ≈ a³/M",
   "Compare two-body orbits with negligible planet mass. Use astronomical units, solar masses and years.",
-  "Period (years)",
-  (_, a) => a,
-  (x, M) => sqrt(x ** 3 / M),
-  undefined,
-  "Axis (AU)",
-  0.1,
+  (mass, axis, view = 0, eccentricity = 0.35) => {
+    if (![mass,axis,eccentricity].every(Number.isFinite) || mass < 0.1 || mass > 10 ||
+        axis < 0.2 || axis > 40 || eccentricity < 0 || eccentricity > 0.9 || ![0,1].includes(view))
+      throw Error("Check the mass, semi-major axis and eccentricity.");
+    const period = sqrt(axis ** 3 / mass);
+    const stats = {
+      Period: fmt(period) + " yr",
+      Periapsis: fmt(axis * (1 - eccentricity)) + " AU",
+      Apoapsis: fmt(axis * (1 + eccentricity)) + " AU",
+    };
+    if (!view) return {
+      rows: points(0.1, axis, x => sqrt(x ** 3 / mass)),
+      labels: ["Axis (AU)", "Period (years)"],
+      stats: {...stats, "Final value": fmt(period)},
+      guidance: "Keep the axis fixed and change eccentricity. The closest and farthest distances change, but the period stays the same. Choose Trace one orbit to see why the speed varies.",
+    };
+    // Sample in equal time intervals. E is the eccentric anomaly, not the
+    // planet's polar angle. A bracketed solve remains stable near periapsis.
+    const b = axis * sqrt(1 - eccentricity ** 2);
+    const rows = [];
+    for (let step = 0; step <= 240; step++) {
+      const mean = 2 * pi * step / 240;
+      let left = 0, right = 2 * pi;
+      for (let k = 0; k < 54; k++) {
+        const mid = (left + right) / 2;
+        if (mid - eccentricity * sin(mid) < mean) left = mid;
+        else right = mid;
+      }
+      const E = (left + right) / 2;
+      const x = axis * (cos(E) - eccentricity), y = b * sin(E);
+      const rate = (2 * pi / period) / (1 - eccentricity * cos(E));
+      const vx = -axis * sin(E) * rate, vy = b * cos(E) * rate;
+      rows.push([period * step / 240, Math.hypot(x,y), x, y, vx, vy,
+        Math.hypot(vx,vy), axis * b * (E - eccentricity * sin(E)) / 2]);
+    }
+    return {
+      rows, visual: "kepler", axis, eccentricity,
+      labels: ["Time (yr)", "Distance (AU)", "x (AU)", "y (AU)", "vx (AU/yr)", "vy (AU/yr)", "Speed (AU/yr)", "Swept area (AU²)"],
+      stats: {...stats, "Maximum speed":fmt(rows[0][6]) + " AU/yr",
+        "Minimum speed":fmt(rows[120][6]) + " AU/yr", "Area per sector":fmt(pi * axis * b / 12) + " AU²"},
+      equation: "E − e sin E = 2πt/P. The star is at a focus. Distance r = a(1 − e cos E).",
+      guidance: eccentricity === 0
+        ? "The star is at the centre of this circular orbit. Speed is constant. Increase eccentricity to compare the two shaded sectors."
+        : "Both shaded sectors take one twelfth of a period. Near the star, the planet travels faster and covers a longer arc in the same time. Compare the swept area at steps 21 and 141 with steps 1 and 121.",
+    };
+  },
 );
+// Two-control notebooks used the period comparison before the orbit view existed.
+models["orbital-motion"].upgradeInputs = values => {
+  if (Array.isArray(values) && values.length === 2) values.push(0, 0.35);
+};
 curve(
   "moon-phases",
   "Moon Phase Simulator",

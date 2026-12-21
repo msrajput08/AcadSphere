@@ -48,6 +48,32 @@ export function illustration(d, i, exporting) {
   let s = "",
     alt = "";
   const [u, v] = d.frames ? d.frames[i].rows[0] : d.rows[i];
+  if (d.visual === "kepler") {
+    const scale = 115 / d.axis;
+    const focus = 153 + 115 * d.eccentricity;
+    const point = row => [focus + scale * row[2], 143 - scale * row[3]];
+    const [x,y] = point(d.rows[i]);
+    alt = "Planet at year " + fmt(u) + ", distance " + fmt(v) + " AU, speed " +
+      fmt(d.rows[i][6]) + " AU per year. Two equal-time orbital sectors have the same area.";
+    for (const start of [0,120]) {
+      const arc = d.rows.slice(start, start + 21).map(row => point(row).join(",")).join(" ");
+      s += '<polygon points="' + focus + ',143 ' + arc + '" fill="' + accent +
+        '" fill-opacity="0.19" stroke="' + accent + '" stroke-width="1"/>';
+    }
+    s += '<ellipse cx="153" cy="143" rx="115" ry="' +
+      115 * Math.sqrt(1 - d.eccentricity ** 2) + '" fill="none" stroke="' + ink + '" stroke-width="1.6"/>';
+    s += line(focus,143,x,y,accent,1.8) + dot(focus,143,6,"#d98a0b",ink) + dot(x,y,5,accent);
+    s += label(304,43,"One orbit","start",17) +
+      label(304,72,fmt(u) + " years","start",15) +
+      label(304,95,fmt(v) + " AU from star","start",15) +
+      label(304,118,fmt(d.rows[i][6]) + " AU/yr","start",15) +
+      line(304,139,532,139,grid) +
+      label(304,166,"Equal time, equal area","start",15) +
+      label(304,189,"Each shaded sector takes","start") +
+      label(304,208,"1/12 of the orbital period.","start") +
+      dot(310,245,5,"#d98a0b",ink) + label(323,250,"Star","start") +
+      dot(409,245,5,accent) + label(422,250,"Planet","start");
+  }
   if (d.visual === "nbody") {
     const count = d.bodies.length, extent = Math.max(1, ...d.rows.flatMap(row => row.slice(1, 1+2*count).map(Math.abs)));
     const x = v => 280 + 118*v/extent, y = v => 144 - 118*v/extent;

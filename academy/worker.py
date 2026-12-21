@@ -13,6 +13,8 @@ from documents import (
     resolve_slide_choices,
     native_math,
     read_math,
+    word_lists,
+    word_list_writer,
 )
 
 resource.setrlimit(resource.RLIMIT_AS, (1024**3, 1024**3))
@@ -56,6 +58,7 @@ def clean(html):
             "th": {"rowspan", "colspan"},
             "td": {"rowspan", "colspan"},
             "a": {"href"},
+            "ol": {"start", "type"},
         },
         attribute_filter=lambda tag, k, v: (
             (
@@ -391,46 +394,51 @@ def unpack(ext, data, language="eng"):
             if depth > 4 or table_count > 100 or table_cells > 12000:
                 raise ValueError("Document table nesting or size exceeds the conversion limit.")
 
-            def read_cell(cell):
-                return "".join(
-                    read_paragraph(part)
-                    if hasattr(part, "_p")
-                    else read_table(part, depth + 1)
-                    for part in cell.iter_inner_content()
-                )
+            return office_table(
+                table, render_cell=lambda cell: read_blocks(cell, depth + 1)
+            )
 
-            return office_table(table, render_cell=read_cell)
+        number = word_lists(doc, warnings)
 
-        # Preserve list structure for the built-in Word paragraph styles.
-        # Custom numbering definitions still need review.
-        opened = []
+        def read_blocks(container, depth):
+            opened, blocks = [], []
 
-        def close_to(level):
-            while len(opened) > level:
-                out.append("</li></" + opened.pop() + ">")
+            def close_to(level):
+                while len(opened) > level:
+                    blocks.append("</li></" + opened.pop()[0] + ">")
 
-        for part in doc.iter_inner_content():
-            if isinstance(part, Table):
-                close_to(0)
-                out.append(read_table(part))
-                continue
-            style = re.fullmatch(r"List (Number|Bullet)(?: ([23]))?", part.style.name)
-            if not style:
-                close_to(0)
-                out.append(read_paragraph(part))
-                continue
-            tag = "ol" if style[1] == "Number" else "ul"
-            level = min(int(style[2] or 1), len(opened) + 1)
-            close_to(level)
-            if len(opened) == level and opened[-1] != tag:
-                close_to(level - 1)
-            if len(opened) < level:
-                opened.append(tag)
-                out.append("<" + tag + ">")
-            else:
-                out.append("</li>")
-            out.append("<li>" + read_paragraph(part))
-        close_to(0)
+            for part in container.iter_inner_content():
+                if isinstance(part, Table):
+                    close_to(0)
+                    blocks.append(read_table(part, depth))
+                    continue
+                info = number(part)
+                if not info:
+                    continuation = re.fullmatch(r"List Continue(?: ([23]))?", part.style.name)
+                    close_to(int(continuation[1] or 1) if continuation else 0)
+                    blocks.append(read_paragraph(part))
+                    continue
+                level, ident, kind, value = info
+                tag = "ol" if kind else "ul"
+                # Word allows a list to begin below level zero. The editor
+                # requires each nested list to have a real parent item.
+                level = min(level, len(opened) + 1)
+                close_to(level)
+                signature = tag, ident, kind
+                if len(opened) == level and opened[-1] != signature:
+                    close_to(level - 1)
+                if len(opened) < level:
+                    opened.append(signature)
+                    start = f' start="{value}"' if kind and value != 1 else ""
+                    marker = f' type="{kind}"' if kind and kind != "1" else ""
+                    blocks.append(f"<{tag}{start}{marker}>")
+                else:
+                    blocks.append("</li>")
+                blocks.append("<li>" + read_paragraph(part))
+            close_to(0)
+            return "".join(blocks)
+
+        out.append(read_blocks(doc, 1))
         normal = doc.styles["Normal"] if "Normal" in doc.styles else None
         line = normal.paragraph_format.line_spacing if normal is not None else None
         margins = []
@@ -1092,30 +1100,36 @@ def export(d):
                 if align in x.get("style", ""):
                     p.alignment = i
 
-        def write_list(group, depth=1):
-            style = "List Bullet" if group.name == "ul" else "List Number"
-            if depth > 1:
-                style += " " + str(min(depth, 3))
+        allocate_list = word_list_writer(doc)
+
+        def write_list(group, depth=1, paragraph=doc.add_paragraph, in_cell=False):
+            number = allocate_list(group, depth)
+            suffix = " " + str(min(depth, 3)) if depth > 1 else ""
+            style = ("List Bullet" if group.name == "ul" else "List Number") + suffix
             for li in group.find_all("li", recursive=False):
-                # Walk each child once. get_text() on the enclosing item
-                # repeats the descendants and drops equations and note bodies.
-                current = doc.add_paragraph(style=style)
+                current = paragraph()
+                current.style = style
+                props = current._p.get_or_add_pPr().get_or_add_numPr()
+                props.get_or_add_ilvl().val = depth - 1
+                props.get_or_add_numId().val = number
                 for item in list(li.children):
                     if item.name in ("ol", "ul"):
-                        write_list(item, depth + 1)
+                        write_list(item, depth + 1, paragraph, in_cell)
                         current = None
                         continue
                     if not item.name and not str(item).strip() and current is None:
                         continue
                     if current is None:
-                        current = doc.add_paragraph()
+                        current = paragraph()
+                        current.style = "List Continue" + suffix
                     if item.name == "p":
-                        write_text(current, item)
+                        write_text(current, item, in_cell=in_cell)
+                        mark(current, item)
                         current = None
                     else:
                         wrapper = s.new_tag("span")
                         wrapper.append(item)
-                        write_text(current, wrapper)
+                        write_text(current, wrapper, in_cell=in_cell)
 
         table_count = table_cells = 0
 
@@ -1162,6 +1176,9 @@ def export(d):
                             # Word requires a paragraph as the final cell child.
                             # Reuse it for the next block rather than adding blanks.
                             pending = cell.paragraphs[-1]
+                        elif block.name in ("ol", "ul"):
+                            flush()
+                            write_list(block, paragraph=paragraph, in_cell=True)
                         elif block.name and block.has_attr("data-latex"):
                             flush()
                             equation(paragraph(), block["data-latex"])
