@@ -29,6 +29,7 @@ import {
   take,
   transfer,
   files,
+  openFile,
   api,
   form,
   field,
@@ -1189,8 +1190,12 @@ async function rubric() {
   });
 }
 const pct = (s) => s.scores.reduce((a, b) => a + b, 0);
-const latest = (t) =>
-  t.submissions.filter((s, i, a) => i === a.findIndex((x) => x.uid === s.uid));
+const latest = t => {
+  const attempts = new Map();
+  for (const s of t.submissions)
+    if ((attempts.get(s.uid)?.attempt || 0) < s.attempt) attempts.set(s.uid, s);
+  return [...attempts.values()];
+};
 const date = (d) => new Date(d).toLocaleString();
 function taskMarkup(c, t) {
   let teacher = c.owner,
@@ -1213,7 +1218,7 @@ function taskMarkup(c, t) {
     e(t.instructions) +
     '</p><div class="actions">' +
     (catalog.some((x) => x.type === "lab" && x.path === t.simulation)
-      ? '<a href="' + e(t.simulation) + '">Open simulation</a>'
+      ? '<a href="' + e(t.simulation) + '"' + (teacher ? "" : ' data-lab="' + e(t.id) + '"') + '>Open simulation</a>'
       : "") +
     (t.resource
       ? '<button data-resource="' + t.id + '">Reference material</button>'
@@ -1221,8 +1226,10 @@ function taskMarkup(c, t) {
     (teacher
       ? t.published
         ? '<button data-link="' + e(t.id) + '">Assignment link</button>'
-        : '<button data-publish="' + t.id + '">Publish</button>'
-      : '<button data-submit="' + t.id + '">Check or submit work</button>') +
+        : '<button data-publish="' + t.id + '">Publish</button><button data-edit-task="' + t.id + '">Edit draft</button>'
+      : '<button data-submit="' + t.id + '">Check or submit work</button>' +
+        (submissions.length ? "" : '<button data-write="' + t.id + '">Start report</button>')) +
+    (teacher ? '<button data-reuse="' + t.id + '">Duplicate assignment</button>' : "") +
     "</div>" +
     "<details><summary>Rubric · " +
     possible +
@@ -1258,7 +1265,11 @@ function taskMarkup(c, t) {
           s.id +
           '">' +
           (teacher ? "Review" : "View") +
-          "</button></div><small>" +
+          "</button></div>" +
+          (teacher ? '<small class="chip" data-draft-for="' + s.id + '"' +
+            (s.hasDraft ? "" : " hidden") + '>Private feedback draft</small> ' :
+            (s.sourceRevision ? '<small>Submitted v' + s.sourceRevision + ' · </small>' : "")) +
+          "<small>" +
           date(s.created) +
           (Date.parse(s.created) > Date.parse(t.due) ? " · Late" : "") +
           " · " +
@@ -1418,22 +1429,28 @@ async function classroom() {
           });
         });
     });
-    bind("task", c.id, () => {
+    const assignmentForm = (original = null, duplicate = false) => {
+      const edit = original && !duplicate;
+      const localTime = date => {
+        const dt = new Date(date);
+        return new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      };
       const list = (kind) =>
         docs.filter((f) => f.kind === kind).map((f) => [f.id, f.title]);
       modal(
-        "New assignment",
+        edit ? "Edit draft" : duplicate ? "Duplicate assignment" : "New assignment",
         form(
           "assignment",
-          field("title", "Assignment title", prepared?.title || "", "text", "required") +
-            field("instructions", "Instructions", "", "area", 'required maxlength="12000"') +
+          (duplicate ? "<p>Choose a new due date. No submissions, grades or feedback will be copied.</p>" : "") +
+          field("title", "Assignment title", original ? (original.title + (duplicate ? " (copy)" : "")).slice(0,200) : prepared?.title || "", "text", 'required maxlength="200"') +
+            field("instructions", "Instructions", original?.instructions || "", "area", 'required maxlength="12000"') +
             '<details id="teacherSuggestions"><summary>Find requirements in these instructions</summary>' +
             '<p class="hint">Select suggestions to fill submission requirements. Set the deadline and grading rubric separately.</p>' +
             '<small role="status" id="suggestionStatus"></small><div class="stack" id="suggestedRules"></div></details>' +
             field(
               "due",
               "Due in your local time",
-              "",
+              edit ? localTime(original.due) : "",
               "datetime-local",
               "required",
             ) +
@@ -1442,18 +1459,20 @@ async function classroom() {
               ...catalog
                 .filter((x) => x.type === "lab")
                 .map((x) => [x.path, x.title]),
-            ]) +
+            ], original?.simulation) +
             select("resource", "Share a copy of a document", [
+              ...(original?.resource ? [["keep","Keep the attached class copy"]] : []),
               ["", "None"],
               ...list("document"),
             ]) +
             '<div id="classCopy" class="stack" hidden aria-live="polite"></div>' +
             select("rubric", "Assessment rubric", [
+              ...(original ? [["keep","Keep existing rubric"]] : []),
               ["", "Evidence · 10 marks"],
               ...list("rubric"),
             ]) +
             '<a href="/tools/academic-rubric-calculator/">Build a reusable rubric</a><details><summary>Submission requirements</summary>' +
-            rules() +
+            rules(original?.rules) +
             '</details><label><input name="published" type="checkbox"> Publish to class now</label>',
           "Save assignment",
         ),
@@ -1488,13 +1507,14 @@ async function classroom() {
       const showCopy = async () => {
         const selected = chosen(),
           token = ++generation;
-        saveAssignment.disabled = !!selected;
-        preview.hidden = !selected;
+        const keep = material.value === "keep";
+        saveAssignment.disabled = !!selected || keep;
+        preview.hidden = !selected && !keep;
         preview.replaceChildren();
-        if (!selected) return;
+        if (!selected && !keep) return;
         preview.textContent = "Preparing a read-only copy…";
         try {
-          const copy = await classes("preview_material", {
+          const copy = keep ? await classes("resource", {task:original.id}) : await classes("preview_material", {
             course: c.id,
             resource: selected.id,
             revision: selected.revision,
@@ -1505,8 +1525,8 @@ async function classroom() {
           await renderMaterial(article, copy);
           if (!assignment.isConnected || token !== generation) return;
           preview.innerHTML =
-            "<small>Student view · version " +
-            e(selected.revision) +
+            "<small>Student view · " +
+            (keep ? "saved attachment" : "version " + e(selected.revision)) +
             ". This snapshot includes the text, links and images shown here. Later edits stay in your original.</small>";
           preview.append(article);
           saveAssignment.disabled = false;
@@ -1518,7 +1538,8 @@ async function classroom() {
         }
       };
       material.onchange = showCopy;
-      if (prepared) {
+      if (original?.resource) showCopy();
+      else if (prepared && !original) {
         material.value = prepared.id;
         showCopy();
       }
@@ -1539,10 +1560,14 @@ async function classroom() {
           pageBounds(rules);
           sectionRules(rules.sectionLimits);
           questionGroups(rules.questionPlan, rules.questions);
-          let criteria = rubric
+          if (+rules.min > +rules.max) throw Error("Minimum words cannot exceed the maximum.");
+          let criteria = rubric === "keep" ? original.rubric : rubric
             ? (await files("get", { id: rubric })).body.rubric
             : starter;
-          await refresh("task", {
+          await refresh(edit ? "edit_task" : "task", {
+            task: edit ? original.id : undefined,
+            copyFrom: duplicate ? original.id : undefined,
+            version: original?.version,
             title,
             instructions,
             simulation,
@@ -1556,14 +1581,25 @@ async function classroom() {
               levels,
               bands,
             })),
-            due: new Date(due).toISOString(),
+            due: edit && due === localTime(original.due) ? original.due : new Date(due).toISOString(),
             published: !!published,
             rules,
           });
         },
       );
-    });
+    };
+    bind("task", c.id, () => assignmentForm());
     for (let t of c.tasks) {
+      bind("edit-task", t.id, () => assignmentForm(t));
+      bind("reuse", t.id, () => assignmentForm(t, true));
+      bind("lab", t.id, ev => {
+        if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+        ev.preventDefault();
+        location.assign(t.simulation + "?assignment=" + t.id);
+      });
+      bind("write", t.id, () => {
+        location.assign("/tools/academic-report-maker/?assignment=" + t.id);
+      });
       bind("link", t.id, () => {
         const path = location.origin + "/classes/#assignment-" + t.id;
         modal(
@@ -1583,7 +1619,7 @@ async function classroom() {
           }
         });
       });
-      bind("publish", t.id, () => refresh("publish", { task: t.id }));
+      bind("publish", t.id, () => refresh("publish", { task: t.id, version: t.version }));
       bind("resource", t.id, async () => {
         const data = await classes("resource", {task:t.id});
         modal("Reference material", '<article id="readMaterial" class="reading"></article>');
@@ -1791,133 +1827,98 @@ async function classroom() {
           });
       });
       bind("submit", t.id, () => {
-        let list = docs.filter((f) => f.kind === "document");
+        const list = docs.filter(f => f.kind === "document");
+        const latest = t.submissions[0];
+        const fresh = query.get("work") && location.hash === "#assignment-" + t.id ? query.get("work") : "";
+        const write = "/tools/academic-report-maker/?assignment=" + t.id;
         if (!list.length)
-          return modal(
-            "Create a document first",
-            '<a href="/tools/academic-report-maker/">Write and save a report</a>',
-          );
-        modal(
-          "Review submission",
-          form(
-            "submitForm",
-            select(
-              "file",
-              "Submit a snapshot of",
-              list.map((f) => [f.id, f.title]),
-            ) +
-              '<button type="button" id="preflight">Check requirements</button><div id="findings"></div>',
-            "Submit to teacher",
-          ),
+          return modal("Create a document first", '<a href="' + write + '">Write and save a report</a>');
+        const canSubmit = !latest || latest.status === "revision";
+        const preferred = list.find(f => f.id === fresh) || list.find(f => f.id === latest?.source) || list[0];
+        modal("Review submission",
+          form("submitForm",
+            select("file", "Submit a snapshot of", list.map(f => [f.id, f.title]), preferred.id) +
+            '<small id="fileState" role="status"></small><a id="openAssignmentFile">Edit this file</a>' +
+            (!canSubmit ? "<p>Your latest work is already with your teacher. You can still check a file or ask for a revision.</p>" : "") +
+            '<button type="button" id="preflight">Check requirements</button><div id="findings"></div>',
+            latest ? "Submit revision" : "Submit to teacher")
         );
-        const selection = $("#submitForm [name=file]");
-        const review = $("#findings");
-        let request = 0;
-        on(
-          selection,
-          () => {
-            request++;
-            review.textContent =
-              "Selected file changed. Check its requirements before submission.";
-          },
-          "change",
-        );
-        on("#preflight", async () => {
-          const id = selection.value,
-            current = ++request;
+        const selection = $("#submitForm [name=file]"), review = $("#findings"),
+          send = $("#submitForm button.primary"), check = $("#preflight");
+        let request = 0, version, receipt;
+        function choose() {
+          request++;
+          const file = list.find(f => f.id === selection.value);
+          version = file.revision;
+          receipt = crypto.randomUUID();
+          $("#openAssignmentFile").href = openFile(file) + "&assignment=" + t.id;
+          $("#fileState").textContent = "Saved version " + version + " · " + date(file.updated) +
+            ". Later edits do not change a submitted copy.";
+          send.disabled = !canSubmit;
+          send.hidden = !canSubmit;
+          review.textContent = "";
+        }
+        choose();
+        on(selection, choose, "change");
+        on(check, async () => {
+          const id = selection.value, current = ++request;
+          send.disabled = true;
           review.textContent = "Checking the selected file…";
-          const record = await files("get", { id }).catch((error) => {
-            if (request === current) review.textContent = error.message;
-            return null;
-          });
-          if (
-            !record ||
-            current !== request ||
-            selection.value !== id ||
-            !review.isConnected
-          )
-            return;
-          renderReview(review, record.body, { ...t.rules, deadline: t.due, deadlineTitle: t.title }, undefined, t.rubric);
+          try {
+            const record = await files("get", { id });
+            if (current !== request || !review.isConnected) return;
+            if (record.revision !== version) receipt = crypto.randomUUID();
+            version = record.revision;
+            renderReview(review, record.body, { ...t.rules, deadline: t.due, deadlineTitle: t.title }, undefined, t.rubric);
+            $("#fileState").textContent = "Checked version " + version + " · " + date(record.updated) +
+              ". Only this version can be submitted.";
+            send.disabled = !canSubmit;
+          } catch (err) {
+            if (current === request) review.textContent = err.message;
+          }
         });
-        submit("#submitForm", (d) => refresh("submit", { ...d, task: t.id }));
+        submit("#submitForm", async ({file}) => {
+          if (!canSubmit || !version) return;
+          selection.disabled = check.disabled = true;
+          try {
+            const result = await classes("submit", { file, task:t.id, revision:version, receipt,
+              previous:latest?.attempt || 0 });
+            dialog.close();
+            history.replaceState(null, "", "/classes/#assignment-" + t.id);
+            query.delete("work");
+            toast("Submitted · attempt " + result.attempt + " · " + date(result.created));
+            await classroom();
+          } finally { selection.disabled = check.disabled = false; }
+        });
+        if (fresh && preferred.id === fresh) check.click();
       });
       for (let s of t.submissions)
         bind("read", s.id, async () => {
-          let body = await classes("read", { id: s.id });
-          modal(
-            s.student + " · " + body.title,
-            '<article class="reading scroll">' +
-              clean(body.html) +
-              "</article><details><summary>Requirement checks</summary>" +
-              '<div id="submissionFindings"></div>' +
-              "</details>" +
-              (c.owner
-                ? form(
-                    "grade",
-                    t.rubric
-                      .map(
-                        (x, i) =>
-                          field(
-                            "score" + i,
-                            x.label + " / " + x.max,
-                            s.scores[i] ?? "",
-                            "number",
-                            'required min="0" step="' +
-                              (x.bands ? "1" : ".01") +
-                              '" max="' +
-                              x.max +
-                              '"',
-                          ) +
-                          "<small>" +
-                          e(x.levels) +
-                          '</small><output id="gradeLevel' +
-                          i +
-                          '" aria-live="polite">' +
-                          e(achievement(x, s.scores[i])) +
-                          "</output>",
-                      )
-                      .join("") +
-                      field(
-                        "feedback",
-                        "Feedback",
-                        s.feedback,
-                        "area",
-                        "required",
-                      ) +
-                      '<label><input name="revision" type="checkbox"> Request a revision</label>',
-                    "Return feedback",
-                  )
-                : table(
-                    ["Criterion", "Mark", "Level"],
-                    t.rubric.map((x, i) => [
-                      x.label,
-                      s.scores[i] ?? "Pending",
-                      achievement(x, s.scores[i]) || "—",
-                    ]),
-                  )),
-          );
-          renderReview($("#submissionFindings"), body, t.rules, undefined, t.rubric);
-          if (c.owner)
-            t.rubric.forEach((x, i) =>
-              on(
-                '[name="score' + i + '"]',
-                (ev) => {
-                  $("#gradeLevel" + i).textContent = achievement(
-                    x,
-                    ev.target.valueAsNumber,
-                  );
-                },
-                "input",
-              ),
-            );
-          submit("#grade", (d) =>
-            refresh("grade", {
-              id: s.id,
-              scores: t.rubric.map((_, i) => +d["score" + i]),
-              feedback: d.feedback,
-              revision: !!d.revision,
-            }),
-          );
+          const [data, marking] = await Promise.all([classes("review", {id:s.id}), import("./marking.js")]);
+          modal(s.student + " · " + data.body.title,
+            '<article class="reading scroll" id="submittedText"></article>' +
+            '<details><summary>Requirement checks</summary><div id="submissionFindings"></div></details>' +
+            marking.reviewPanel(t, data, c.owner));
+          marking.bindReview(t, data, clean, async () => {
+            const panel = section.querySelector(".classGradebook[open]");
+            const search = panel?.querySelector("[data-find-student]").value;
+            const filter = panel?.querySelector("[data-grade-status]").value;
+            await classroom();
+            if (panel) {
+              const next = document.querySelector('[data-roster="' + c.id + '"]');
+              if (!next) return;
+              next.querySelector("[data-find-student]").value = search;
+              next.querySelector("[data-grade-status]").value = filter;
+              next.open = true;
+              next.scrollIntoView({block:"start"});
+            }
+          }, () => {
+            if (s.hasDraft) return;
+            s.hasDraft = true;
+            section.querySelector(".classGradebook")?.dispatchEvent(new Event("draftsaved"));
+          });
+          renderReview($("#submissionFindings"), data.body, t.rules, undefined, t.rubric);
+          await renderMaterial($("#submittedText"), data.body);
         });
     }
   }
@@ -1926,6 +1927,11 @@ async function classroom() {
     if (target) {
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: "start" });
+      if (query.has("work") && docs.some(f => f.id === query.get("work") && f.kind === "document")) {
+        target.querySelector("[data-submit]")?.click();
+        query.delete("work");
+        history.replaceState(null, "", location.pathname + location.hash);
+      }
     } else {
       $("#groups").insertAdjacentHTML(
         "afterbegin",

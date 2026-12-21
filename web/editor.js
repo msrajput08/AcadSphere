@@ -91,6 +91,7 @@ const clean = (html) =>
   });
 let slides = page.type === "slides";
 const shared = page.path === "/shared/";
+let assignment;
 let editor,
   file,
   active = 0,
@@ -571,7 +572,7 @@ let live,
 let rescueKey,
   writingRescue = false;
 function saveRescue() {
-  if (!rescueKey || !dirty || merging || writingRescue) return;
+  if (!rescueKey || (!dirty && !busy) || merging || writingRescue) return;
   writingRescue = true;
   try {
     sessionStorage.setItem(
@@ -636,7 +637,7 @@ function offerRescue() {
       const saveButton = panel.querySelector("#rescue"),
         discard = panel.querySelector("#forgetDraft");
       on(discard, () => {
-        if (window.confirm("Discard this unsynced draft? The shared file will stay unchanged.")) clear();
+        if (window.confirm("Discard this unsynced draft? The saved file will stay unchanged.")) clear();
       });
       on(saveButton, async () => {
         saveButton.disabled = discard.disabled = true;
@@ -861,6 +862,8 @@ async function save(force = false) {
     toast("Saved on this device. Sign in for version history.");
     return;
   }
+  // Protect an in-flight save until the server acknowledges this version.
+  if (file && dirty) saveRescue();
   busy = true;
   dirty = false;
   try {
@@ -882,13 +885,19 @@ async function save(force = false) {
       });
       id = file.id;
       file.access = "owner";
-      history.replaceState(null, "", location.pathname + "?file=" + id);
+      history.replaceState(null, "", location.pathname + "?file=" + id +
+        (assignment ? "&assignment=" + encodeURIComponent(assignment.id) : ""));
+      offerRescue();
       localStorage.removeItem(cacheKey);
     }
-    $("#saved").textContent = "Saved · v" + file.revision;
+    if (!dirty && rescueKey) {
+      try { sessionStorage.removeItem(rescueKey); } catch {}
+    }
+    $("#saved").textContent = dirty ? "Unsaved" : "Saved · v" + file.revision;
   } catch (x) {
     dirty = true;
-    $("#saved").textContent = "Save failed";
+    if (file) saveRescue();
+    $("#saved").textContent = navigator.onLine ? "Save failed" : "Offline · waiting to reconnect";
     throw x;
   } finally {
     busy = false;
@@ -2017,6 +2026,15 @@ export async function start() {
     return;
   }
   cacheKey = "draft-" + (user?.id || "guest") + page.path;
+  if (user && !shared && !slides && query.has("assignment")) {
+    try {
+      assignment = await api("classes", {action:"brief", task:query.get("assignment")});
+      cacheKey += "-task-" + assignment.id;
+    } catch (error) {
+      if (!id) throw error;
+      toast("Assignment unavailable. Your saved document is still editable.");
+    }
+  }
   if (shared) {
     // A second /shared/#… link can be a same-document navigation. Never
     // display or save the old draft under a different sharing capability.
@@ -2043,13 +2061,25 @@ export async function start() {
       : ["template", "document"].includes(file.kind))
   )
     throw Error("Use the matching tool to open this file.");
-  let incoming = take(),
+  let incoming = assignment && !query.has("fromLab") ? null : take(),
     cached =
       !file && !query.has("new")
         ? JSON.parse(localStorage[cacheKey] || "null")
         : null;
+  if (assignment && incoming) {
+    if (incoming.assignment !== assignment.id) incoming = null;
+    else incoming.rules = assignment.rules;
+  }
   let doc =
     file || (incoming ? { body: incoming, title: incoming.title } : cached);
+  if (!doc && assignment) {
+    const headings = String(assignment.rules.headings || "").split(/\r?\n/).map(v => v.trim()).filter(Boolean);
+    doc = { title: assignment.title, body: {
+      html: "<h1>" + e(assignment.title) + "</h1>" +
+        (headings.map(h => "<h2>" + e(h) + "</h2><p></p>").join("") || "<p></p>"),
+      rules: assignment.rules,
+    }};
+  }
   if (!doc)
     doc = {
       title: page.sections ? page.title.replace(" Template", "") : "Untitled",
@@ -2210,6 +2240,33 @@ export async function start() {
   on("#import", loadImport);
   on("#export", exportFile);
   on("#save", () => save(true));
+  if (assignment) {
+    const panel = document.createElement("section");
+    panel.className = "panel assignmentBrief noprint";
+    const previous = assignment.previous;
+    panel.innerHTML = '<div class="bar"><strong>' + e(assignment.title) +
+      '</strong><button class="primary" id="checkAssignment">Save and review for submission</button></div>' +
+      '<details' + (previous?.status === "revision" ? " open" : "") +
+      '><summary>Instructions and feedback · Due ' + e(new Date(assignment.due).toLocaleString()) + '</summary>' +
+      '<p class="feedbackText">' + e(assignment.instructions) + '</p>' +
+      (previous?.feedback ? '<h3>Feedback on attempt ' + previous.attempt +
+        '</h3><p class="feedbackText">' + e(previous.feedback) + '</p>' : "") +
+      '<ul>' + assignment.rubric.map((row,i) =>
+        '<li><strong>' + e(row.label) + " · " + e(row.max) + '</strong> ' +
+        e(row.levels) + (previous?.notes?.[i] ? '<p class="feedbackText">' +
+          e(previous.notes[i]) + '</p>' : "") + '</li>').join("") + '</ul></details>';
+    app.prepend(panel);
+    on("#checkAssignment", async ev => {
+      const button = ev.currentTarget;
+      if (busy || lostAccess) return toast("Wait for the save to finish or check your access.");
+      button.disabled = true;
+      try {
+        if (!file || dirty) await save(true);
+        if (!file || dirty || busy || lostAccess) return toast("Finish saving before reviewing your submission.");
+        location.assign("/classes/?work=" + encodeURIComponent(file.id) + "#assignment-" + assignment.id);
+      } finally { button.disabled = false; }
+    });
+  }
   on("#prepareAssignment", async () => {
     if (busy || lostAccess)
       return toast("Wait for the latest save or check your access.");
@@ -2379,6 +2436,11 @@ export async function start() {
       : app.requestFullscreen(),
   );
   await beginLive();
+  if (!read && user && file && !live && !rescueKey) offerRescue();
+  window.addEventListener("online", () => {
+    if (user && file && dirty && !busy && !live && !lostAccess && !read)
+      save().catch(err => toast(err.message));
+  });
   window.addEventListener("pagehide", saveRescue);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) saveRescue();

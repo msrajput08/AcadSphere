@@ -440,8 +440,8 @@ def rubric(items):
     return items
 
 
-def sub(s):
-    return dict(
+def sub(s, owner=False):
+    result = dict(
         id=s.pk,
         student=s.user.first_name,
         uid=s.user_id,
@@ -450,6 +450,200 @@ def sub(s):
         feedback=s.feedback,
         attempt=s.attempt,
         created=s.created,
+    )
+    if owner:
+        result["hasDraft"] = getattr(s, "has_draft", False)
+    else:
+        result.update(source=s.source_id, sourceRevision=s.source_revision)
+    return result
+
+
+def class_summaries(user):
+    from collections import defaultdict
+    from django.db.models import Case, Count, Exists, OuterRef, When, Value
+
+    groups = list(
+        Course.objects.filter(Q(user=user) | Q(pk__in=user.courses.all()))
+        .annotate(enrolled=Count("students"))
+        .order_by("name", "pk")
+    )
+    owned = {c.pk for c in groups if c.user_id == user.pk}
+    roster, tasks, attempts = defaultdict(list), defaultdict(list), defaultdict(list)
+    for cid, uid, name in (
+        Course.students.through.objects.filter(course_id__in=owned)
+        .order_by("user__first_name", "user_id")
+        .values_list("course_id", "user_id", "user__first_name")
+    ):
+        roster[cid].append(dict(id=uid, first_name=name))
+
+    # Keep large original handouts, submissions and private drafts out of the class feed.
+    work = list(
+        Task.objects.filter(course__in=groups)
+        .filter(Q(course_id__in=owned) | Q(published=True))
+        .defer("resource")
+        .annotate(
+            has_copy=Case(When(resource={}, then=Value(False)), default=Value(True))
+        )
+        .order_by("due", "pk")
+    )
+    teacher_tasks = {t.pk for t in work if t.course_id in owned}
+    records = (
+        Submission.objects.filter(task__in=work)
+        .filter(Q(task_id__in=teacher_tasks) | Q(user=user))
+        .select_related("user")
+        .only(
+            "id",
+            "task_id",
+            "user_id",
+            "user__first_name",
+            "status",
+            "scores",
+            "feedback",
+            "attempt",
+            "created",
+            "source_id",
+            "source_revision",
+        )
+        .annotate(
+            has_draft=Exists(ReviewDraft.objects.filter(submission=OuterRef("pk")))
+        )
+        .order_by("-created", "-attempt")
+    )
+    for record in records:
+        attempts[record.task_id].append(sub(record, record.task_id in teacher_tasks))
+    for t in work:
+        tasks[t.course_id].append(
+            dict(
+                id=t.pk,
+                title=t.title,
+                published=t.published,
+                due=t.due,
+                instructions=t.instructions,
+                rubric=t.rubric,
+                rules=t.rules,
+                version=t.version,
+                simulation=t.simulation,
+                resource=t.has_copy,
+                submissions=attempts[t.pk],
+            )
+        )
+    return dict(
+        items=[
+            dict(
+                id=c.pk,
+                name=c.name,
+                subject=c.subject,
+                owner=c.pk in owned,
+                count=c.enrolled,
+                invite=c.invite if c.pk in owned else None,
+                students=roster[c.pk],
+                tasks=tasks[c.pk],
+            )
+            for c in groups
+        ]
+    )
+
+
+def assessment(d, criteria, draft):
+    marks = d.get("scores")
+    require(
+        isinstance(marks, list)
+        and len(marks) == len(criteria)
+        and all(
+            (draft and mark is None)
+            or (
+                type(mark) in (int, float)
+                and 0 <= mark <= row["max"]
+                and (not row.get("bands") or float(mark).is_integer())
+            )
+            for mark, row in zip(marks, criteria)
+        ),
+        "Marks must be in range.",
+    )
+    notes = d.get("notes", [""] * len(criteria))
+    require(
+        isinstance(notes, list)
+        and len(notes) == len(criteria)
+        and all(isinstance(note, str) and len(note) <= 1000 for note in notes),
+        "Keep each criterion note within 1,000 characters.",
+    )
+    feedback = d.get("feedback", "")
+    require(
+        isinstance(feedback, str)
+        and len(feedback) <= 6000
+        and (draft or feedback.strip()),
+        "Enter feedback of up to 6,000 characters.",
+    )
+    return dict(
+        scores=marks, feedback=feedback, notes=notes, revision=d.get("revision") is True
+    )
+
+
+def review_submission(user, d):
+    op = d["action"]
+    # Serialize against a new attempt and batch returns using the same task lock.
+    task = Task.objects.select_for_update().get(submission__id=d["id"])
+    s = task.submission_set.select_for_update().get(pk=d["id"])
+    owner = task.course.user_id == user.pk
+    if not owner and s.user_id != user.pk:
+        raise PermissionDenied
+    if op == "read":
+        return s.body
+    latest = not task.submission_set.filter(
+        user_id=s.user_id, attempt__gt=s.attempt
+    ).exists()
+    enrolled = task.published and task.course.students.filter(pk=s.user_id).exists()
+    if op == "review":
+        result = dict(
+            body=s.body,
+            notes=s.notes,
+            latest=latest,
+            enrolled=enrolled,
+            submission=sub(s, owner),
+        )
+        if owner:
+            draft = ReviewDraft.objects.filter(submission=s).first()
+            result.update(
+                version=s.review_version,
+                draft=draft.content if draft else None,
+                saved=draft.updated if draft else None,
+            )
+        return result
+    if op == "revise" and not owner and enrolled:
+        require(latest and s.status == "revision", "Open the latest revision request.")
+        body = dict(s.body)
+        name = str(body.pop("title", task.title))[:175] + " (revision)"
+        body["rules"] = task.rules
+        return files(
+            user, dict(action="create", kind="document", title=name, body=body)
+        )
+    if not owner or op not in ("grade", "save_review", "discard_review"):
+        raise PermissionDenied
+    require(enrolled, "Only current class members can receive feedback.")
+    require(latest, "Review the latest attempt.")
+    require(
+        d.get("version", 1) == s.review_version,
+        "Feedback changed in another tab. Copy your edits and reopen this review.",
+    )
+    if op == "save_review":
+        content = assessment(d, task.rubric, True)
+        draft, _ = ReviewDraft.objects.update_or_create(
+            submission=s, defaults=dict(content=content)
+        )
+    else:
+        if op == "grade":
+            content = assessment(d, task.rubric, False)
+            s.scores = content["scores"]
+            s.feedback = content["feedback"].strip()
+            s.notes = content["notes"]
+            s.status = "revision" if content["revision"] else "graded"
+        ReviewDraft.objects.filter(submission=s).delete()
+    s.review_version += 1
+    s.save(update_fields=["review_version", "scores", "feedback", "notes", "status"])
+    if op == "grade":
+        return sub(s, True)
+    return dict(
+        version=s.review_version, saved=draft.updated if op == "save_review" else None
     )
 
 
@@ -466,47 +660,18 @@ def courses(u, d):
         return progress_for(Member.objects.get(user=u))
     p = Member.objects.get(user=u)
     if op == "list":
-        return {
-            "items": [
-                dict(
-                    id=c.pk,
-                    name=c.name,
-                    subject=c.subject,
-                    owner=c.user_id == u.pk,
-                    count=c.students.count(),
-                    invite=c.invite if c.user_id == u.pk else None,
-                    students=(
-                        list(c.students.values("id", "first_name"))
-                        if c.user_id == u.pk
-                        else []
-                    ),
-                    tasks=[
-                        dict(
-                            id=t.pk,
-                            title=t.title,
-                            published=t.published,
-                            due=t.due,
-                            instructions=t.instructions,
-                            rubric=t.rubric,
-                            rules=t.rules,
-                            simulation=t.simulation,
-                            resource=bool(t.resource),
-                            submissions=[
-                                sub(s)
-                                for s in t.submission_set.select_related("user")
-                                .defer("body")
-                                .filter(**({} if c.user_id == u.pk else {"user": u}))
-                                .order_by("-created")
-                            ],
-                        )
-                        for t in c.task_set.filter(
-                            **({} if c.user_id == u.pk else {"published": True})
-                        ).order_by("due")
-                    ],
-                )
-                for c in Course.objects.filter(Q(user=u) | Q(students=u)).distinct()
-            ]
-        }
+        return class_summaries(u)
+    if op == "brief":
+        task = Task.objects.defer("resource").get(
+            pk=d["task"], course__students=u, published=True
+        )
+        previous = task.submission_set.filter(user=u).order_by("-attempt").values(
+            "feedback", "notes", "status", "attempt"
+        ).first()
+        return dict(
+            id=task.pk, title=task.title, instructions=task.instructions,
+            due=task.due, rubric=task.rubric, rules=task.rules, previous=previous,
+        )
     if op == "create":
         require(p.role == "teacher", "Switch to teacher in your profile.")
         from .allowances import licensed
@@ -529,7 +694,7 @@ def courses(u, d):
     if op == "preview_material":
         u.course_set.get(pk=d["course"])
         return assignment_copy(u, d["resource"], d["revision"])
-    if op in ("task", "rotate", "remove"):
+    if op in ("task", "edit_task", "rotate", "remove"):
         c = u.course_set.select_for_update().get(pk=d["course"])
         if op == "rotate":
             c.invite = token()
@@ -546,11 +711,26 @@ def courses(u, d):
             return {}
         due = parse_datetime(d["due"])
         require(due and is_aware(due), "Enter the deadline with timezone.")
-        material = (
-            assignment_copy(u, d["resource"], d.get("materialRevision"))
-            if d.get("resource")
-            else {}
-        )
+        current = None
+        if op == "edit_task":
+            current = c.task_set.select_for_update().get(pk=d["task"])
+            require(
+                not current.published and d.get("version") == current.version,
+                "This assignment changed. Reopen the current draft.",
+            )
+        if d.get("resource") == "keep":
+            source = current or c.task_set.get(pk=d["copyFrom"])
+            require(
+                source.resource and d.get("version") == source.version,
+                "The attachment changed. Reopen the assignment.",
+            )
+            material = source.resource
+        else:
+            material = (
+                assignment_copy(u, d["resource"], d.get("materialRevision"))
+                if d.get("resource")
+                else {}
+            )
         sim = d.get("simulation", "")
         from .registry import pages
 
@@ -563,12 +743,13 @@ def courses(u, d):
             if value in (None, ""):
                 continue
             require(
-                type(value) in (str, int) and re.fullmatch(r"[1-9][0-9]{0,2}", str(value)),
+                type(value) in (str, int)
+                and re.fullmatch(r"[1-9][0-9]{0,2}", str(value)),
                 "Use a whole page count between 1 and 999.",
             )
             limits.append(int(value))
         require(limits == sorted(limits), "Check minimum and maximum PDF pages.")
-        t = c.task_set.create(
+        values = dict(
             title=field(d, "title"),
             instructions=field(d, "instructions", 12000),
             due=due,
@@ -578,7 +759,13 @@ def courses(u, d):
             resource=material,
             published=bool(d.get("published")),
         )
-        return dict(id=t.pk)
+        if current:
+            for key, value in values.items():
+                setattr(current, key, value)
+            current.version += 1
+            current.save()
+            return dict(id=current.pk)
+        return dict(id=c.task_set.create(**values).pk)
     if op in ("review_set", "return_set"):
         from django.db.models import Max
 
@@ -634,17 +821,27 @@ def courses(u, d):
             all(r.status == "submitted" for r in rows),
             "Already reviewed. Refresh before returning work.",
         )
+        require(
+            not ReviewDraft.objects.filter(submission__in=rows).exists(),
+            "Finish or discard individual feedback drafts before a batch return.",
+        )
         for row in rows:
+            row.review_version += 1
             row.status = "revision"
             row.feedback = feedback
-        Submission.objects.bulk_update(rows, ["status", "feedback"])
+        Submission.objects.bulk_update(rows, ["status", "feedback", "review_version"])
         Operation.objects.create(actor=u, code="class.return_set")
         return dict(returned=len(rows))
     if op in ("submit", "resource", "publish"):
         t = Task.objects.select_related("course").select_for_update().get(pk=d["task"])
         if op == "publish" and t.course.user == u:
+            require(
+                d.get("version", 1) == t.version,
+                "Refresh to publish the current assignment.",
+            )
             t.published = True
-            t.save()
+            t.version += 1
+            t.save(update_fields=["published", "version"])
             return {}
         if op == "resource" and (
             t.course.user == u
@@ -657,44 +854,49 @@ def courses(u, d):
             and t.published
             and t.course.students.filter(pk=u.pk).exists()
         ):
+            receipt = d.get("receipt")
+            if receipt is not None:
+                require(
+                    isinstance(receipt, str) and len(receipt) == 36,
+                    "Check the submission receipt.",
+                )
+                existing = t.submission_set.filter(user=u, receipt=receipt).first()
+                if existing:
+                    require(
+                        str(existing.source_id) == str(d["file"])
+                        and existing.source_revision == d.get("revision"),
+                        "This receipt already belongs to a different submission.",
+                    )
+                    return sub(existing)
+                require(
+                    type(d.get("revision")) is int, "Review the saved file version."
+                )
             previous = t.submission_set.filter(user=u).order_by("-attempt").first()
+            if "previous" in d:
+                require(
+                    d["previous"] == (previous.attempt if previous else 0),
+                    "A newer attempt has been submitted. Refresh your class.",
+                )
             require(
                 not previous or previous.status == "revision",
                 "Ask your teacher to open a revision first.",
             )
-            f = u.file_set.get(pk=d["file"], trash=False, kind="document")
+            f = u.file_set.select_for_update().get(
+                pk=d["file"], trash=False, kind="document"
+            )
+            require(
+                d.get("revision", f.revision) == f.revision,
+                "Your document changed. Check requirements again to review the latest saved version.",
+            )
             return sub(
                 t.submission_set.create(
                     user=u,
                     body=dict(f.body, title=f.title),
+                    source_id=f.pk,
+                    source_revision=f.revision,
+                    receipt=receipt,
                     attempt=previous.attempt + 1 if previous else 1,
                 )
             )
         raise PermissionDenied
-    s = Submission.objects.select_for_update().get(pk=d["id"])
-    if op == "read" and u in (s.user, s.task.course.user):
-        return s.body
-    if op == "grade" and u == s.task.course.user:
-        require(
-            not s.task.submission_set.filter(
-                user=s.user, attempt__gt=s.attempt
-            ).exists(),
-            "Review the latest attempt.",
-        )
-        scores = d["scores"]
-        require(
-            len(scores) == len(s.task.rubric)
-            and all(
-                type(x) in (int, float)
-                and 0 <= x <= a["max"]
-                and (not a.get("bands") or float(x).is_integer())
-                for x, a in zip(scores, s.task.rubric)
-            ),
-            "Marks must be in range.",
-        )
-        s.scores = scores
-        s.status = "revision" if d.get("revision") else "graded"
-        s.feedback = field(d, "feedback", 6000)
-        s.save()
-        return sub(s)
-    raise PermissionDenied
+    return review_submission(u, d)

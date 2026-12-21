@@ -118,6 +118,7 @@ class Task(Record):
     published = m.BooleanField(default=False)
     resource = m.JSONField(default=dict)
     simulation = m.CharField(max_length=160, blank=True)
+    version = m.PositiveIntegerField(default=1)
 
 
 class Submission(Record):
@@ -128,13 +129,29 @@ class Submission(Record):
     scores = m.JSONField(default=list)
     feedback = m.TextField(blank=True)
     status = m.CharField(default="submitted", max_length=20)
+    # A submission is an independent snapshot, even after the file is erased.
+    source_id = m.UUIDField(null=True, editable=False)
+    source_revision = m.PositiveIntegerField(null=True, editable=False)
+    receipt = m.UUIDField(null=True, editable=False)
+    notes = m.JSONField(default=list)
+    review_version = m.PositiveIntegerField(default=1)
 
     class Meta:
         constraints = [
             m.UniqueConstraint(
                 fields=["task", "user", "attempt"], name="unique_attempt"
-            )
+            ),
+            m.UniqueConstraint(
+                fields=["task", "user", "receipt"], name="unique_submission_receipt"
+            ),
         ]
+
+
+class ReviewDraft(m.Model):
+    # Kept separate from released feedback and student account exports.
+    submission = m.OneToOneField(Submission, primary_key=True, on_delete=m.CASCADE)
+    content = m.JSONField()
+    updated = m.DateTimeField(auto_now=True)
 
 
 class Ticket(Record):

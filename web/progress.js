@@ -15,6 +15,92 @@ function summary(t, c) {
       : null;
   return { latest, graded, max, mean };
 }
+function gradebook(c, rows) {
+  const panel = document.createElement("details");
+  panel.className = "classGradebook";
+  panel.innerHTML = '<summary>Gradebook and review queue</summary>' +
+    '<div class="actions gap"><label>Find student<input type="search" data-find-student placeholder="Name or ID"></label>' +
+    '<label>Show students with<select data-grade-status><option value="">Any status</option>' +
+    '<option value="submitted">Awaiting review</option><option value="draft">Private draft</option>' +
+    '<option value="revision">Revision requested</option><option value="overdue">Overdue</option>' +
+    '<option value="graded">Graded work</option></select></label>' +
+    '<button data-open-next>Review next</button><button data-export-grid>Export gradebook</button></div>' +
+    '<p class="hint">Choose a cell to open the latest attempt. Totals include final marks only. A dash means no final marks yet.</p>' +
+    '<small role="status" data-count></small><div class="scroll" tabindex="0" aria-label="Gradebook" data-grid></div>' +
+    '<div class="actions"><button data-earlier>Previous</button><button data-later>Next</button></div>';
+  const get = tag => panel.querySelector("[data-" + tag + "]");
+  const byTask = rows.map(row => new Map(row.latest.map(s => [s.uid,s])));
+  const titles = rows.map(({t,max}) => t.title + " / " + max + " · " + new Date(t.due).toLocaleDateString());
+  const tally = rows => Number(rows.reduce((sum,n) => sum + n, 0).toFixed(3));
+  const students = () => c.students.map(student => {
+    let earned = 0, possible = 0;
+    const cells = rows.map(({t,max},i) => {
+      const s = byTask[i].get(student.id);
+      let state = s?.status || (Date.parse(t.due) < Date.now() ? "overdue" : "missing");
+      const labels = {overdue:"Overdue",missing:"Not submitted",submitted:"Review",revision:"Revision requested"};
+      let label = labels[state];
+      if (state === "graded") {
+        const score = tally(s.scores);
+        earned += score;
+        possible += max;
+        label = score + " / " + max;
+      }
+      if (s?.hasDraft) label += " · Draft";
+      return {s,state,label};
+    });
+    return {student,cells, total:possible ? tally([earned]) + " / " + tally([possible]) : "—"};
+  });
+  let offset = 0, visible, next;
+  const pageSize = 20;
+  function render() {
+    const q = get("find-student").value.toLocaleLowerCase().trim();
+    const status = get("grade-status").value;
+    const matches = cell => !status || (status === "draft" ? cell.s?.hasDraft : cell.state === status);
+    visible = students().filter(({student, cells}) =>
+      (student.first_name.toLocaleLowerCase().includes(q) || String(student.id).includes(q)) && cells.some(matches));
+    next = null;
+    let waiting = 0;
+    for (const row of visible) for (const cell of row.cells) {
+      if (cell.state === "submitted" && matches(cell)) {
+        next ??= cell.s.id;
+        waiting++;
+      }
+    }
+    const slice = visible.slice(offset,offset+pageSize);
+    get("open-next").disabled = !next;
+    get("export-grid").disabled = !visible.length;
+    get("earlier").disabled = !offset;
+    get("later").disabled = offset + slice.length >= visible.length;
+    get("count").textContent = visible.length
+      ? (offset+1) + "–" + (offset + slice.length) + " of " + visible.length + " students · " + waiting + " awaiting review"
+      : "No students match this filter.";
+    get("grid").innerHTML = slice.length ? '<table><thead><tr><th scope="col">Student</th><th scope="col">Final points</th>' +
+      titles.map(t => '<th scope="col">' + e(t) + '</th>').join("") + '</tr></thead><tbody>' +
+      slice.map(({student,total,cells}) => '<tr><th scope="row">' + e(student.first_name) +
+        '<br><small>ID ' + student.id + '</small></th><td>' + e(total) + '</td>' +
+        cells.map(({s,label},i) => '<td>' + (s ?
+          '<button data-attempt="' + e(s.id) + '" aria-label="' + e(student.first_name + " · " + titles[i] + " · " + label) + '">' + e(label) + '</button>'
+          : e(label)) + '</td>').join("") + '</tr>').join("") + '</tbody></table>' : "";
+  }
+  const open = id => document.querySelector('[data-read="' + id + '"]')?.click();
+  get("grid").onclick = ev => {
+    const btn = ev.target.closest("[data-attempt]");
+    if (btn) open(btn.dataset.attempt);
+  };
+  get("open-next").onclick = () => { if (next) open(next); };
+  get("export-grid").onclick = () => csv("gradebook", [
+    ["Student", "ID", "Final points", ...titles],
+    ...visible.map(({student,total,cells}) => [student.first_name,student.id,total,...cells.map(cell => cell.label)]),
+  ]);
+  get("earlier").onclick = () => { offset = Math.max(0,offset-pageSize); render(); };
+  get("later").onclick = () => { offset += pageSize; render(); };
+  get("find-student").oninput = get("grade-status").onchange = () => { offset = 0; render(); };
+  panel.ontoggle = () => { if (panel.open) render(); };
+  panel.addEventListener("draftsaved", () => { if (panel.open) render(); });
+  panel.dataset.roster = c.id;
+  return panel;
+}
+
 export function progress(section, c) {
   if (!c.owner || !c.tasks.length) return;
   const tasks = c.tasks.filter((t) => t.published);
@@ -119,6 +205,7 @@ export function progress(section, c) {
     csv("class-trends", [byMonth, ...periods, [], byConcept, ...concepts]);
   stats.append(view);
   if (c.students.length) {
+    stats.prepend(gradebook(c,rows));
     const learner = document.createElement("details");
     learner.className = "learnerHistory";
     learner.innerHTML =

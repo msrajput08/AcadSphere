@@ -2341,3 +2341,69 @@ dialog.presentation #plot svg,
   border-radius: 8px;
 }
 .atomSeries + .atomSeries { grid-row: 7; }
+
+/* Classroom drafts, attempt comparisons and private rubric comments. */
+.assignmentBrief {
+  margin-bottom: 16px;
+  border-inline-start: 4px solid var(--accent);
+}
+.assignmentBrief details { margin-top: 10px; }
+.assignmentBrief li { margin-block: 8px; }
+.feedbackText, .attemptPair > div, .markCriterion {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.markCriterion {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.markCriterion input, .markCriterion textarea { background: var(--panel); }
+.markCriterion textarea { min-height: 68px; }
+.markCriterion output, #gradeTotal, #gradeSaved, [data-draft-for] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.markCriterion output:empty, [data-draft-for][hidden] { display: none; }
+#grade, #attemptChanges { margin-block: 16px; }
+.attempts { max-height: 58vh; overflow: auto; }
+.attemptPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.attemptPair del, .attemptPair ins {
+  background: var(--peach);
+  color: var(--ink);
+  text-decoration-thickness: 1px;
+}
+.attemptPair ins { background: var(--wash); text-underline-offset: 3px; }
+@media (max-width: 550px) {
+  .attemptPair { grid-template-columns: 1fr; }
+  .attemptPair:has(strong) { display: none; }
+  .attemptPair > div::before {
+    content: "Previous";
+    display: block;
+    font-size: 0.85rem;
+    color: var(--soft);
+  }
+  .attemptPair > div + div::before { content: "Current"; }
+}
+.notebook, .classGradebook [data-grid] { margin: 12px 0; }
+.notebook table { min-width: 760px; }
+.notebook td, .classGradebook th { overflow-wrap: anywhere; }
+.classGradebook .actions { align-items: end; }
+.classGradebook th, .classGradebook td { min-width: 124px; }
+.classGradebook th {
+  position: sticky;
+  background: var(--panel);
+}
+.classGradebook thead th { top: 0; z-index: 1; }
+.classGradebook th:first-child { left: 0; max-width: 150px; z-index: 2; }
+.classGradebook thead th:first-child { z-index: 3; }
+.classGradebook td button { font-size: .875rem; }

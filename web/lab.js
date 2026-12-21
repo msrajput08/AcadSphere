@@ -22,10 +22,14 @@ import {
   csv,
   query,
 } from "./ui.js";
+import { notebook } from "./lab-notebook.js";
 import { models, fmt } from "./models.js";
 const home = page.type === "home",
   slug = home ? "projectile-motion" : page.slug;
 export const chart = (...args) => renderChart({ home, slug, page, e }, ...args);
+const assigned = user && page.type === "lab" && /^[a-f0-9-]{36}$/.test(query.get("assignment") || "")
+  ? query.get("assignment") : "";
+let trials;
 let data,
   index = 0,
   timer,
@@ -100,9 +104,10 @@ function exportsUI() {
   });
   on("#send", async () => {
     if (model) stop();
+    const recorded = trials?.observations(params);
     let rows = current().rows,
-      observations = data.observations?.length
-        ? data.observations
+      observations = recorded?.length
+        ? recorded
         : rows.length > 26 && !data.method
           ? rows.filter(
               (_, i) =>
@@ -159,13 +164,15 @@ function exportsUI() {
       (observations.length === rows.length ? "Data" : "Selected observations") +
       "</p>" +
       table(data.labels, data.method ? observations.map(chemRow) : round(observations)) +
+      (trials?.report() || "") +
       "<h2>Discussion</h2><p></p><h2>Conclusion</h2><p></p>";
     transfer({
       html,
       title: model?.title || page.title,
       insert: true,
+      assignment: assigned,
       rules: { headings: "Objective\nMethod\nResults\nDiscussion\nConclusion" },
-    });
+    }, assigned ? "/tools/academic-report-maker/?assignment=" + assigned + "&fromLab=1" : undefined);
   });
 }
 // A playback tick changes only the marker on an ordinary line chart.
@@ -220,10 +227,8 @@ function calculate() {
       return typeof p.val === "number" ? +input.value : input.value;
     });
     data = model.run(...params);
-    data.observations = [];
     if (!home) {
       $("#progress").max = (data.frames || data.rows).length - 1;
-      $("#recorded").innerHTML = "";
       $("#series").innerHTML = "";
     }
     draw();
@@ -232,7 +237,7 @@ function calculate() {
     $("#stats").textContent = "";
     data = null;
     if (!home)
-      for (let id of ["frame", "series", "recorded"])
+      for (let id of ["frame", "series"])
         $("#" + id).textContent = "";
   }
 }
@@ -391,11 +396,26 @@ function lab() {
     mode(true);
     expand.focus();
   });
+  if (assigned) {
+    $("#send").textContent = "Add to assignment report";
+    const back = document.createElement("a");
+    back.href = "/classes/#assignment-" + assigned;
+    back.textContent = "Back to assignment";
+    $("#saved").after(back);
+  }
+  trials = notebook(slug, model, assigned, (values, step) => {
+    values.forEach((value,i) => {
+      $("#p"+i).value = value;
+      if ($("#s"+i)) $("#s"+i).value = value;
+    });
+    calculate();
+    if (!data) throw Error("Check these inputs against the current model.");
+    index = Math.min(Math.max(0, step), (data.frames || data.rows).length - 1);
+    draw();
+  });
   on("#record", () => {
-    let rows = current().rows;
-    if (!data.frames) rows = [rows[index]];
-    data.observations.push(...rows);
-    $("#recorded").innerHTML = table(data.labels, round(data.observations));
+    stop();
+    trials.record(data, current(), params, index);
   });
   function url() {
     current();
