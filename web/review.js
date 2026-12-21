@@ -573,6 +573,102 @@ function renderReview(root, body, r, explicit, rubric = [], original) {
     ]),
   );
 }
+function showRequirements(documents, target, status, candidates, run) {
+    const { list: proposals, conflicts, limited, sectionList = [], sectionConflicts = [], deadlineUnclear } = compareBriefs(documents);
+    const fields = target.elements;
+    const list = proposals.filter(item => fields.namedItem(item.key));
+    status.textContent = [
+      documents.length +
+        " source" +
+        (documents.length === 1 ? "" : "s") +
+        " read.",
+      ...documents
+        .filter((d) => d.notice)
+        .map((d) => d.name + " · " + d.notice),
+      limited
+        ? "Extraction exceeds the review limit. Check the full text manually."
+        : "",
+      deadlineUnclear ? "Confirm the deadline and UTC offset in the original. No date was suggested." : "",
+      sectionConflicts.length ? "Conflicting section limits withheld for " + sectionConflicts.join(", ") + "." : "",
+      conflicts.length
+        ? "Conflicting instructions withheld. Review " +
+          conflicts.join(", ") +
+          "."
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    candidates.innerHTML =
+      list
+        .map(
+          (x, i) =>
+            '<div class="item"><small>' +
+            e(x.source) +
+            '</small><br><button type="button" data-proposal="' +
+            i +
+            '">Apply ' +
+            e(
+              x.allSides
+                ? "all margins (mm)"
+                : x.key === "reviewCriteria"
+                  ? "rubric phrases"
+                  : x.key === "questionPlan" ? "question plan"
+                  : x.key === "minPages" ? "minimum PDF pages"
+                  : x.key === "pages" ? "maximum PDF pages"
+                  : x.key.replace(/Margin$/, " margin (mm)"),
+            ) +
+            " · " +
+            e(String(x.value)) +
+            "</button></div>",
+        )
+        .join("") + sectionList.map((x, i) => '<div class="item"><small>' + e(x.source) + '</small><br><button type="button" data-section-proposal="' + i + '">Apply section limit · ' + e(x.heading) + " · " + x.min + "–" + x.max + " words</button></div>").join("") || "<small>No clear rules found. Enter them below.</small>";
+    candidates.onclick = (event) => {
+      const sectionBtn = event.target.closest("[data-section-proposal]");
+      if (sectionBtn) {
+        const x = sectionList[Number(sectionBtn.dataset.sectionProposal)];
+        const input = fields.sectionLimits;
+        try {
+          const added = x.heading + " | " + x.min + " | " + x.max;
+          const next = [input.value.trim(), added].filter(Boolean).join("\n");
+          sectionRules(next); // Never overwrite an existing section rule silently.
+          input.value = next;
+          input.closest("details").open = true;
+          sectionBtn.disabled = true;
+          run();
+        } catch (error) { toast(error.message); }
+        return;
+      }
+      const btn = event.target.closest("[data-proposal]");
+      if (!btn) return;
+      let x = list[+btn.dataset.proposal];
+      if (x.key === "questionPlan" || x.key === "questions") {
+        const plan = fields.questionPlan.value.trim();
+        const count = Number(fields.questions.value);
+        const changesPlan = plan && (x.key !== "questionPlan" || plan !== x.value);
+        const changesCount = count && (x.key !== "questions" || count !== x.value);
+        if (changesPlan || changesCount) {
+          target.querySelector("#paperRules").open = true;
+          return toast("Clear the existing question count or plan before applying a different rule.");
+        }
+        if (x.key === "questionPlan") target.querySelector("#paperRules").open = true;
+      }
+      fields[x.key].value = x.value;
+      const reveal = fields[x.key].closest("details");
+      if (reveal) reveal.open = true;
+      if (x.allSides)
+        for (const side of ["top", "right", "bottom"])
+          fields[side + "Margin"].value = x.value;
+      for (let b of candidates.querySelectorAll("[data-proposal]"))
+        if (list[+b.dataset.proposal].key === x.key) b.disabled = false;
+      btn.disabled = true;
+      btn.textContent = btn.textContent.replace(/^Apply /, "Applied ");
+      try {
+        run();
+      } catch (error) {
+        toast(error.message);
+      }
+    };
+}
 function checker() {
   let fileEvidence = null, fileVersion = 0, reading = false;
   let body = take() || {},
@@ -583,6 +679,10 @@ function checker() {
     form(
       "rules",
       "<details><summary>Read instructions or rubric</summary>" +
+        field("pastedBrief", "Paste assignment instructions or a question paper", "", "area",
+          'maxlength="50000" placeholder="Answer all questions. Include at least 500 words."') +
+        '<small>Suggestions appear as you type. Review the selected rules again if your instructions change.</small>' +
+        '<button id="clearSources" type="button" hidden>Clear sources and keep applied rules</button>' +
         scanField("briefLanguage") +
         field(
           "brief",
@@ -650,8 +750,39 @@ function checker() {
       [], fileEvidence,
     );
   };
-  let generation = 0;
+  let generation = 0, typing;
+  let uploads = [], loadingBriefs = false, failedBrief = false;
+  const suggest = () => {
+    if (loadingBriefs || failedBrief) return;
+    const pasted = $("[name=pastedBrief]").value.trim();
+    const documents = pasted ? [{ name: "Pasted instructions", text: pasted }, ...uploads] : uploads;
+    const status = $("#briefStatus"), candidates = $("#candidates");
+    candidates.replaceChildren();
+    candidates.onclick = null;
+    $("#brief").textContent = documents
+      .map(d => [d.name, d.notice, d.text].filter(Boolean).join("\n")).join("\n\n");
+    if (!documents.length) {
+      status.textContent = "";
+      return;
+    }
+    if (documents.length > 5) {
+      status.textContent = "Use up to five sources. Pasted instructions count as one.";
+      return;
+    }
+    showRequirements(documents, $("#rules"), status, candidates, run);
+  };
+  on("[name=pastedBrief]", () => {
+    clearTimeout(typing);
+    $("#candidates").replaceChildren();
+    $("#brief").replaceChildren();
+    if (!loadingBriefs && !failedBrief) $("#briefStatus").textContent = "Reviewing instructions…";
+    typing = setTimeout(suggest, 300);
+  }, "input");
   const readBriefs = async () => {
+    clearTimeout(typing);
+    uploads = [];
+    failedBrief = false;
+    loadingBriefs = false;
     const tag = ++generation,
       selected = Array.from($("[name=brief]").files);
     const status = $("#briefStatus"),
@@ -662,12 +793,14 @@ function checker() {
     extracted.replaceChildren();
     candidates.replaceChildren();
     candidates.onclick = null;
-    if (!selected.length) return;
+    if (!selected.length) return suggest();
     if (selected.length > 5) {
+      failedBrief = true;
       status.textContent = "Choose at most five documents together.";
       return;
     }
     const documents = [];
+    loadingBriefs = true;
     for (const [index, file] of selected.entries()) {
       status.textContent =
         "Reading " + (index + 1) + " of " + selected.length + "…";
@@ -675,8 +808,10 @@ function checker() {
       try {
         imported = await convert(file, language);
       } catch (error) {
-        if (tag === generation)
-          status.textContent =
+        if (tag !== generation) return;
+        loadingBriefs = false;
+        failedBrief = true;
+        status.textContent =
             "Could not read " +
             file.name +
             ". No suggestions applied. " +
@@ -691,111 +826,40 @@ function checker() {
         notice: imported.ocr?.length ? scanNotice(imported) : "",
       });
     }
-    extracted.textContent = documents
-      .map((d) => [d.name, d.notice, d.text].filter(Boolean).join("\n"))
-      .join("\n\n");
-    const { list, conflicts, limited, sectionList = [], sectionConflicts = [], deadlineUnclear } = compareBriefs(documents);
-    status.textContent = [
-      documents.length +
-        " source" +
-        (documents.length === 1 ? "" : "s") +
-        " read.",
-      ...documents
-        .filter((d) => d.notice)
-        .map((d) => d.name + " · " + d.notice),
-      limited
-        ? "Extraction exceeds the review limit. Check the full text manually."
-        : "",
-      deadlineUnclear ? "Confirm the deadline and UTC offset in the original. No date was suggested." : "",
-      sectionConflicts.length ? "Conflicting section limits withheld for " + sectionConflicts.join(", ") + "." : "",
-      conflicts.length
-        ? "Conflicting instructions withheld. Review " +
-          conflicts.join(", ") +
-          "."
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-    $("#candidates").innerHTML =
-      list
-        .map(
-          (x, i) =>
-            '<div class="item"><small>' +
-            e(x.source) +
-            '</small><br><button type="button" data-proposal="' +
-            i +
-            '">Apply ' +
-            e(
-              x.allSides
-                ? "all margins (mm)"
-                : x.key === "reviewCriteria"
-                  ? "rubric phrases"
-                  : x.key === "questionPlan" ? "question plan"
-                  : x.key === "minPages" ? "minimum PDF pages"
-                  : x.key === "pages" ? "maximum PDF pages"
-                  : x.key.replace(/Margin$/, " margin (mm)"),
-            ) +
-            " · " +
-            e(String(x.value)) +
-            "</button></div>",
-        )
-        .join("") + sectionList.map((x, i) => '<div class="item"><small>' + e(x.source) + '</small><br><button type="button" data-section-proposal="' + i + '">Apply section limit · ' + e(x.heading) + " · " + x.min + "–" + x.max + " words</button></div>").join("") || "<small>No clear rules found. Enter them below.</small>";
-    $("#candidates").onclick = (event) => {
-      const sectionBtn = event.target.closest("[data-section-proposal]");
-      if (sectionBtn) {
-        const x = sectionList[Number(sectionBtn.dataset.sectionProposal)];
-        const input = $("#rules").elements.sectionLimits;
-        try {
-          const added = x.heading + " | " + x.min + " | " + x.max;
-          const next = [input.value.trim(), added].filter(Boolean).join("\n");
-          sectionRules(next); // Never overwrite an existing section rule silently.
-          input.value = next;
-          input.closest("details").open = true;
-          sectionBtn.disabled = true;
-          run();
-        } catch (error) { toast(error.message); }
-        return;
-      }
-      const btn = event.target.closest("[data-proposal]");
-      if (!btn) return;
-      let x = list[+btn.dataset.proposal];
-      const fields = $("#rules").elements;
-      if (x.key === "questionPlan" || x.key === "questions") {
-        const plan = fields.questionPlan.value.trim();
-        const count = Number(fields.questions.value);
-        const changesPlan = plan && (x.key !== "questionPlan" || plan !== x.value);
-        const changesCount = count && (x.key !== "questions" || count !== x.value);
-        if (changesPlan || changesCount) {
-          $("#paperRules").open = true;
-          return toast("Clear the existing question count or plan before applying a different rule.");
-        }
-        if (x.key === "questionPlan") $("#paperRules").open = true;
-      }
-      fields[x.key].value = x.value;
-      if (x.allSides)
-        for (const side of ["top", "right", "bottom"])
-          $("#rules").elements[side + "Margin"].value = x.value;
-      for (let b of $("#candidates").querySelectorAll("[data-proposal]"))
-        if (list[+b.dataset.proposal].key === x.key) b.disabled = false;
-      btn.disabled = true;
-      try {
-        run();
-      } catch (error) {
-        toast(error.message);
-      }
-    };
+    uploads = documents;
+    loadingBriefs = false;
+    suggest();
   };
+  const clearSources = $("#clearSources");
+  const toggleClear = () => {
+    clearSources.hidden = !$("[name=pastedBrief]").value && !$("[name=brief]").files.length;
+  };
+  on("[name=pastedBrief]", toggleClear, "input");
+  on("[name=brief]", toggleClear, "change");
+  on(clearSources, () => {
+    $("[name=pastedBrief]").value = "";
+    $("[name=brief]").value = "";
+    toggleClear();
+    readBriefs();
+    $("[name=pastedBrief]").focus();
+  });
   on("[name=brief]", readBriefs, "change");
   on(
     "[name=briefLanguage]",
     () => {
       if ($("[name=brief]").files.length) {
         generation++;
+        loadingBriefs = false;
+        failedBrief = false;
+        uploads = [];
+        clearTimeout(typing);
         $("[name=brief]").value = "";
+        toggleClear();
         $("#brief").replaceChildren();
         $("#candidates").replaceChildren();
         $("#briefStatus").textContent =
           "Select the documents again to use this language.";
+        if ($("[name=pastedBrief]").value.trim()) suggest();
       }
     },
     "change",
@@ -1362,7 +1426,10 @@ async function classroom() {
         form(
           "assignment",
           field("title", "Assignment title", prepared?.title || "", "text", "required") +
-            field("instructions", "Instructions", "", "area", "required") +
+            field("instructions", "Instructions", "", "area", 'required maxlength="12000"') +
+            '<details id="teacherSuggestions"><summary>Find requirements in these instructions</summary>' +
+            '<p class="hint">Select suggestions to fill submission requirements. Set the deadline and grading rubric separately.</p>' +
+            '<small role="status" id="suggestionStatus"></small><div class="stack" id="suggestedRules"></div></details>' +
             field(
               "due",
               "Due in your local time",
@@ -1392,6 +1459,26 @@ async function classroom() {
         ),
       );
       const assignment = $("#assignment");
+      const suggestions = $("#teacherSuggestions");
+      const suggestRules = () => {
+        const text = assignment.elements.instructions.value.trim();
+        const status = $("#suggestionStatus"), choices = $("#suggestedRules");
+        choices.replaceChildren();
+        choices.onclick = null;
+        if (!suggestions.open || !text) {
+          status.textContent = text ? "" : "Enter the instructions above first.";
+          return;
+        }
+        showRequirements([{text, name:"Instructions"}], assignment, status, choices, () => {
+          assignment.elements.headings.closest("details").open = true;
+          status.textContent = "Applied. Review the submission requirements before saving.";
+        });
+      };
+      on(suggestions, suggestRules, "toggle");
+      on(assignment.elements.instructions, () => {
+        suggestions.open = false;
+        suggestRules();
+      }, "input");
       const material = assignment.elements.resource;
       const saveAssignment = assignment.querySelector("button.primary");
       const preview = $("#classCopy");
