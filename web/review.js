@@ -1,3 +1,4 @@
+import { questionGroups } from "./question-paper.js";
 import { fileChecks, pageBounds } from "./file-review.js";
 import { revisionStep } from "./review-actions.js";
 import { objectEvidence } from "./object-review.js";
@@ -7,6 +8,7 @@ import { calendarText } from "./agenda.js";
 import { deadlineCheck } from "./deadline.js";
 import {
   questionEvidence,
+  paperEvidence,
   citationChecks,
   rubricEvidence,
   lineLocator,
@@ -120,6 +122,11 @@ const rules = (r = {}) =>
   ) +
   "</div>" +
   '<small>Set both limits to the same number for an exact length. Page checks count every page of an imported PDF, including the cover and references.</small>' +
+  '<details id="paperRules"' + (r.questionPlan ? " open" : "") + '><summary>Question choices and subparts</summary>' +
+  '<p class="hint">Set Questions to 0 to use a plan. List required answers and choices on separate lines. Label each response in your work, for example A1(a). Only labels and text are checked.</p>' +
+  field("questionPlan", "Question plan", r.questionPlan || "", "area",
+    'maxlength="2500" placeholder="All: Q1(a), Q1(b)&#10;Any 2: Q2, Q3, Q4"') +
+  "</details>" +
   '<details id="diagramRules"><summary>Figures and captions</summary><small>Check labels in embedded image descriptions and neighboring captions. Review visual accuracy yourself.</small>' +
   field("diagramLabels", "Required diagram labels, one per line", r.diagramLabels || "", "area", 'maxlength="3629"') +
   '<label><input type="checkbox" name="numberCaptions" '+(r.numberCaptions?"checked":"")+'> Require sequential captions such as Figure 1. Distance or Table 1. Results</label></details>' +
@@ -235,7 +242,14 @@ function assess(body, r, explicit, rubric = [], original) {
   }
   const images = [...doc.images];
   checks.push(...objectEvidence(doc,body,r,text,locate));
-  checks.push(...questionEvidence(text, Number(r.questions), locate));
+  try {
+    const groups = questionGroups(r.questionPlan, r.questions);
+    checks.push(...(groups.length
+      ? paperEvidence(text, groups, locate)
+      : questionEvidence(text, Number(r.questions), locate)));
+  } catch (error) {
+    add("Question plan", null, error.message, "Resolve the plan before relying on question checks.");
+  }
   const physical = fileChecks(r, original);
   checks.push(...physical);
   for (const side of ["left", "right", "top", "bottom"]) {
@@ -716,6 +730,7 @@ function checker() {
                 ? "all margins (mm)"
                 : x.key === "reviewCriteria"
                   ? "rubric phrases"
+                  : x.key === "questionPlan" ? "question plan"
                   : x.key === "minPages" ? "minimum PDF pages"
                   : x.key === "pages" ? "maximum PDF pages"
                   : x.key.replace(/Margin$/, " margin (mm)"),
@@ -744,7 +759,19 @@ function checker() {
       const btn = event.target.closest("[data-proposal]");
       if (!btn) return;
       let x = list[+btn.dataset.proposal];
-      $("#rules").elements[x.key].value = x.value;
+      const fields = $("#rules").elements;
+      if (x.key === "questionPlan" || x.key === "questions") {
+        const plan = fields.questionPlan.value.trim();
+        const count = Number(fields.questions.value);
+        const changesPlan = plan && (x.key !== "questionPlan" || plan !== x.value);
+        const changesCount = count && (x.key !== "questions" || count !== x.value);
+        if (changesPlan || changesCount) {
+          $("#paperRules").open = true;
+          return toast("Clear the existing question count or plan before applying a different rule.");
+        }
+        if (x.key === "questionPlan") $("#paperRules").open = true;
+      }
+      fields[x.key].value = x.value;
       if (x.allSides)
         for (const side of ["top", "right", "bottom"])
           $("#rules").elements[side + "Margin"].value = x.value;
@@ -1424,6 +1451,7 @@ async function classroom() {
             throw Error("Review the class copy first.");
           pageBounds(rules);
           sectionRules(rules.sectionLimits);
+          questionGroups(rules.questionPlan, rules.questions);
           let criteria = rubric
             ? (await files("get", { id: rubric })).body.rubric
             : starter;

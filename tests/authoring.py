@@ -578,4 +578,53 @@ print(" ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(sys.stdin
     expect(status("File format")).to_have_text("MANUAL")
     expect(status("Import the final PDF")).to_have_text("MANUAL")
     assert not errors, errors
-    print("PASS PDF page and file checks on a rendered file, mismatch and edit invalidation")
+    print(
+        "PASS PDF page and file checks on a rendered file, mismatch and edit invalidation"
+    )
+    go(p, "/tools/assignment-requirement-checker/")
+    p.locator("#rules summary").first.click()
+    p.set_input_files(
+        "[name=brief]",
+        dict(
+            name="motion.txt",
+            mimeType="text/plain",
+            buffer=b"Answer all questions.\nQ1(a). Define speed.\nQ1(b). Calculate acceleration.\nAnswer any two of the following questions.\nQ2. Draw.\nQ3. Compute.\nQ4. Explain.",
+        ),
+    )
+    proposal = p.get_by_role("button", name=re.compile("Apply question plan"))
+    expect(proposal).to_have_count(1)
+    assert not p.input_value("[name=questionPlan]")
+    p.fill("[name=questions]", "2")
+    proposal.click()
+    expect(p.locator("#message")).to_contain_text("Clear the existing question count")
+    assert p.input_value("[name=questionPlan]") == ""
+    p.fill("[name=questions]", "0")
+    proposal.click()
+    assert (
+        p.input_value("[name=questionPlan]") == "All: Q1(a), Q1(b)\nAny 2: Q2, Q3, Q4"
+    )
+    text = "📕 Motion\nA1(a). Distance per unit time.\nA2: Thirty degrees."
+    p.fill("[name=work]", text)
+    p.click("#rules button.primary")
+    findings = p.locator("#findings .item")
+    expect(findings.filter(has_text="Question 1(b)")).to_contain_text("ISSUE")
+    expect(findings.filter(has_text="Question choice")).to_contain_text("ISSUE")
+    p.fill("[name=work]", text + "\nA1(b). 3 m/s²\nA4. At rest.")
+    p.click("#rules button.primary")
+    expect(findings.filter(has_text="Question choice")).to_contain_text("PASS")
+    expect(findings.filter(has_text="No response label")).to_have_count(0)
+    findings.filter(has_text="Question 1(b)").locator("[data-jump]").click()
+    assert (
+        p.locator("[name=work]").evaluate(
+            "el=>el.value.slice(el.selectionStart,el.selectionEnd)"
+        )
+        == "A1(b). 3 m/s²"
+    )
+    p.fill("[name=questionPlan]", "Any 3: Q1, Q2")
+    p.click("#rules button.primary")
+    expect(findings.filter(has_text="Question plan")).to_contain_text("MANUAL")
+    expect(findings.filter(has_text="Question choice")).to_have_count(0)
+    assert not errors, errors
+    print(
+        "PASS opt-in multipart paper, choices, invalid plan and exact response navigation"
+    )

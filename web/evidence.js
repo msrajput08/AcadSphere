@@ -405,63 +405,118 @@ function authorDates(narrative, records, recordStart, locate) {
 // A number alone can be a list, a prompt, a data value or a citation.
 export function questionEvidence(text, total, locate = lineLocator(text)) {
   if (!Number.isInteger(total) || total < 1 || total > 100) return [];
-  const answers = new Map(),
-    body = text.split(bibliography, 1)[0];
+  const labels = Array.from({ length: total }, (_, i) => "Q" + (i + 1));
+  return paperEvidence(text, [{ labels, required: total }], locate);
+}
+
+// A label is evidence of a response, never of subject accuracy. Keep offsets
+// in the original document so jumping to an answer also works after emoji.
+export function paperEvidence(text, groups, locate = lineLocator(text)) {
+  const wanted = new Set(groups.flatMap((g) => g.labels)),
+    found = new Map(),
+    checks = [];
   const pattern =
-    /^[ \t]*(?:#{1,6}[ \t]+)?(?:(Q(?:uestion)?|A(?:nswer)?)[ \t]*([1-9]\d{0,2})(?=[.):\s]|$)|([1-9]\d{0,2})[.):](?=\s|$))[.):]?[ \t]*([^\r\n]*)/gim;
-  for (const m of body.matchAll(pattern)) {
-    const n = Number(m[2] || m[3]);
-    if (n > total) continue;
-    const old = answers.get(n),
-      explicit = !!m[1];
-    if (old && old.explicit && !explicit) continue;
-    if (old && old.explicit === explicit) {
-      old.repeated = true;
+    /^[ \t]*(?:#{1,6}[ \t]+)?(?:(Q(?:uestion)?|A(?:nswer)?)[ \t]*)?([1-9]\d?|100)(?:[.:]?[ \t]*\(([a-z])\))?(?=[.):\s–-]|$)[.):–-]?[ \t]*([^\r\n]*)/gim;
+  for (const match of text.split(bibliography, 1)[0].matchAll(pattern)) {
+    const base = "Q" + match[2];
+    const key =
+      match[3] && !wanted.has(base)
+        ? base + "(" + match[3].toLowerCase() + ")"
+        : base;
+    if (!wanted.has(key)) continue;
+    const prior = found.get(key);
+    const explicit = !!match[1];
+    if (!explicit && !match[3] && !/^\s*\d+[.):]\s/.test(match[0])) continue;
+    if (prior?.explicit && !explicit) continue;
+    if (prior && prior.explicit === explicit) {
+      prior.repeated = true;
       continue;
     }
-    const inline = m[4].trim();
+    const answer = match[4].trim();
     const uncertain =
       !explicit ||
-      !inline ||
-      inline.endsWith("?") ||
-      /^#/.test(m[0].trim()) ||
-      /^(?:TBD|TODO|N\/?A|\.{2,}|[-_]+|answer:?|(?:your )?answer here)[.!]?$/i.test(
-        inline,
-      );
-    answers.set(n, {
+      (match[3] && key === base) ||
+      !/[\p{L}\p{N}]/u.test(answer) ||
+      answer.endsWith("?") ||
+      /^(?:TBD|TODO|N\/?A|answer:?|(?:your )?answer here)[.!]?$/i.test(
+        answer,
+      ) ||
+      /^#/.test(match[0].trim()) ||
+      (/^q/i.test(match[1]) &&
+        /^(?:what|where|how|why|which|describe|compare|explain|evaluate|define|find|solve|show|justify|calculate|derive|discuss|state|prove|write|list|give|identify|draw|analyse|analyze)\b/i.test(
+          answer,
+        ));
+    found.set(key, {
       explicit,
       uncertain,
-      position: locate(m.index, m[0].length),
-      label: m[0].trim().slice(0, 100),
+      position: locate(match.index, match[0].length),
+      label: match[0].trim().slice(0, 100),
     });
   }
-  return Array.from({ length: total }, (_, i) => {
-    const n = i + 1,
-      record = answers.get(n);
-    if (!record)
-      return note(
-        "Question " + n,
-        "No response label found for Q" +
-          n +
-          " · Check numbering and add the response if needed.",
-        undefined,
-        "issue",
-      );
-    const { position, label, repeated, uncertain } = record;
-    return note(
-      "Question " + n,
-      (repeated ? "Repeated labels, first" : "Response label") +
-        " on line " +
-        position.line +
-        ": " +
-        label +
-        (repeated
-          ? " · Check for duplicate answers or subparts."
-          : uncertain
-            ? " · Check for a prompt, list item or separate answer."
-            : " · Label and inline text only. Check the answer separately."),
-      position,
-      repeated || uncertain ? "manual" : "pass",
+  for (const { labels, required } of groups) {
+    const choice = required < labels.length;
+    const present = labels.filter((k) => found.has(k));
+    const clear = present.filter(
+      (k) => !found.get(k).uncertain && !found.get(k).repeated,
     );
-  });
+    if (choice) {
+      const status =
+        present.length < required
+          ? "issue"
+          : clear.length === required && present.length === required
+            ? "pass"
+            : "manual";
+      checks.push(
+        note(
+          "Question choice · any " + required + " of " + labels.length,
+          clear.length +
+            " labels with inline text from " +
+            labels.join(", ") +
+            ". " +
+            (present.length < required
+              ? "Check for missing answer labels."
+              : present.length > required
+                ? "More labels than requested. Check which answers will be marked."
+                : "Check the selected answers against the paper."),
+          undefined,
+          status,
+        ),
+      );
+    }
+    for (const key of choice ? present : labels) {
+      const name = "Question " + key.slice(1),
+        row = found.get(key);
+      if (!row) {
+        checks.push(
+          note(
+            name,
+            "No response label found for " +
+              key +
+              " · Check the answer and numbering.",
+            undefined,
+            "issue",
+          ),
+        );
+        continue;
+      }
+      checks.push(
+        note(
+          name,
+          "Line " +
+            row.position.line +
+            " · " +
+            row.label +
+            " · " +
+            (row.repeated
+              ? "Repeated labels. Review duplicates."
+              : row.uncertain
+                ? "Check for a copied prompt, placeholder or separate response."
+                : "Label and inline response found."),
+          row.position,
+          row.repeated || row.uncertain ? "manual" : "pass",
+        ),
+      );
+    }
+  }
+  return checks;
 }

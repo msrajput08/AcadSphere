@@ -1,3 +1,4 @@
+import { paperProposal } from "./question-paper.js";
 import { pageProposals } from "./file-review.js";
 import { deadlineProposals } from "./deadline.js";
 import { sectionBriefs, sectionScope } from "./section-review.js";
@@ -9,7 +10,9 @@ function candidates(input) {
       if (value !== undefined && values.length < 5000)
         values.push({ key, value, source: source.slice(0, 320) });
     };
-  structured(input, add);
+  const paper = paperProposal(input);
+  if (paper) add(paper.key, paper.value, paper.source);
+  structured(input, add, !!paper);
   for (const line of input.slice(0, 50000).split(lines).slice(0, 600)) {
     if (
       /\b(optional|examples?|recommended|need not|not required|do not|may|can use|no need)\b/i.test(
@@ -187,7 +190,7 @@ function candidates(input) {
 
 // Table rows from DOCX imports arrive as lines with cell separators.
 // Only propose explicit lists. The user must choose each proposal.
-function structured(input, add) {
+function structured(input, add, hasPlan) {
   const rows = input
     .split(/\r?\n/)
     .map((s) => s.trim())
@@ -252,6 +255,8 @@ function structured(input, add) {
       );
     }
   }
+  // A partial scan must not turn unsupported subparts into whole questions.
+  if (hasPlan || rows.some(s => /^(?:#{1,6}\s*)?(?:(?:Q(?:uestion)?\s*)?\d+\s*[.:]?\s*)?\([a-z]\)/i.test(s))) return;
   const questions = rows
     .map((s) =>
       /^(?:#{1,6}\s*)?Q(?:uestion)?\s*([1-9]\d{0,2})\s*[.):–-]\s*(\S.*)$/i.exec(
@@ -294,6 +299,10 @@ export function compareBriefs(documents) {
     if (seen.has(item.key) || (mixedMargin && /margin$/i.test(item.key)))
       conflicts.add(item.key);
     seen.add(item.key);
+  }
+  if (seen.has("questionPlan") && seen.has("questions")) {
+    conflicts.add("questions");
+    conflicts.add("questionPlan");
   }
   const lows = values.filter((x) => x.key === "min"),
     highs = values.filter((x) => x.key === "max");

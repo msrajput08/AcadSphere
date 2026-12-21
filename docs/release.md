@@ -4,6 +4,17 @@
 
 **Decision — hold commercial launch.** This is an internal evaluation build with synthetic users. No live application URL, production payments, public indexing, real enrolments, release to main or purchases. The [baseline](https://github.com/msrajput08/AcadSphere/commit/ab631ade353c748e6e44c48fb20cdbc1af305ca1) and [earlier passing continuation](https://github.com/msrajput08/AcadSphere/actions/runs/49225988463) are historical checks. Match the latest run to the head SHA in the delivery message. The report is versioned before the run and cannot certify its own future result.
 
+## Checking exam answers · 21 December 2026
+
+In AssignmentReady, open **Read instructions or rubric** and select a question paper. Read the extracted directions before applying any proposed question plan. Teachers can also add a plan in **Submission requirements**. For example, use the following two lines when both parts of question one and any two later questions are required.
+
+```text
+All: Q1(a), Q1(b)
+Any 2: Q2, Q3, Q4
+```
+
+Set the ordinary question count to zero for a plan. Use one label per response, such as “A1(a). The graph is linear.” The [checker](../web/evidence.js) links labels to their original passages and counts each choice once. It flags absent required parts, duplicate labels, placeholders and common prompt patterns. Unattempted optional questions do not produce individual missing-answer warnings. A pass indicates structural evidence only. No marks are awarded. Unsupported layouts such as choosing whole questions with nested parts require manual interpretation. [Parsing tests](../tests/core.test.mjs) · [Browser workflow](../tests/authoring.py) · [Teacher rules](../academy/test_review.py)
+
 ## Guided templates and private student copies · 20 December 2026
 
 Open a template and select **Writing guide**. The [guide](../web/template-guide.js) provides 115 subject-specific prompts across 19 templates. Adding notes preserves existing writing. Undo removes the batch together. A missing or repeated heading needs correction before that section can receive notes. The [catalog checks](../tests/catalog.py) also fill each table builder and verify its destination. The [Word check](../tests/template_exports.py) exports and imports the notes under their original headings.

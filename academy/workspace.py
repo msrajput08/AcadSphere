@@ -355,6 +355,43 @@ def files(u, d):
     return dict(link=f.link, folder=f.folder) if op == "organize" else dict(link=f.link)
 
 
+def validate_question_plan(rules):
+    """Reject overlapping or impossible question sets before publishing a task."""
+    plan = rules.get("questionPlan", "")
+    require(isinstance(plan, str) and len(plan) <= 2500, "Invalid question plan.")
+    if not plan.strip():
+        return
+    require(
+        rules.get("questions") in (None, "", 0, "0"), "Use a question count or a plan."
+    )
+    seen = {}
+    total = 0
+    for line in plan.splitlines():
+        if not line.strip():
+            continue
+        group = re.fullmatch(
+            r"(?:all|any\s+([1-9]\d?|100))\s*:\s*(.+)", line.strip(), re.I | re.ASCII
+        )
+        require(group, "Use All or Any with a question list.")
+        labels = group[2].split(",")
+        total += len(labels)
+        require(
+            total <= 100 and int(group[1] or 1) <= len(labels), "Check question counts."
+        )
+        for label in labels:
+            match = re.fullmatch(
+                r"Q([1-9]\d?|100)(?:\(([a-z])\))?", label.strip(), re.I | re.ASCII
+            )
+            require(match, "Use labels such as Q1 or Q2(a).")
+            previous = seen.setdefault(match[1], set())
+            part = (match[2] or "").lower()
+            require(
+                part not in previous and "" not in previous and (part or not previous),
+                "Question labels must be distinct and cannot overlap.",
+            )
+            previous.add(part)
+
+
 def rubric(items):
     require(isinstance(items, list) and 1 <= len(items) <= 60)
     for item in items:
@@ -506,6 +543,7 @@ def courses(u, d):
 
         require(not sim or sim in pages and pages[sim]["type"] == "lab")
         require(isinstance(d["rules"], dict) and len(json.dumps(d["rules"])) < 20000)
+        validate_question_plan(d["rules"])
         limits = []
         for key in ("minPages", "pages"):
             value = d["rules"].get(key)

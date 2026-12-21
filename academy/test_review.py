@@ -156,6 +156,35 @@ class ClassroomReview(TestCase):
             courses(self.other, dict(action="join", invite=self.course.invite))
         self.assertTrue(self.course.students.filter(pk=person.pk).exists())
 
+    def test_paper_rules_checked_before_assignment_publication(self):
+        task = dict(
+            action="task",
+            course=self.course.pk,
+            title="Exam",
+            instructions="Report",
+            due=now().isoformat(),
+            published=True,
+            rubric=[{"label": "Method", "max": 5, "levels": "Evidence"}],
+        )
+        for plan in (
+            [],
+            "Any 3: Q1, Q2",
+            "All: Q1, Q1(a)",
+            "All: Q1(a)\nAll: Q1(A)",
+            "All: Q1(b), Q1",
+            "All: Q101",
+            "Optional: Q1",
+            "All: Q1(a), Q1(a)",
+        ):
+            with self.assertRaises(ValueError):
+                courses(self.owner, dict(task, rules={"questionPlan": plan}))
+        rules = dict(questionPlan="All: Q1(a), Q1(b)\nAny 2: Q2, Q3, Q4", questions="0")
+        with self.assertRaises(ValueError):
+            courses(self.owner, dict(task, rules=dict(rules, questions="4")))
+        self.assertFalse(Task.objects.filter(title="Exam").exists())
+        key = courses(self.owner, dict(task, rules=rules))["id"]
+        self.assertEqual(Task.objects.get(pk=key).rules, rules)
+
     def test_page_limits_persist_and_conflicts_never_publish(self):
         task = dict(
             action="task", course=self.course.pk, title="Methods", instructions="Report",

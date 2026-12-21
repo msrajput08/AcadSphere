@@ -907,3 +907,91 @@ import { fileChecks, pageBounds } from "../web/file-review.js";
   assert.equal(fileChecks({format:"txt"})[0].status,"manual");
   console.log("PASS physical file evidence, PDF limits, conflicting page rules and draft fallback");
 }
+
+import { questionGroups } from "../web/question-paper.js";
+import { paperEvidence } from "../web/evidence.js";
+{
+  const paper =
+    "Answer all questions.\nQ1(a). Define speed.\nQ1(b). Calculate acceleration.\nAnswer any two of the following questions.\nQ2. Draw.\nQ3. Compute.\nQ4. Explain.";
+  const plan = "All: Q1(a), Q1(b)\nAny 2: Q2, Q3, Q4";
+  assert.equal(proposals(paper)[0].value, plan);
+  assert.equal(
+    proposals("Answer any 1 question.\nQ1. First.\nQ2. Second.")[0].value,
+    "Any 1: Q1, Q2",
+  );
+  assert.equal(
+    proposals("Answer any 2 questions.\nQ1. First.\nQ2. Second.\nQ3. Third.")[0]
+      .value,
+    "Any 2: Q1, Q2, Q3",
+  );
+  assert.equal(proposals(paper.replace("Q1(a)", "Q1. (a)"))[0].value,plan);
+  assert.equal(questionEvidence("Q1. Explain acceleration.",1)[0].status, "manual");
+  assert.equal(questionEvidence("Q1(a) Only one part.",1)[0].status,"manual");
+  const rules = questionGroups(plan, 0);
+  const review = (text) => paperEvidence(text, rules);
+  const text =
+    "📕 Motion\nA1(a): Distance per unit time.\nAnswer 1(b) 5 m/s²\nQ2. Graph attached.\nA4: At rest.\nReferences\nQ3. Ignored.";
+  assert.deepEqual(
+    review(text).map((x) => x.status),
+    Array(5).fill("pass"),
+  );
+  const position = review(text)[1].position;
+  assert.equal(text.slice(position.start, position.end), "Answer 1(b) 5 m/s²");
+  assert.equal(position.line, 3);
+  assert.deepEqual(
+    review("A1(a) 30\nQ2. Describe motion.\nQ4. TBD").map((x) => x.status),
+    ["pass", "issue", "manual", "manual", "manual"],
+  );
+  assert.equal(review("A3. X\nA3. Y")[2].status, "issue");
+  assert.equal(review("A3. X\nA2. Y\nA4. Z")[2].status, "manual");
+  assert.equal(review("Q1(a) What is speed?")[0].status, "manual");
+  assert.equal(review("Q1. whole")[0].status, "issue");
+  assert.equal(review("A1(a) Okay\nA1(a) Twice")[0].status, "manual");
+  assert.equal(
+    review("A1(a) 3\nA1(b) 7\nA3. X\nA4. Y").some(
+      (x) => x.requirement === "Question 2",
+    ),
+    false,
+  );
+  for (const bad of [
+    "All: Q1, Q1(a)",
+    "All: Q2(a)\nAll: Q2",
+    "All: Q1, Q1",
+    "Any 3: Q1, Q2",
+    "All: Q101",
+    "All: Q1()\n",
+    "Any 0: Q1",
+    "All: Q1(a), Q1(A)",
+    "All: Q1(a), Q1(b)".repeat(180),
+  ])
+    assert.throws(() => questionGroups(bad, 0));
+  assert.throws(() => questionGroups(plan, 4));
+  for (const source of [
+    paper.replace("Q4.", "Q5."),
+    paper.replace("Q1(b)", "Q1(c)"),
+    paper.replace("any two", "any five"),
+    paper + "\nEither group is optional.",
+    paper.replace("Q3.", "Q2."),
+    paper.replace("Q3.", "Q3(a)."),
+  ])
+    assert.equal(
+      proposals(source).some((x) => x.key === "questionPlan"),
+      false,
+    );
+  assert.deepEqual(
+    compareBriefs([
+      { text: paper },
+      { text: paper.replace("any two", "any one") },
+    ]).conflicts,
+    ["questionPlan"],
+  );
+  const mixed = compareBriefs([
+    { text: paper },
+    { text: "Answer 3 questions." },
+  ]);
+  assert.equal(mixed.list.length, 0);
+  assert.deepEqual(mixed.conflicts.sort(), ["questionPlan", "questions"]);
+  console.log(
+    "PASS required subparts, elective questions, copied prompts, ambiguity and exact answer jumps",
+  );
+}
