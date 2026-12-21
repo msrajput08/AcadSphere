@@ -11,12 +11,12 @@
 <link rel="stylesheet" href="/static/dist/app.css"><script type="module" src="/static/dist/app.js"></script>
 </head><body class="{{p.type}}"><a href="#main" class="skip">Skip to content</a>
 <header><div class="wrap row head"><a href="/" class="brand"><img width="36" height="36" alt="" src="/static/mark.svg">StudyQuire</a>
-<nav id="nav"><a class="mobile" href="/workspace/">Workspace</a><a href="/tools/">Tools</a><a href="/simulations/">Simulations</a><a href="/templates/">Templates</a><a href="/classes/">Classes</a><a href="/pricing/">Pricing</a></nav>
+<nav id="nav"><a class="mobile" href="/workspace/">Workspace</a><a href="/tools/">Tools</a><a href="/simulations/">Simulations</a><a href="/templates/">Templates</a><a href="/classes/">Classes</a><a href="/pricing/">{% if data.access == "public" or data.access == "members" %}Free plan{% else %}Pricing{% endif %}</a></nav>
 <div class="row"><button id="search" aria-label="Search tools and files" title="Search (Ctrl or ⌘ K)" class="icon"><i data-i="Search"></i></button><button id="theme" class="icon" aria-label="Switch color theme"><i data-i="Moon"></i></button><a class="signin" href="/account/">{% if data.user %}Account{% else %}Sign in{% endif %}</a><a href="/workspace/" class="btn primary desktop">Workspace <i data-i="ArrowUpRight"></i></a><button id="menu" aria-label="Navigation" aria-expanded="false" aria-controls="nav" class="icon mobile"><i data-i="Menu"></i></button></div></div></header>
 <main id="main" class="wrap">
 {% if p.type == 'home' %}
 <section class="hero"><div><div class="eyebrow"><b class="dot"></b> Interactive academic workspace</div><h1>Run the experiment.<br><em>Write the report.</em></h1><p class="lede">Explore simulations, turn results into a polished report and check your work against the assignment brief.</p>
-<div class="row"><a class="btn primary big" href="/simulations/">Explore simulations <i data-i="ArrowRight"></i></a><a class="btn big" href="/tools/academic-report-maker/">Open editor</a></div><p class="hint row"><i data-i="CheckCircle"></i> Try the tools without an account</p></div>
+<div class="row"><a class="btn primary big" href="/simulations/">Explore simulations <i data-i="ArrowRight"></i></a><a class="btn big" href="/tools/academic-report-maker/">Open editor</a></div><p class="hint row"><i data-i="CheckCircle"></i> Try the tools without an account{% if data.access == "public" and not data.user %} · <a href="/account/#register">Sign up free</a>{% endif %}</p></div>
 <div id="app" class="demo panel" aria-busy="true"><div class="loading" role="status">Opening projectile motion…</div></div></section>
 <div class="sectiontop"><h2>Pick up a task</h2><a href="/tools/">All tools <i data-i="ArrowRight"></i></a></div>
 <div class="tiles">
@@ -37,7 +37,7 @@
 {% endif %}
 </main>
 <footer><div class="wrap foot"><div><a class="brand" href="/"><img width="32" height="32" alt="" src="/static/mark.svg">StudyQuire</a><p>Explore, write and review.</p><a href="/about/">About</a><a href="/features/">Features</a><a href="/changelog/">Release notes</a></div>
-<div><strong>Workspace</strong><a href="/students/">Students</a><a href="/teachers/">Teachers</a><a href="/researchers/">Researchers</a><a href="/institutions/">Institutions</a><a href="/billing/">Subscription</a></div>
+<div><strong>Workspace</strong><a href="/students/">Students</a><a href="/teachers/">Teachers</a><a href="/researchers/">Researchers</a><a href="/institutions/">Institutions</a><a href="/billing/">{% if data.access == "public" or data.access == "members" %}Workspace usage{% else %}Subscription{% endif %}</a></div>
 <div><strong>Learn</strong><a href="/guides/projectile-motion-lab/">Projectile motion lab</a><a href="/guides/assignment-checklist/">Submission checklist</a><a href="/documentation/">Documentation</a><a href="/faq/">FAQ</a><a href="/help/">Help center</a></div>
 <div><strong>Trust</strong><a href="/contact/">Contact</a><a href="/security/">Security</a><a href="/accessibility/">Accessibility</a><a href="/status/">Service status</a><a href="/acceptable-use/">Acceptable use</a></div>
 <div><strong>Policies</strong><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/refunds/">Refunds</a><a href="/cookies/">Cookies</a></div></div></footer>

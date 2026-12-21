@@ -127,6 +127,19 @@ def page(r):
     if r.path in hidden:
         raise Http404
     p = pages[r.path]
+    if settings.FREE_RELEASE and p["type"] in {"pricing", "billing"}:
+        if p["type"] == "billing":
+            p = {
+                **p,
+                "title": "Workspace usage",
+                "desc": "See what you have used and when your daily allowance renews.",
+            }
+        else:
+            p = {
+                **p,
+                "title": "Free academic workspace",
+                "desc": "Explore the tools as a guest or save your work in a free account. No payment details required.",
+            }
     # Fetch only reviewed overrides needed for the current route. Never
     # mutate the per-process registry or include draft fields in page data.
     revisions = {}
@@ -175,7 +188,13 @@ def page(r):
         links = preferred + [a for a in links if a not in preferred]
     else:
         links.sort(key=lambda a: a["group"] != p["group"])
-    data = dict(user=profile(r.user), page=p, catalog=catalog, plans=catalog_plans())
+    data = dict(
+        user=profile(r.user),
+        page=p,
+        catalog=catalog,
+        plans=catalog_plans(),
+        access=settings.ACCOUNT_ACCESS if not settings.DEBUG else "local",
+    )
     if kind == "account":
         from .social import enabled
 

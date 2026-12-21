@@ -148,10 +148,23 @@ def overview(operator):
             sandbox = "Price conflict"
         health = dict(
             connected=connected,
+            access="local" if settings.DEBUG else settings.ACCOUNT_ACCESS,
             jobs=job_health(now()),
             mail=mail_health(now()),
             sandbox=sandbox,
             alerts=bool(os.getenv("ALERT_EMAIL")),
             **warnings_since(now())
         )
+        if settings.FREE_RELEASE:
+            from .account_mail import daily_budget, mail_limit
+            from .models import Rate
+
+            key, reset = daily_budget(now())
+            health["budget"] = dict(
+                used=Rate.objects.filter(pk=key).values_list("count", flat=True).first()
+                or 0,
+                registration=mail_limit("verify"),
+                total=mail_limit("reset"),
+                reset=reset,
+            )
     return {"metrics": metrics, "health": health}

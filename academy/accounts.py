@@ -2,7 +2,7 @@ from django.contrib.auth import login, logout, authenticate, update_session_auth
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator as tokens
 from django.conf import settings
-from .account_mail import request_mail
+from .account_mail import delivery_available, request_mail
 from django.core.validators import validate_email
 from django.contrib.sessions.models import Session
 from django.utils.timezone import now
@@ -53,6 +53,15 @@ def check_evaluator(email):
         )
 
 
+def registration_profile(d):
+    require(d.get("adult") is True, "You must be at least 18 and accept the terms.")
+    require(
+        d.get("role") in ("teacher", "student", "researcher"),
+        "Choose a workspace role.",
+    )
+    return field(d, "name", 90), d["role"]
+
+
 def end_sessions(user, keep=None):
     devices = Device.objects.filter(user=user)
     if keep:
@@ -91,11 +100,22 @@ def auth(r, d):
         logout(r)
         return {}
     if op == "verify" or op == "reset":
-        u = User.objects.select_for_update().get(id=int(d["uid"]))
+        uid = str(d.get("uid", ""))
+        require(
+            uid.isascii() and uid.isdecimal() and len(uid) <= 18, "Request a new link."
+        )
+        u = User.objects.select_for_update().get(id=int(uid))
         require(not u.is_staff and not u.is_superuser)
         check_evaluator(u.email)
         require(not Member.objects.filter(user=u, suspended=True).exists())
-        require(tokens.check_token(u, d["token"]), "Link expired or already used.")
+        token = d.get("token")
+        require(
+            isinstance(token, str)
+            and len(token) <= 128
+            and tokens.check_token(u, token),
+            "Link expired or already used.",
+        )
+        require(isinstance(pw, str) and len(pw) <= 1024, "Enter a valid password.")
         if op == "reset":
             require(u.is_active)
             validate_password(pw, u)
@@ -109,15 +129,21 @@ def auth(r, d):
                 logout(r)
         else:
             require(not u.is_active and u.member.awaiting_activation)
+            if settings.FREE_RELEASE:
+                # Only the mailbox owner chooses identity, role and password.
+                u.first_name, u.member.role = registration_profile(d)
             u.member.awaiting_activation = False
-            u.member.save(update_fields=["awaiting_activation"])
             validate_password(pw, u)
+            u.member.save(update_fields=["awaiting_activation", "role"])
             u.set_password(pw)
             u.is_active = True
         u.save()
         AccountMail.objects.filter(user=u).delete()
+        if op == "verify" and settings.FREE_RELEASE and not r.user.is_authenticated:
+            sign_in(r, u)
+            return {"signedIn": True}
         return {"message": "You can now sign in."}
-    if op in ("register", "login", "forgot"):
+    if op in ("register", "login", "forgot", "resend"):
         email = field(d, "email", 150).lower()
         validate_email(email)
         check_evaluator(email)
@@ -129,21 +155,42 @@ def auth(r, d):
             )
             sign_in(r, u)
             return profile(u)
+        if op == "register":
+            require(
+                settings.ACCOUNT_ACCESS != "members", "New registrations are paused."
+            )
+            require(
+                d.get("adult") is True, "You must be at least 18 and accept the terms."
+            )
+        require(
+            delivery_available("reset" if op == "forgot" else "verify"),
+            "Email delivery is temporarily unavailable. Try again later or contact support.",
+        )
         u = User.objects.filter(username=email).first()
         if op == "register":
-            require(d.get("adult") is True, "Adult accounts only during evaluation.")
-            require(d.get("role") in ["teacher", "student", "researcher"])
+            name, role = (
+                ("", "student") if settings.FREE_RELEASE else registration_profile(d)
+            )
             if not u:
-                u = User(
-                    username=email,
-                    email=email,
-                    first_name=field(d, "name", 90),
-                    is_active=False,
+                pending = User(
+                    username=email, email=email, is_active=False, first_name=name
                 )
-                validate_password(pw, u)
-                u.set_password(pw)
-                u.save()
-                Member.objects.create(user=u, role=d["role"], awaiting_activation=True)
+                if settings.FREE_RELEASE:
+                    pending.set_unusable_password()
+                else:
+                    validate_password(pw, pending)
+                    pending.set_password(pw)
+                u, created = User.objects.get_or_create(
+                    username=email,
+                    defaults=dict(
+                        email=email,
+                        is_active=False,
+                        first_name=name,
+                        password=pending.password,
+                    ),
+                )
+                if created:
+                    Member.objects.create(user=u, role=role, awaiting_activation=True)
         if (
             u
             and not u.is_staff

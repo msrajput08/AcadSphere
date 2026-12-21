@@ -7,6 +7,7 @@ import {
   page,
   plans,
   github,
+  access,
   user,
   files,
   api,
@@ -34,6 +35,11 @@ const roles = [
   ["teacher", "Teacher"],
   ["researcher", "Researcher"],
 ];
+const freeRelease = access === "public" || access === "members";
+const agreement = '<label><input type="checkbox" name="adult" required> I am 18 or older and accept the <a href="/terms/" target="_blank" rel="noopener">terms</a> and <a href="/privacy/" target="_blank" rel="noopener">privacy notice</a>.</label>';
+const newPassword = field("password", "Choose a password", "", "password",
+  'required minlength="8" maxlength="1024" autocomplete="new-password" aria-describedby="passwordHint"') +
+  '<small id="passwordHint">Use at least 8 characters. Avoid common passwords and personal details.</small>';
 const auth = (action, d) => api("auth", { action, ...d });
 const password = field(
     "password",
@@ -42,9 +48,9 @@ const password = field(
     "password",
     'required minlength="8"',
   ),
-  email = field("email", "Email address", "", "email", "required");
+  email = field("email", "Email address", "", "email", 'required maxlength="150" autocomplete="email"');
 const basics =
-  field("name", "Display name", user?.name || "", "text", "required") +
+  field("name", "Display name", user?.name || "", "text", 'required maxlength="90" autocomplete="nickname"') +
   select("role", "Workspace role", roles, user?.role);
 function afterLogin() {
   const path = sessionStorage.next;
@@ -55,42 +61,102 @@ function afterLogin() {
       : "/workspace/",
   );
 }
-function account(mode = "login") {
-  const reg = mode === "register",
-    forgot = mode === "forgot";
+function inbox(mode, address) {
+  const reset = mode === "forgot";
   app.innerHTML =
-    '<div class="panel compact"><h2>' +
-    (reg ? "Create account" : forgot ? "Password recovery" : "Welcome back") +
-    "</h2>" +
-    form(
-      "auth",
-      (reg ? basics : "") +
-        email +
-        (forgot ? "" : password) +
-        (reg
-          ? '<label><input type="checkbox" name="adult" required> I am 18 or older and accept the <a href="/terms/">terms</a> and <a href="/privacy/">privacy notice</a>.</label>'
-          : ""),
-      reg ? "Create account" : forgot ? "Email reset link" : "Sign in",
-    ) +
-    (github && !reg && !forgot
-      ? '<button id="githubSignIn">Sign in with GitHub</button><small>Already linked GitHub in account settings? Use it here.</small>'
-      : "") +
-    '<div class="actions"><button id="other">' +
-    (reg || forgot ? "Sign in" : "Create account") +
-    "</button>" +
-    (forgot ? "" : '<button id="forgot">Forgot password?</button>') +
-    "</div></div>";
-  on("#githubSignIn", async () => location.assign((await auth("github")).url));
-  on("#other", () => account(reg || forgot ? "login" : "register"));
-  on("#forgot", () => account("forgot"));
-  submit("#auth", async (d) => {
-    let res = await auth(mode, { ...d, adult: !!d.adult });
-    if (res.message) {
-      account();
-      toast(res.message);
-      return;
+    '<section class="panel compact stack authCard"><span class="authStep">' +
+    (reset ? "Password recovery" : "Email verification") +
+    '</span><h2 tabindex="-1">Check your inbox</h2><p>If eligible, <strong>' +
+    e(address) + "</strong> will receive a link to " +
+    (reset ? "reset your password." : "finish setting up your workspace.") +
+    '</p><p>The link expires in one hour. Check your spam folder if it hasn’t arrived.</p>' +
+    '<div class="actions"><button id="resend">Send again</button><button id="correct">Change email</button></div>' +
+    '<div role="status" id="delivery"></div><a href="/account/">Back to sign in</a></section>';
+  $(".authCard h2").focus();
+  if (freeRelease && !reset && sessionStorage.next) {
+    const back = document.createElement("button");
+    back.className = "primary";
+    back.textContent = "Already verified? Continue where you left off";
+    back.onclick = afterLogin;
+    $(".authCard").append(back);
+  }
+  const button = $("#resend");
+  function cooldown() {
+    const until = Date.now() + 60000;
+    button.disabled = true;
+    function tick() {
+      if (!button.isConnected) return;
+      const seconds = Math.ceil((until - Date.now()) / 1000);
+      button.textContent = seconds > 0 ? "Send again in " + seconds + "s" : "Send again";
+      if (seconds > 0) setTimeout(tick, 1000);
+      else button.disabled = false;
     }
-    afterLogin();
+    tick();
+  }
+  cooldown();
+  on(button, async () => {
+    button.disabled = true;
+    try {
+      const result = await auth(reset ? "forgot" : "resend", { email: address });
+      if (!button.isConnected) return;
+      $("#delivery").textContent = result.message;
+      cooldown();
+    } catch (error) {
+      button.disabled = false;
+      if (button.isConnected) $("#delivery").textContent = error.message;
+    }
+  });
+  on("#correct", () => account(mode, address));
+}
+
+function account(mode = "login", address = "") {
+  const reg = mode === "register", forgot = mode === "forgot",
+    resend = mode === "resend", loginMode = mode === "login";
+  const title = reg ? (freeRelease ? "Create a free workspace" : "Create account")
+    : forgot ? "Password recovery" : resend ? "Request a fresh link" : "Welcome back";
+  const label = reg ? (freeRelease ? "Send verification link" : "Create account")
+    : forgot ? "Email reset link" : resend ? "Resend verification link" : "Sign in";
+  const intro = reg && freeRelease ? "Confirm your email, then choose your role and password."
+    : resend ? "Enter the same email address you used to register."
+    : access === "members" && loginMode ? "New signups are paused. Existing members can still sign in."
+    : access === "private" ? "Private access for approved email addresses." : "";
+  app.innerHTML =
+    '<section class="panel compact stack authCard">' +
+    (reg && freeRelease ? '<span class="authStep">Step 1 of 2 · Email</span>' : "") +
+    "<h2>" + title + "</h2>" + (intro ? "<p>" + intro + "</p>" : "") +
+    form("auth", (reg && !freeRelease ? basics : "") + email +
+      (loginMode || (reg && !freeRelease) ? password : "") + (reg ? agreement : ""), label) +
+    (github && loginMode
+      ? '<button id="githubSignIn">Sign in with GitHub</button><small>Use a GitHub account you already linked.</small>'
+      : "") +
+    '<div class="actions">' +
+    (loginMode && access === "members" ? "" : '<button id="other">' +
+      (loginMode ? "Create account" : "Sign in") + "</button>") +
+    (loginMode ? '<button id="forgot">Forgot password?</button>' : "") +
+    '</div>' + (loginMode ? '<button class="link" id="unverified">Didn’t get a verification email?</button>' : "") +
+    "</section>";
+  const input = $("#auth [name=email]");
+  input.value = address;
+  if (address) input.focus();
+  on("#githubSignIn", async () => location.assign((await auth("github")).url));
+  on("#other", () => account(loginMode ? "register" : "login", input.value));
+  on("#forgot", () => account("forgot", input.value));
+  on("#unverified", () => account("resend", input.value));
+  submit("#auth", async (d, f) => {
+    const alert = f.querySelector("[role=alert]");
+    alert.textContent = "";
+    try {
+      const res = await auth(mode, { ...d, adult: !!d.adult });
+      if (!f.isConnected && res.message) return;
+      if (res.message) {
+        inbox(mode, d.email);
+        toast(res.message);
+        return;
+      }
+      afterLogin();
+    } catch (error) {
+      alert.textContent = error.message;
+    }
   });
 }
 async function profile() {
@@ -102,7 +168,8 @@ async function profile() {
     form("profile", basics, "Save profile") +
     '<label><input id="analytics" type="checkbox" ' +
     (localStorage.analytics === "yes" ? "checked" : "") +
-    '> Allow anonymous page counters on this device</label><a href="/billing/">Manage subscription</a>' +
+    '> Allow anonymous page counters on this device</label><a href="/billing/">' +
+    (freeRelease ? "View workspace usage" : "Manage subscription") + "</a>" +
     (user.staff ? '<a href="/admin/">Administration</a>' : "") +
     '<button id="logout">Sign out</button><button id="export">Export account data</button></div><div class="panel stack"><h2>Security</h2>' +
     form(
@@ -287,6 +354,14 @@ async function workspace(path = "") {
     render,
   );
   on("#calendar", () => reminders(schedule));
+  if (!path && location.hash === "#trash") {
+    $("#filterFiles").value = "Trash";
+    $("#filterFiles").focus();
+  }
+  on("#filterFiles", () => {
+    if (location.hash === "#trash" && $("#filterFiles").value !== "Trash")
+      history.replaceState(null, "", location.pathname);
+  }, "change");
   if (path && folders.some((f) => f.path === path))
     $("#filterFiles").value = "Folder / " + path;
   for (const btn of all("[data-jump]"))
@@ -390,7 +465,8 @@ export async function start() {
     history.replaceState(null, "", location.pathname);
     if (user && result === "#signed-in") return afterLogin();
     if (user) await profile();
-    else account();
+    else account(result === "#register" && access === "public" ? "register"
+      : result === "#forgot" ? "forgot" : result === "#resend" ? "resend" : "login");
     if (result === "#github-error")
       toast(
         "GitHub sign-in failed. Use your email and password to check the link in your account.",
@@ -406,20 +482,36 @@ export async function start() {
   if (t === "reset" || t === "verify") {
     const [uid, token] = location.hash.slice(1).split("/");
     history.replaceState(null, "", location.pathname);
+    const reset = t === "reset", finish = freeRelease && !reset;
+    const retry = '<a href="/account/' + (reset ? "#forgot" : "#resend") + '">Request another link</a>';
+    if (!uid || !token) {
+      app.innerHTML = '<div class="panel compact stack"><h2>Open the link in your email</h2>' +
+        '<p>This page needs your private link. Reopen the email or request a new one.</p>' + retry + "</div>";
+      return;
+    }
+    if (user && finish) {
+      app.innerHTML = '<div class="panel compact stack"><h2>You’re already signed in</h2>' +
+        '<p>To create another account, sign out first and reopen the email link.</p><a href="/account/">Manage account</a></div>';
+      return;
+    }
     app.innerHTML =
-      '<div class="panel compact">' +
-      form(
-        "confirm",
-        t === "reset"
-          ? "<p>Resetting your password disconnects any linked GitHub account.</p>" +
-              password
-          : "<p>Set the password for your verified account.</p>" + password,
-        t === "reset" ? "Set password" : "Confirm email",
-      ) +
-      "</div>";
-    submit("#confirm", async (d) => {
-      await auth(t, { uid, token, ...d });
-      location.assign("/account/");
+      '<section class="panel compact stack authCard">' +
+      (finish ? '<span class="authStep">Step 2 of 2 · Workspace</span><h2>Set up your workspace</h2>' : "") +
+      form("confirm", (reset ? "<p>Resetting your password disconnects any linked GitHub account.</p>"
+        : finish ? basics : "<p>Set the password for your verified account.</p>") +
+        newPassword + (finish ? agreement : ""),
+        reset ? "Set password" : finish ? "Confirm and open workspace" : "Confirm email") +
+      retry + "</section>";
+    submit("#confirm", async (d, f) => {
+      const alert = f.querySelector("[role=alert]");
+      alert.textContent = "";
+      try {
+        const result = await auth(t, { uid, token, ...d, adult: !!d.adult });
+        if (result.signedIn) return afterLogin();
+        location.assign("/account/");
+      } catch (error) {
+        alert.textContent = error.message;
+      }
     });
     return;
   }
@@ -431,8 +523,9 @@ export async function start() {
       institution: ["Institution", "Manage multiple teams and assign seats."],
     };
     app.innerHTML =
-      '<div class="plans">' +
+      '<div class="plans' + (freeRelease ? ' compact freePlan' : '') + '">' +
       Object.entries(plans)
+        .filter(([id]) => !freeRelease || id === "free")
         .map(([id, p]) => {
           const [name, summary] = audiences[id];
           const items = [
@@ -468,9 +561,9 @@ export async function start() {
               )
               .join("") +
             '</dl><a href="' +
-            (id === "free" ? "/workspace/" : "/contact/") +
+            (id === "free" ? (!user && access === "public" ? "/account/#register" : "/workspace/") : "/contact/") +
             '">' +
-            (id === "free" ? "Open workspace" : "Ask about " + name) +
+            (id === "free" ? (!user && access === "public" ? "Create free account" : "Open workspace") : "Ask about " + name) +
             " →</a></section>"
           );
         })
@@ -561,6 +654,27 @@ export async function start() {
   if (!user) return login();
   if (t === "teams") return (await import("./teams.js")).start();
   if (t === "workspace") return workspace();
+  if (freeRelease && t === "billing") {
+    const usage = await files("usage");
+    const { conversions, used, quota, classes, class_limit, trash } = usage;
+    function meter(title, amount, max, format = String) {
+      return '<div><div class="bar"><strong>' + title + '</strong><span>' +
+        e(format(amount)) + " of " + e(format(max)) +
+        '</span></div><progress class="usageMeter" aria-label="' + e(title) +
+        '" value="' + e(amount) + '" max="' + e(max) + '"></progress></div>';
+    }
+    app.innerHTML = '<section class="panel compact stack">' +
+      meter("Storage", used, quota, n => (n / 1e6).toFixed(2) + " MB") +
+      (trash ? '<a href="/workspace/#trash">Review trash (' + trash + ')</a><small>Files in Trash still count towards your storage limit.</small>'
+        : '<a href="/workspace/">Manage your files</a>') +
+      meter("Daily file conversions", conversions.used, conversions.limit) +
+      '<small>Imports and exports processed by the server count toward this limit. Resets ' +
+      e(new Date(conversions.reset).toLocaleString()) + ' (your local time).</small>' +
+      (user.role === "teacher" || classes ? meter("Classes you teach", classes, class_limit) +
+        '<a href="/classes/">Manage classes</a>' : "") +
+      '<a href="/account/">Account settings</a></section>';
+    return;
+  }
   let b = await api("billing", { action: "history" });
   const buttons = {
     reconcile: "Refresh subscription",

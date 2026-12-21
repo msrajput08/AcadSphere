@@ -128,6 +128,19 @@ def files(u, d):
             p.formatting[name] = values
         p.save(update_fields=["formatting"])
         return dict(formatting=p.formatting)
+    if op == "usage" and not share_token:
+        from .allowances import budget, licensed
+
+        p = u.member
+        plan = licensed(p)
+        return dict(
+            used=size(u.file_set.all()),
+            quota=storage(p) * 1000000,
+            trash=u.file_set.filter(trash=True).count(),
+            classes=u.course_set.count(),
+            class_limit=catalog_plans()[plan]["classes"],
+            conversions=budget("user" + str(u.pk), plan),
+        )
     if op in ("list", "create") and not share_token:
         p = Member.objects.select_for_update().get(user=u)
         quota = storage(p) * 1000000

@@ -23,10 +23,28 @@ APP_ENV = env("APP_ENV", "local")
 if APP_ENV not in {"local", "staging", "production"}:
     raise ValueError("Unknown APP_ENV")
 DEBUG = APP_ENV == "local"
-# Preview environments are private by default. No wildcard signup.
+# Pausing registrations must not revoke access to existing coursework.
+ACCOUNT_ACCESS = env("ACCOUNT_ACCESS", "private")
+if ACCOUNT_ACCESS not in {"private", "members", "public"}:
+    raise ValueError("Choose private, members or public for ACCOUNT_ACCESS.")
+FREE_RELEASE = ACCOUNT_ACCESS in {"members", "public"}
+if FREE_RELEASE and (APP_ENV != "production" or env("EVALUATION_USERS", "").strip()):
+    raise ValueError("Public accounts require production and an empty evaluation list.")
+if FREE_RELEASE and any(
+    env(k)
+    for k in (
+        "PADDLE_SANDBOX_KEY",
+        "PADDLE_CLIENT_TOKEN",
+        "PADDLE_WEBHOOK_SECRET",
+        "PADDLE_WEBHOOK_PREVIOUS_SECRET",
+    )
+):
+    raise ValueError(
+        "Remove sandbox credentials before enabling free production accounts."
+    )
 EVALUATION_USERS = (
     None
-    if DEBUG
+    if DEBUG or FREE_RELEASE
     else frozenset(
         x.strip().casefold()
         for x in env("EVALUATION_USERS", "").split(",")
@@ -90,6 +108,27 @@ EMAIL_HOST_PASSWORD = env("SMTP_PASSWORD", "")
 EMAIL_USE_TLS = True
 EMAIL_TIMEOUT = 8
 DEFAULT_FROM_EMAIL = env("MAIL_FROM", "local@localhost")
+ACCOUNT_MAIL_DAILY_LIMIT = int(env("ACCOUNT_MAIL_DAILY_LIMIT", "250"))
+if FREE_RELEASE:
+    from django.core.validators import validate_email
+    from django.core.exceptions import ValidationError
+
+    try:
+        validate_email(DEFAULT_FROM_EMAIL)
+    except ValidationError:
+        raise ValueError("Configure a verified MAIL_FROM address.") from None
+    if not (
+        EMAIL_HOST.strip()
+        and EMAIL_HOST != "localhost"
+        and EMAIL_HOST_USER.strip()
+        and EMAIL_HOST_PASSWORD
+        and 0 < EMAIL_PORT < 65536
+        and not DEFAULT_FROM_EMAIL.endswith("@localhost")
+        and ACCOUNT_MAIL_DAILY_LIMIT > 0
+    ):
+        raise ValueError(
+            "Configure authenticated SMTP and a positive account mail limit."
+        )
 PASSWORD_RESET_TIMEOUT = 3600
 DATA_UPLOAD_MAX_MEMORY_SIZE = 7 * 1024**2
 SESSION_COOKIE_AGE = 7 * 86400

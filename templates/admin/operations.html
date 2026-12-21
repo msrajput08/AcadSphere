@@ -8,6 +8,8 @@
 </div>{% endif %}
 {% if health %}
 <h2>Service checks</h2>
+<p>Account access · <strong>{{ health.access|capfirst }}</strong>{% if health.access == "members" %} · Registration paused{% endif %}</p>
+{% if health.budget %}<p>Account email attempts · {{ health.budget.used }} of {{ health.budget.total }} today. Registration pauses at {{ health.budget.registration }} to keep password recovery available. Resets at {{ health.budget.reset|date:"H:i" }} UTC.</p>{% endif %}
 <p>Database · {% if health.connected %}Connected{% else %}Unavailable{% endif %} &nbsp; Paddle Sandbox · {{health.sandbox}} &nbsp; Alert recipient · {% if health.alerts %}Configured{% else %}Unset{% endif %}</p>
 {% if health.mail %}<p>Account email · {{health.mail.pending}} pending, {{health.mail.retrying}} attempted, {{health.mail.overdue}} overdue, {{health.mail.lost}} expired or failed in the last 15 minutes</p>{% endif %}
 {% for job in health.jobs %}<p>{{ job.title }} · <strong>{{ job.state }}</strong>{% if job.at %} · {{ job.at|date:"j M Y H:i" }} UTC{% endif %}</p>{% endfor %}

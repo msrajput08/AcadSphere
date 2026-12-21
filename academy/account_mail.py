@@ -9,10 +9,49 @@ from django.db import connection, transaction
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.timezone import now
 
-from .models import AccountMail, Member, Operation, User
+from .models import AccountMail, Member, Operation, Rate, User
 
 RETRY_SECONDS = (30, 120, 300, 600)
 LEASE_SECONDS = 120
+
+
+def daily_budget(stamp):
+    # Count relay attempts across all worker processes, including retries.
+    key = "account-mail:" + stamp.date().isoformat()
+    reset = stamp.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    return key, reset
+
+
+def mail_limit(purpose):
+    limit = settings.ACCOUNT_MAIL_DAILY_LIMIT
+    # Leave room for password recovery even during a registration spike.
+    return limit - limit // 10 if purpose == "verify" else limit
+
+
+def delivery_available(purpose):
+    if not settings.FREE_RELEASE:
+        return True
+    from .operations import job_health
+
+    stamp = now()
+    if not any(
+        job["name"] == "account_mail" and job["state"] == "On schedule"
+        for job in job_health(stamp)
+    ):
+        return False
+    key, _ = daily_budget(stamp)
+    return not Rate.objects.filter(pk=key, count__gte=mail_limit(purpose)).exists()
+
+
+@transaction.atomic
+def reserve_attempt(purpose):
+    from django.db.models import F
+
+    key, reset = daily_budget(now())
+    Rate.objects.get_or_create(bucket=key, defaults={"expires": reset})
+    return Rate.objects.filter(pk=key, count__lt=mail_limit(purpose)).update(
+        count=F("count") + 1
+    )
 
 
 def binding(user, purpose):
@@ -61,10 +100,11 @@ def eligible(user, purpose):
 def deliver(user, purpose):
     token = default_token_generator.make_token(user)
     link = f"{settings.ORIGIN}/{purpose}/#{user.pk}/{token}"
+    action = "Confirm your email" if purpose == "verify" else "Reset your password"
     return send_mail(
-        "StudyQuire • " + purpose,
-        "Open this link within one hour. Ignore this message if you did not request it.\n"
-        + link,
+        action + " · StudyQuire",
+        f"{action} by opening this private link within one hour.\n\n{link}\n\n"
+        "Do not forward this link. If you did not request it, ignore this email.",
         settings.DEFAULT_FROM_EMAIL,
         [user.email],
         fail_silently=False,
@@ -92,8 +132,6 @@ def request_mail(user, purpose):
             return
         pending.delete()
     # Coalesce repeated requests even if the worker already sent the first mail.
-    from .models import Rate
-
     key = salted_hmac("account-mail-cooldown", state, algorithm="sha256").hexdigest()
     expires = stamp + timedelta(seconds=60)
     _, created = Rate.objects.get_or_create(bucket=key, defaults={"expires": expires})
@@ -176,6 +214,8 @@ def deliver_one():
         pk=job.pk, lease=job.lease, due__gt=now()
     ).exists():
         return "superseded"
+    if settings.FREE_RELEASE and not reserve_attempt(job.purpose):
+        return finish(job, "failed")
     try:
         accepted = deliver(user, job.purpose) == 1
     except Exception:

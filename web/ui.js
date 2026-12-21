@@ -91,7 +91,7 @@ export const icons = (root = document) =>
 export const $ = (s) => document.querySelector(s),
   all = (s) => [...document.querySelectorAll(s)],
   app = $("#app"),
-  { page, user, catalog, plans, github } = JSON.parse(
+  { page, user, catalog, plans, github, access } = JSON.parse(
     $("#context").textContent,
   ),
   dialog = $("dialog");
@@ -266,7 +266,8 @@ export function take() {
 }
 export function login() {
   app.innerHTML =
-    '<div class="panel"><h2>Sign in to continue</h2><p>Save your work and access your classes across devices.</p><a href="/account/" class="btn primary">Sign in or create account</a></div>';
+    '<div class="panel"><h2>Sign in to continue</h2><p>Save your work and access your classes across devices.</p><a href="/account/" class="btn primary">' +
+    (access === "members" ? "Sign in" : "Sign in or create account") + "</a></div>";
   sessionStorage.next = location.pathname + location.hash;
 }
 export function openFile(f) {

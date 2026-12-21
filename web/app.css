@@ -698,6 +698,49 @@ article p {
   max-width: 570px;
   margin: auto;
 }
+.authCard {
+  max-width: 480px;
+  padding: clamp(20px, 4vw, 36px);
+  overflow-wrap: anywhere;
+}
+.authCard :is(h2, p) {
+  margin: 0;
+}
+.authStep {
+  justify-self: start;
+  color: var(--accent);
+  background: var(--wash);
+  font-size: 0.85rem;
+  font-weight: 650;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.authCard [role=alert]:not(:empty) {
+  border-inline-start: 3px solid var(--orange);
+  background: var(--peach);
+  padding: 10px;
+}
+.authCard [role=alert]:empty,
+.authCard [role=status]:empty {
+  display: none;
+}
+.authCard #unverified {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  font-weight: 500;
+  justify-self: start;
+  text-align: start;
+  padding: 4px 0;
+}
+.usageMeter {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.plans.freePlan {
+  grid-template-columns: minmax(0, 1fr);
+}
 .gap {
   margin-top: 24px;
 }

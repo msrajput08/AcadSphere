@@ -66,7 +66,8 @@ def deployment_config():
             settings.EMAIL_HOST and settings.EMAIL_HOST != "localhost",
             settings.EMAIL_HOST_USER,
             settings.EMAIL_HOST_PASSWORD,
-            settings.EVALUATION_USERS,
+            settings.EVALUATION_USERS
+            or (settings.FREE_RELEASE and settings.EVALUATION_USERS is None),
             connection.vendor == "postgresql",
             os.getenv("CONVERT_SOCKET"),
             os.getenv("CLAMD_SOCKET"),
