@@ -270,6 +270,17 @@ export function login() {
     (access === "members" ? "Sign in" : "Sign in or create account") + "</a></div>";
   sessionStorage.next = location.pathname + location.hash;
 }
+// Keep notebook notes and the assignment context out of simulation links.
+export function simulationPath(file) {
+  const path = file.body?.path;
+  const lab = typeof path === "string" && catalog.find(x =>
+    x.type === "lab" && path.startsWith(x.path + "?"));
+  if (!lab || file.kind !== "simulation" || file.trash)
+    throw Error("This experiment is unavailable.");
+  if (file.body.notebook) return lab.path + "?notebook=" + encodeURIComponent(file.id);
+  return path;
+}
+
 export function openFile(f) {
   return (
     (f.kind === "slides"
@@ -434,15 +445,7 @@ export function search() {
               ...(f.kind === "simulation"
                 ? {
                     action: async () => {
-                      const path = (await files("get", { id: f.id })).body.path;
-                      if (
-                        typeof path !== "string" ||
-                        !catalog.some(
-                          (c) =>
-                            c.type === "lab" && path.startsWith(c.path + "?"),
-                        )
-                      )
-                        throw Error("This experiment is unavailable.");
+                      const path = simulationPath(await files("get", { id: f.id }));
                       if (input.isConnected && dialog.open)
                         location.assign(path);
                     },

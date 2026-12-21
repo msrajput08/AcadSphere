@@ -22,12 +22,12 @@ import {
   csv,
   query,
 } from "./ui.js";
-import { notebook } from "./lab-notebook.js";
+import { notebook, loadNotebook } from "./lab-notebook.js";
 import { models, fmt } from "./models.js";
 const home = page.type === "home",
   slug = home ? "projectile-motion" : page.slug;
 export const chart = (...args) => renderChart({ home, slug, page, e }, ...args);
-const assigned = user && page.type === "lab" && /^[a-f0-9-]{36}$/.test(query.get("assignment") || "")
+let assigned = user && page.type === "lab" && /^[a-f0-9-]{36}$/.test(query.get("assignment") || "")
   ? query.get("assignment") : "";
 let trials;
 let data,
@@ -196,6 +196,7 @@ function draw() {
     }
   }
   if (home) return;
+  trials?.showStep(params,index);
   $("#progress").value = index;
   $("#frame").textContent = f.label
     ? index + 1 + " / " + data.frames.length + " · " + f.label
@@ -241,11 +242,14 @@ function calculate() {
         $("#" + id).textContent = "";
   }
 }
-function lab() {
+async function lab() {
   model = models[slug];
+  const book = !home && query.has("notebook")
+    ? await loadNotebook(query.get("notebook"), model) : null;
+  if (book) assigned = book.body.notebook.assignment;
   let initial = [];
   try {
-    initial = JSON.parse(query.get("v") || "[]") || [];
+    initial = book?.body.notebook.params ?? (JSON.parse(query.get("v") || "[]") || []);
     if (!Array.isArray(initial)) initial = [];
   } catch {}
   let controls = model.params.map(
@@ -403,7 +407,7 @@ function lab() {
     back.textContent = "Back to assignment";
     $("#saved").after(back);
   }
-  trials = notebook(slug, model, assigned, (values, step) => {
+  const restore = (values, step) => {
     values.forEach((value,i) => {
       $("#p"+i).value = value;
       if ($("#s"+i)) $("#s"+i).value = value;
@@ -412,7 +416,16 @@ function lab() {
     if (!data) throw Error("Check these inputs against the current model.");
     index = Math.min(Math.max(0, step), (data.frames || data.rows).length - 1);
     draw();
+  };
+  trials = notebook(slug, model, assigned, restore, book, () => {
+    stop();
+    current();
+    return { params: [...params], index };
   });
+  if (book) {
+    if (data) restore(initial, book.body.notebook.index);
+    $("#recorded").closest("details").open = true;
+  }
   on("#record", () => {
     stop();
     trials.record(data, current(), params, index);

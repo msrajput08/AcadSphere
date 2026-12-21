@@ -21,6 +21,7 @@ import {
   download,
   select,
   openFile,
+  simulationPath,
   options,
   toast,
   on,
@@ -406,13 +407,7 @@ async function workspace(path = "") {
       if (f.kind === "simulation")
         on('[data-open="' + f.id + '"]', async (ev) => {
           ev.preventDefault();
-          let path = (await files("get", { id: f.id })).body.path;
-          if (
-            catalog.some(
-              (x) => x.type === "lab" && path.startsWith(x.path + "?"),
-            )
-          )
-            location.assign(path);
+          location.assign(simulationPath(await files("get", { id: f.id })));
         });
       on('[data-restore="' + f.id + '"]', () => change({ trash: false }));
       on('[data-purge="' + f.id + '"]', () => {
