@@ -648,3 +648,49 @@ console.log(
     assert.equal(matchElements(elements,query)[0]?.[0],n);
   console.log("PASS all 118 periodic positions, period counts, selected groups and exact symbol matches");
 }
+
+{
+  const lessons = Object.keys(models).filter((name) => run(name).complexity);
+  assert.equal(lessons.length, 20);
+  for (const slug of lessons) {
+    const trace = run(slug);
+    assert.match(trace.complexity.summary, /Time O\(.+Space O\(.+Worst case/);
+    for (const [metric, last] of Object.entries(trace.frames.at(-1).metrics)) {
+      assert.equal(last, trace.stats[metric]);
+      assert.ok(trace.frames.every((frame,i) =>
+        frame.metrics[metric] >= (trace.frames[i-1]?.metrics[metric] ?? 0)));
+    }
+  }
+  for (let n = 1; n <= 24; n++) {
+    const a = Array.from({length:n}, (_,i)=>i);
+    const pairs = n*(n-1)/2;
+    for (const slug of ["bubble-sort","selection-sort","quick-sort"]) {
+      assert.equal(run(slug,a.join(",")).stats.Comparisons,pairs);
+    }
+    assert.equal(run("insertion-sort",a.join(",")).stats.Comparisons,n-1);
+    assert.equal(run("binary-search",a.join(","),-1).stats.Probes <= Math.ceil(Math.log2(n+1)),true);
+    const reverse = a.reverse().join(",");
+    assert.equal(run("insertion-sort",reverse).stats.Writes,2*pairs);
+    assert.equal(run("bubble-sort",reverse).stats.Writes,2*pairs);
+    assert.equal(run("selection-sort",reverse).stats.Writes,2*Math.floor(n/2));
+  }
+  assert.equal(run("merge-sort","4,3,2,1").stats.Comparisons,4);
+  assert.equal(run("merge-sort","4,3,2,1").stats.Writes,8);
+  // Compare minimum-cost paths against independent repeated relaxation.
+  let seed = 143;
+  const next = (n) => (seed = (seed*48271)%2147483647)%n;
+  for (let trial = 0; trial < 100; trial++) {
+    const edges = Array.from({length:40},()=>[next(12),next(12),1+next(12)]);
+    const n = 1+Math.max(...edges.flatMap(([u,v])=>[u,v]));
+    for (const slug of ["bfs","dijkstra"]) {
+      const dist = Array(n).fill(Infinity);
+      dist[0] = 0;
+      for(let pass=1; pass<n; pass++)
+        for(const [u,v,w] of edges) dist[v] = Math.min(dist[v], dist[u]+(slug==="bfs"?1:w));
+      const trace = run(slug,edges.map(row=>row.join(" ")).join(","));
+      assert.deepEqual(trace.frames.at(-1).rows.map(r=>r[1]),dist.map(x=>isFinite(x)?x:-1));
+      assert.equal(trace.stats["Edges checked"],edges.filter(([u])=>isFinite(dist[u])).length);
+    }
+  }
+  console.log("PASS 20 complexity guides, exact operation counts and 200 independent path comparisons");
+}

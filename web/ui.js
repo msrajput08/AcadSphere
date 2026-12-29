@@ -1,3 +1,4 @@
+import { readJSON, write, forget } from "./storage.js";
 import {
   createIcons,
   Search,
@@ -256,19 +257,20 @@ export async function convert(file, ocrLanguage = "eng") {
   });
 }
 export function transfer(body, path = "/tools/academic-report-maker/") {
-  sessionStorage.setItem("transfer", JSON.stringify(body));
+  if (!write("transfer", JSON.stringify(body), true))
+    throw Error("Tab storage unavailable. Download a copy or reduce the document size and try again.");
   location.assign(path);
 }
 export function take() {
-  let b = JSON.parse(sessionStorage.getItem("transfer") || "null");
-  sessionStorage.removeItem("transfer");
+  const b = readJSON("transfer", null, true);
+  forget("transfer", true);
   return b;
 }
 export function login() {
   app.innerHTML =
     '<div class="panel"><h2>Sign in to continue</h2><p>Save your work and access your classes across devices.</p><a href="/account/" class="btn primary">' +
     (access === "members" ? "Sign in" : "Sign in or create account") + "</a></div>";
-  sessionStorage.next = location.pathname + location.hash;
+  write("next", location.pathname + location.hash, true);
 }
 // Keep notebook notes and the assignment context out of simulation links.
 export function simulationPath(file) {

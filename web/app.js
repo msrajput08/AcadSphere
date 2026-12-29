@@ -1,3 +1,4 @@
+import { read, write } from "./storage.js";
 import {
   $,
   all,
@@ -16,14 +17,15 @@ on("#menu", () => {
   $("#menu").setAttribute("aria-expanded", open);
 });
 on("#theme", () => {
-  localStorage.theme =
+  const next =
     document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  theme();
+  write("theme", next);
+  theme(next);
 });
-function theme() {
-  document.documentElement.dataset.theme = localStorage.theme || "light";
+function theme(value = read("theme")) {
+  document.documentElement.dataset.theme = value === "dark" ? "dark" : "light";
   $("#theme").innerHTML =
-    '<i data-i="' + (localStorage.theme === "dark" ? "Sun" : "Moon") + '"></i>';
+    '<i data-i="' + (value === "dark" ? "Sun" : "Moon") + '"></i>';
   icons($("#theme"));
 }
 theme();
@@ -53,7 +55,7 @@ if ($("#filter")) {
   };
 }
 if (page.group) recentTools(true);
-if (localStorage.analytics === "yes")
+if (read("analytics") === "yes")
   api("visit", { path: page.path }).catch(() => {});
 async function boot() {
   if (!app) return;

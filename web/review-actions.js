@@ -1,6 +1,10 @@
 // Priorities are for revision planning. They never change the teacher's score.
 const rules = [
   [
+    /link text|link purpose/i,
+    "Use link text that identifies the destination without relying on the surrounding sentence.",
+  ],
+  [
     /deadline/i,
     "Confirm the due time and any extension with the course team before submitting.",
   ],

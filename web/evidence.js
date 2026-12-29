@@ -453,37 +453,38 @@ export function paperEvidence(text, groups, locate = lineLocator(text)) {
       label: match[0].trim().slice(0, 100),
     });
   }
-  for (const { labels, required } of groups) {
-    const choice = required < labels.length;
-    const present = labels.filter((k) => found.has(k));
-    const clear = present.filter(
-      (k) => !found.get(k).uncertain && !found.get(k).repeated,
+  for (const { labels, required, options = labels.map((key) => [key]) } of groups) {
+    const choice = required < options.length;
+    const attempted = options.filter((keys) => keys.some((key) => found.has(key)));
+    const complete = attempted.filter((keys) => keys.every((key) => found.has(key)));
+    const clear = complete.filter((keys) =>
+      keys.every((key) => !found.get(key).uncertain && !found.get(key).repeated),
     );
     if (choice) {
       const status =
-        present.length < required
+        complete.length < required
           ? "issue"
-          : clear.length === required && present.length === required
+          : clear.length === required && attempted.length === required
             ? "pass"
             : "manual";
       checks.push(
         note(
-          "Question choice · any " + required + " of " + labels.length,
+          "Question choice · any " + required + " of " + options.length,
           clear.length +
-            " labels with inline text from " +
-            labels.join(", ") +
+            " complete choices with inline text from " +
+            options.map((keys) => keys.join(" + ")).join(", ") +
             ". " +
-            (present.length < required
-              ? "Check for missing answer labels."
-              : present.length > required
-                ? "More labels than requested. Check which answers will be marked."
+            (complete.length < required
+              ? "Check for missing answer labels or incomplete parts."
+              : attempted.length > required
+                ? "More choices than requested. Check which answers will be marked."
                 : "Check the selected answers against the paper."),
           undefined,
           status,
         ),
       );
     }
-    for (const key of choice ? present : labels) {
+    for (const key of choice ? attempted.flat() : labels) {
       const name = "Question " + key.slice(1),
         row = found.get(key);
       if (!row) {
@@ -494,7 +495,7 @@ export function paperEvidence(text, groups, locate = lineLocator(text)) {
               key +
               " · Check the answer and numbering.",
             undefined,
-            "issue",
+            choice && complete.length >= required ? "manual" : "issue",
           ),
         );
         continue;

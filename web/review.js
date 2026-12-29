@@ -1,10 +1,12 @@
+import { accessChecks } from "./document-access.js";
 import { questionGroups } from "./question-paper.js";
 import { fileChecks, pageBounds } from "./file-review.js";
 import { revisionStep } from "./review-actions.js";
 import { objectEvidence } from "./object-review.js";
 import { canonicalDoi, duplicateHints } from "./reference-identity.js";
 import { writingChecks } from "./writing.js";
-import { calendarText } from "./agenda.js";
+import { noteBody } from "./fields.js";
+import { calendarText, instant, localTime } from "./agenda.js";
 import { deadlineCheck } from "./deadline.js";
 import {
   questionEvidence,
@@ -124,7 +126,7 @@ const rules = (r = {}) =>
   "</div>" +
   '<small>Set both limits to the same number for an exact length. Page checks count every page of an imported PDF, including the cover and references.</small>' +
   '<details id="paperRules"' + (r.questionPlan ? " open" : "") + '><summary>Question choices and subparts</summary>' +
-  '<p class="hint">Set Questions to 0 to use a plan. List required answers and choices on separate lines. Label each response in your work, for example A1(a). Only labels and text are checked.</p>' +
+  '<p class="hint">Set Questions to 0 to use a plan. List required answers and choices on separate lines. Label each response in your work, for example A1(a). Use + to group parts into one choice. For example, Any 1: Q2(a)+Q2(b), Q3 means both parts of Q2 or all of Q3. Only labels and text are checked.</p>' +
   field("questionPlan", "Question plan", r.questionPlan || "", "area",
     'maxlength="2500" placeholder="All: Q1(a), Q1(b)&#10;Any 2: Q2, Q3, Q4"') +
   "</details>" +
@@ -356,6 +358,7 @@ function assess(body, r, explicit, rubric = [], original) {
   // A header cell indicates markup, not that its text or relationships are meaningful.
   // A data-only table may be for layout; request review rather than declare failure.
   if (body.html && !["pdf", "txt", "md"].includes(body.ext)) {
+    accessChecks(doc, add);
     const tables = [...doc.querySelectorAll("table")];
     for (const [index, table] of tables.entries()) {
       const owned = [...table.querySelectorAll("th,td")].filter(cell => cell.closest("table") === table);
@@ -1232,7 +1235,7 @@ function taskMarkup(c, t) {
       : "") +
     (teacher
       ? t.published
-        ? '<button data-link="' + e(t.id) + '">Assignment link</button>'
+        ? '<button data-link="' + e(t.id) + '">Assignment link</button><button data-extend="' + e(t.id) + '">Extend deadline</button>'
         : '<button data-publish="' + t.id + '">Publish</button><button data-edit-task="' + t.id + '">Edit draft</button>'
       : '<button data-submit="' + t.id + '">Check or submit work</button>' +
         (submissions.length ? "" : '<button data-write="' + t.id + '">Start report</button>')) +
@@ -1292,6 +1295,19 @@ function taskMarkup(c, t) {
 }
 async function renderMaterial(article, data) {
   article.innerHTML = clean(data.html);
+  for (const kind of ["footnote", "endnote"]) {
+    const notes = article.querySelectorAll('[data-academic="' + kind + '"][data-note]');
+    if (!notes.length) continue;
+    const heading = document.createElement("h4");
+    heading.textContent = kind === "footnote" ? "Footnotes" : "Endnotes";
+    const list = document.createElement("ol");
+    for (const marker of notes) {
+      const item = document.createElement("li");
+      item.innerHTML = noteBody(marker.dataset.note);
+      list.append(item);
+    }
+    article.append(heading, list);
+  }
   const equations = article.querySelectorAll("[data-latex]");
   if (!equations.length) return;
   const { default: katex } = await import("katex");
@@ -1438,10 +1454,6 @@ async function classroom() {
     });
     const assignmentForm = (original = null, duplicate = false) => {
       const edit = original && !duplicate;
-      const localTime = date => {
-        const dt = new Date(date);
-        return new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-      };
       const list = (kind) =>
         docs.filter((f) => f.kind === kind).map((f) => [f.id, f.title]);
       modal(
@@ -1588,7 +1600,7 @@ async function classroom() {
               levels,
               bands,
             })),
-            due: edit && due === localTime(original.due) ? original.due : new Date(due).toISOString(),
+            due: edit && due === localTime(original.due) ? original.due : instant(due),
             published: !!published,
             rules,
           });
@@ -1606,6 +1618,22 @@ async function classroom() {
       });
       bind("write", t.id, () => {
         location.assign("/tools/academic-report-maker/?assignment=" + t.id);
+      });
+      bind("extend", t.id, () => {
+        modal("Extend deadline", form("extendDeadline",
+          "<strong>" + e(t.title) + "</strong><p>Currently due " + date(t.due) +
+          ". The new deadline applies to the whole class. Late status will be recalculated. Existing attempts, marks and feedback stay in place.</p>" +
+          field("due", "New deadline in your local time", localTime(t.due), "datetime-local", "required") +
+          "<small>Students who downloaded a calendar should download it again.</small>",
+          "Save extension"));
+        submit("#extendDeadline", async ({due}) => {
+          const deadline = instant(due);
+          if (!deadline || Date.parse(deadline) <= Math.max(Date.now(), Date.parse(t.due)))
+            throw Error("Choose a later, future deadline.");
+          await refresh("extend", {task:t.id, version:t.version, due:deadline});
+          document.getElementById("assignment-" + t.id)?.focus();
+          toast("Deadline extended to " + date(deadline));
+        });
       });
       bind("link", t.id, () => {
         const path = location.origin + "/classes/#assignment-" + t.id;
@@ -1846,6 +1874,7 @@ async function classroom() {
           form("submitForm",
             select("file", "Submit a snapshot of", list.map(f => [f.id, f.title]), preferred.id) +
             '<small id="fileState" role="status"></small><a id="openAssignmentFile">Edit this file</a>' +
+            '<small>Your teacher receives the document title, text, images, notes, changes, links, cited source details and basic formatting. Check for personal details before submitting.</small>' +
             (!canSubmit ? "<p>Your latest work is already with your teacher. You can still check a file or ask for a revision.</p>" : "") +
             '<button type="button" id="preflight">Check requirements</button><div id="findings"></div>',
             latest ? "Submit revision" : "Submit to teacher")

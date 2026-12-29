@@ -995,3 +995,25 @@ import { paperEvidence } from "../web/evidence.js";
     "PASS required subparts, elective questions, copied prompts, ambiguity and exact answer jumps",
   );
 }
+
+import { folioNumber, folioLabel } from "../web/folios.js";
+{
+  assert.equal(folioNumber(8, true, { pageStart: 0 }), 0);
+  assert.equal(folioNumber(8, false, { pageStart: 1 }), 9);
+  assert.equal(folioNumber(8, true, { pageStart: -5 }), 9);
+  assert.equal(folioLabel(1994, "upperRoman"), "MCMXCIV");
+  assert.equal(folioLabel(49, "lowerRoman"), "xlix");
+  assert.equal(folioLabel(4000, "lowerRoman"), "4000");
+  const plan = "Any 1: Q1(a)+Q1(b), Q2(a)+Q2(b)";
+  const input = "Answer any one question, including all parts.\nQ1(a) Speed.\nQ1(b) Time.\nQ2(a) Mass.\nQ2(b) Length.";
+  assert.equal(proposals(input)[0].value, plan);
+  const review = (text) => paperEvidence(text, questionGroups(plan, 0));
+  assert.deepEqual(review("A1(a) 3\nA2(b) 5").map((r) => r.status), ["issue", "pass","issue","issue","pass"]);
+  const answer = "A2(a) 3\nA2(b) 5";
+  assert.deepEqual(review(answer).map((r) => r.status), ["pass","pass","pass"]);
+  assert.equal(review(answer + "\nA2(a) 5")[0].status, "manual");
+  assert.equal(review(answer + "\nA1(a) 5").at(2).status, "manual");
+  for (const invalid of ["Any 2: Q1(a)+Q1(b)", "All: Q1(a)+Q2(b)", "Any 1: Q1(a)+, Q2"])
+    assert.throws(() => questionGroups(invalid, 0));
+  console.log("PASS section counters and grouped multipart choices");
+}

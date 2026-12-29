@@ -1,3 +1,4 @@
+import { forget, readJSON, write } from "./storage.js";
 import { identifySlides } from "./deck.js";
 import { EditorState } from "@tiptap/pm/state";
 import { suggestions } from "./suggestions.js";
@@ -232,6 +233,16 @@ function format() {
               )
               .join("") +
             "</div>" +
+            field(
+              prefix + "pageStart", "Start numbering at", v.pageStart ?? "", "number",
+              'min="0" max="32767" step="1" placeholder="Continue from previous section"',
+            ) +
+            select(
+              prefix + "pageFormat", "Page numbers",
+              [["decimal", "1, 2, 3"], ["lowerRoman", "i, ii, iii"], ["upperRoman", "I, II, III"]],
+              v.pageFormat || "decimal",
+            ) +
+            "<small>Leave the start blank for continuous numbering. Use Roman numerals for pages 1–3999. Total pages always counts physical sheets.</small>" +
             ["header", "footer"]
               .map(
                 (k) =>
@@ -300,7 +311,10 @@ function format() {
     ],
   ]);
   const pref = "profiles:" + (user?.id || "guest");
-  const saved = JSON.parse(localStorage.getItem(pref) || "[]");
+  const stored = readJSON(pref, []);
+  const saved = Array.isArray(stored)
+    ? stored.filter(row => Array.isArray(row) && typeof row[0] === "string" && row[1] && typeof row[1] === "object")
+    : [];
   for (const [k, v] of saved) profiles.set(k, v);
   for (const [k, v] of Object.entries(user?.formatting || {}))
     profiles.set("Account · " + k, v);
@@ -495,6 +509,12 @@ function format() {
             delete d[fieldName];
             delete d[prefix + "omit_" + key];
           }
+          const start = d[prefix + "pageStart"];
+          if (start !== "" && start != null) result.pageStart = Number(start);
+          const format = d[prefix + "pageFormat"];
+          if (format && format !== "decimal") result.pageFormat = format;
+          delete d[prefix + "pageStart"];
+          delete d[prefix + "pageFormat"];
           if (d[prefix + "firstPage"]) result.firstPage = true;
           delete d[prefix + "firstPage"];
           return result;
@@ -534,7 +554,8 @@ function format() {
           margin,
           spacing,
         });
-        localStorage.setItem(pref, JSON.stringify([...custom].slice(-40)));
+        if (!write(pref, JSON.stringify([...custom].slice(-40))))
+          throw Error("Device profile unavailable. Clear the profile name to apply without saving locally.");
       }
       if (slides) {
         if (d.header.length > 160 || d.footer.length > 160)
@@ -546,10 +567,11 @@ function format() {
       }
       layout = { ...layout, ...d, sections };
       if (updateLabels) refreshFields(editor, updateLabels);
-      if (remember) localStorage.layout = JSON.stringify(d);
+      const storedDefaults = !remember || write("layout", JSON.stringify(d));
       apply();
       changed();
       dialog.close();
+      if (!storedDefaults) toast("Layout applied. Device defaults could not be saved.");
     },
   );
 }
@@ -847,21 +869,19 @@ async function save(force = false) {
   if (!dirty && !force) return;
   let body = snapshot(),
     name = title();
-  if (!file && !force) {
-    try {
-      localStorage[cacheKey] = JSON.stringify({ body, title: name });
-      $("#saved").textContent = "Saved on device";
-      dirty = false;
-    } catch {
-      toast("Local storage is full. Download a copy now.");
+  if (!file && (!force || !user)) {
+    if (!write(cacheKey, JSON.stringify({ body, title: name }))) {
+      dirty = true;
+      $("#saved").textContent = "Unsaved · device storage unavailable";
+      toast("Cannot save on this device. Download a copy before closing.");
+      return;
     }
+    $("#saved").textContent = "Saved on device";
+    dirty = false;
+    if (force) toast("Saved on this device. Sign in for version history.");
     return;
   }
-  if (!user) {
-    await save(false);
-    toast("Saved on this device. Sign in for version history.");
-    return;
-  }
+  if (!user) return;
   // Protect an in-flight save until the server acknowledges this version.
   if (file && dirty) saveRescue();
   busy = true;
@@ -888,7 +908,7 @@ async function save(force = false) {
       history.replaceState(null, "", location.pathname + "?file=" + id +
         (assignment ? "&assignment=" + encodeURIComponent(assignment.id) : ""));
       offerRescue();
-      localStorage.removeItem(cacheKey);
+      forget(cacheKey);
     }
     if (!dirty && rescueKey) {
       try { sessionStorage.removeItem(rescueKey); } catch {}
@@ -1172,6 +1192,7 @@ function insertMenu() {
     "Toggle first-row headers",
     "Insert or edit graph",
     "List numbering",
+    "Image descriptions",
   ];
   modal(
     "Insert and edit",
@@ -1187,6 +1208,9 @@ function insertMenu() {
     on(b, () => {
       dialog.close();
       const cmd = () => editor.chain().focus();
+      if (i === 28)
+        return import("./image-descriptions.js").then(({descriptions}) =>
+          descriptions(editor, () => editor.isEditable && !lostAccess));
       if (i === 27) {
         const { $from } = editor.state.selection;
         let depth = $from.depth;
@@ -2027,7 +2051,7 @@ async function comments() {
 function load(body) {
   layout = {
     ...defaults,
-    ...(body.layout || JSON.parse(localStorage.layout || "{}")),
+    ...(body.layout || readJSON("layout", {})),
   };
   refs = body.refs || [];
   reviewRules = body.rules || { headings: page.sections?.join("\n") || "" };
@@ -2092,7 +2116,7 @@ export async function start() {
   let incoming = assignment && !query.has("fromLab") ? null : take(),
     cached =
       !file && !query.has("new")
-        ? JSON.parse(localStorage[cacheKey] || "null")
+        ? readJSON(cacheKey, null)
         : null;
   if (assignment && incoming) {
     if (incoming.assignment !== assignment.id) incoming = null;

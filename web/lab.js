@@ -1,3 +1,5 @@
+import { read, write } from "./storage.js";
+import { updateComparison } from "./algorithm-view.js";
 import { graphFields, graphControls, png } from "./graph-controls.js";
 import { renderChart } from "./chart.js";
 import { illustration } from "./diagrams.js";
@@ -94,9 +96,10 @@ function exportsUI() {
       ...(data.method ? [["Input", data.input], ["Result", data.stats.Result], ["Method", data.method]] : []),
       ...(data.frames
         ? [
-            ["Step", "Operation", ...data.labels],
+            ...(data.complexity ? [["Algorithm", data.complexity.summary], ["Inputs", ...params]] : []),
+            ["Step", "Operation", ...data.labels, ...Object.keys(data.frames[0].metrics || {})],
             ...data.frames.flatMap((f, i) =>
-              f.rows.map((r) => [i + 1, f.label, ...r]),
+              f.rows.map((r) => [i + 1, f.label, ...r, ...Object.values(f.metrics || {})]),
             ),
           ]
         : [data.labels, ...current().rows]),
@@ -132,7 +135,7 @@ function exportsUI() {
       "</p>" +
       (labEquation.has(slug) ? '<div data-type="block-math" data-latex="' + e(labEquation.get(slug)) + '"></div>' : "") +
       "<p>" +
-      e(model?.note || "") +
+      e([model?.note, data.complexity?.summary].filter(Boolean).join(" ")) +
       "</p><p>" +
       e(
         model
@@ -185,7 +188,7 @@ function draw() {
     plot.innerHTML = data.visual
       ? illustration(data, index, false)
       : chart(f.rows, data.labels, data.frames ? 0 : index, data.bars);
-    $("#stats").innerHTML = stats(data.stats) + (data.guidance
+    $("#stats").innerHTML = (data.complexity ? "<small>Full run</small>" : "") + stats(data.stats) + (data.guidance
       ? '<p>' + e(data.guidance) + '</p>' + (data.equation ? '<small>' + e(data.equation) + '</small>' : "")
       : "");
     drawn = data;
@@ -205,6 +208,9 @@ function draw() {
     : data.labels
         .map((l, i) => l + " " + fmt(f.rows[index][i]))
         .join("   ·   ");
+  const counts = Object.entries(f.metrics || {});
+  if (counts.length)
+    $("#frame").textContent += " · So far " + counts.map(([k,v]) => k + " " + v).join(" · ");
   if (data.frames || index === 0 || !$("#series table"))
     $("#series").innerHTML = table(data.labels, round(f.rows));
 }
@@ -243,6 +249,7 @@ function calculate() {
       for (let id of ["frame", "series"])
         $("#" + id).textContent = "";
   }
+  updateComparison(data, params?.[0]);
 }
 async function lab() {
   model = models[slug];
@@ -319,6 +326,11 @@ async function lab() {
         calculate();
       };
   });
+  if (!home && model.category === "Computer science") {
+    const cost = document.createElement("div");
+    cost.id = "algorithmCost";
+    $("#stage").append(cost);
+  }
   calculate();
   function advance() {
     let max = (data.frames || data.rows).length - 1;
@@ -446,13 +458,15 @@ async function lab() {
         kind: "simulation",
         body: { path },
       });
-    else localStorage[slug] = path;
+    else if (!write(slug, path))
+      throw Error("Device storage unavailable. Copy the link to keep these settings.");
     $("#saved").innerHTML = '<a href="' + e(path) + '">Reopen saved setup</a>';
     toast(user ? "Saved to workspace" : "Saved on this device");
   });
-  if (!user && localStorage[slug]?.startsWith(location.pathname + "?"))
+  const savedPath = !user ? read(slug) : null;
+  if (savedPath?.startsWith(location.pathname + "?"))
     $("#saved").innerHTML =
-      '<a href="' + e(localStorage[slug]) + '">Reopen saved setup</a>';
+      '<a href="' + e(savedPath) + '">Reopen saved setup</a>';
   on("#link", async () => {
     const full = location.origin + url();
     try {

@@ -1,12 +1,13 @@
 from .accounts import require, field
-from .materials import assignment_copy, published_copy
+from .requirements import validate_limits
+from .materials import assignment_copy, published_copy, review_copy
 from .models import *
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models.functions import Length, Cast
 from django.db.models import TextField, Sum, Q
 from django.utils.dateparse import parse_datetime
-from django.utils.timezone import is_aware
+from django.utils.timezone import is_aware, now
 import json, math, re
 from .billing import catalog_plans, storage
 
@@ -368,6 +369,13 @@ def files(u, d):
     return dict(link=f.link, folder=f.folder) if op == "organize" else dict(link=f.link)
 
 
+def assignment_deadline(data):
+    due = parse_datetime(field(data, "due", 50))
+    require(due and is_aware(due) and 1900 <= due.year <= 9998,
+            "Enter a valid deadline with timezone.")
+    return due
+
+
 def validate_question_plan(rules):
     """Reject overlapping or impossible question sets before publishing a task."""
     plan = rules.get("questionPlan", "")
@@ -386,23 +394,27 @@ def validate_question_plan(rules):
             r"(?:all|any\s+([1-9]\d?|100))\s*:\s*(.+)", line.strip(), re.I | re.ASCII
         )
         require(group, "Use All or Any with a question list.")
-        labels = group[2].split(",")
-        total += len(labels)
-        require(
-            total <= 100 and int(group[1] or 1) <= len(labels), "Check question counts."
-        )
-        for label in labels:
-            match = re.fullmatch(
-                r"Q([1-9]\d?|100)(?:\(([a-z])\))?", label.strip(), re.I | re.ASCII
-            )
-            require(match, "Use labels such as Q1 or Q2(a).")
-            previous = seen.setdefault(match[1], set())
-            part = (match[2] or "").lower()
-            require(
-                part not in previous and "" not in previous and (part or not previous),
-                "Question labels must be distinct and cannot overlap.",
-            )
-            previous.add(part)
+        options = group[2].split(",")
+        require(int(group[1] or 1) <= len(options), "Check question counts.")
+        for option in options:
+            labels = option.split("+")
+            total += len(labels)
+            require(total <= 100, "Check question counts.")
+            parent = None
+            for label in labels:
+                match = re.fullmatch(
+                    r"Q([1-9]\d?|100)(?:\(([a-z])\))?", label.strip(), re.I | re.ASCII
+                )
+                require(match, "Use labels such as Q1 or Q2(a).")
+                require(parent in (None, match[1]), "Group only parts of one question.")
+                parent = match[1]
+                previous = seen.setdefault(match[1], set())
+                part = (match[2] or "").lower()
+                require(
+                    part not in previous and "" not in previous and (part or not previous),
+                    "Question labels must be distinct and cannot overlap.",
+                )
+                previous.add(part)
 
 
 def rubric(items):
@@ -588,14 +600,14 @@ def review_submission(user, d):
     if not owner and s.user_id != user.pk:
         raise PermissionDenied
     if op == "read":
-        return s.body
+        return review_copy(s.body) if owner else s.body
     latest = not task.submission_set.filter(
         user_id=s.user_id, attempt__gt=s.attempt
     ).exists()
     enrolled = task.published and task.course.students.filter(pk=s.user_id).exists()
     if op == "review":
         result = dict(
-            body=s.body,
+            body=review_copy(s.body) if owner else s.body,
             notes=s.notes,
             latest=latest,
             enrolled=enrolled,
@@ -694,6 +706,20 @@ def courses(u, d):
     if op == "preview_material":
         u.course_set.get(pk=d["course"])
         return assignment_copy(u, d["resource"], d["revision"])
+    if op == "extend":
+        task = Task.objects.select_for_update().get(
+            pk=d["task"], course__user=u, published=True
+        )
+        require(
+            type(d.get("version")) is int and d["version"] == task.version,
+            "The deadline changed. Refresh the class before extending it.",
+        )
+        due = assignment_deadline(d)
+        require(due > task.due and due > now(), "Choose a later, future deadline.")
+        task.due = due
+        task.version += 1
+        task.save(update_fields=["due", "version"])
+        return dict(due=task.due, version=task.version)
     if op in ("task", "edit_task", "rotate", "remove"):
         c = u.course_set.select_for_update().get(pk=d["course"])
         if op == "rotate":
@@ -709,8 +735,7 @@ def courses(u, d):
             c.invite = token()
             c.save(update_fields=["invite"])
             return {}
-        due = parse_datetime(d["due"])
-        require(due and is_aware(due), "Enter the deadline with timezone.")
+        due = assignment_deadline(d)
         current = None
         if op == "edit_task":
             current = c.task_set.select_for_update().get(pk=d["task"])
@@ -736,6 +761,7 @@ def courses(u, d):
 
         require(not sim or sim in pages and pages[sim]["type"] == "lab")
         require(isinstance(d["rules"], dict) and len(json.dumps(d["rules"])) < 20000)
+        validate_limits(d["rules"])
         validate_question_plan(d["rules"])
         limits = []
         for key in ("minPages", "pages"):
@@ -804,7 +830,7 @@ def courses(u, d):
             size_bytes = 0
             by_id = {str(x.pk): x for x in rows}
             for key in selected:
-                body = by_id[key].body
+                body = review_copy(by_id[key].body)
                 size_bytes += len(json.dumps(body))
                 if payload and size_bytes > 5000000:
                     break

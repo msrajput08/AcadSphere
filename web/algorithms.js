@@ -1,3 +1,5 @@
+import { complexity } from "./complexity.js";
+import { frontier } from "./frontier.js";
 const titles = {
   "array-insertion": "Array Insertion",
   "binary-tree": "Binary Tree Traversal",
@@ -102,9 +104,24 @@ for (const [kind, title] of Object.entries(titles)) {
         ? "F(n) = F(n − 1) + F(n − 2)"
         : "The observation table follows each step. Steps are snapshots of state. They do not measure runtime.",
     run: (str, target) => {
-      let frames = [];
+      const frames = [];
+      const metrics = kind.endsWith("sort")
+        ? { Comparisons: 0, Writes: 0 }
+        : graph
+          ? { Visits: 0, "Edges checked": 0 }
+          : search
+            ? { Probes: 0 }
+            : {};
+      const compare = (x, y) => {
+        metrics.Comparisons++;
+        return x - y;
+      };
       function emit(label, arr, keys = []) {
-        frames.push({ label, rows: arr.map((x, i) => [keys[i] ?? i, x]) });
+        frames.push({
+          label,
+          metrics: { ...metrics },
+          rows: arr.map((x, i) => [keys[i] ?? i, x]),
+        });
       }
       if (graph) {
         let edges = str
@@ -126,29 +143,40 @@ for (const [kind, title] of Object.entries(titles)) {
         let dist = Array(
             1 + Math.max(...edges.flatMap((x) => x.slice(0, 2))),
           ).fill(-1),
-          q = [0],
-          seen = new Set();
+          q = kind === "dijkstra" ? frontier() : [],
+          seen = new Set(),
+          head = 0;
+        const outgoing = dist.map(() => []);
+        for (const [from, to, cost] of edges) outgoing[from].push([to, cost]);
         dist[0] = 0;
-        while (q.length) {
-          if (kind === "dijkstra") q.sort((a, b) => dist[a] - dist[b]);
-          let node = kind === "dfs" ? q.pop() : q.shift();
+        if (kind === "dijkstra") q.push(0, 0);
+        else q.push(0);
+        while (q.length > head) {
+          const node = kind === "bfs" ? q[head++] : q.pop();
           if (seen.has(node)) continue;
           seen.add(node);
+          metrics.Visits++;
           emit("Visit " + node, dist);
-          for (let [from, to, cost] of edges)
-            if (from === node && !seen.has(to)) {
-              let d = dist[from] + (kind === "dijkstra" ? cost : 1);
+          for (const [to, cost] of outgoing[node]) {
+            metrics["Edges checked"]++;
+            if (!seen.has(to)) {
+              let d = dist[node] + (kind === "dijkstra" ? cost : 1);
               if (
                 dist[to] < 0 ||
                 (kind === "dijkstra" && dist[to] > d) ||
                 kind === "dfs"
               ) {
                 dist[to] = d;
-                q.push(to);
+                if (kind === "dijkstra") q.push(to, d);
+                else q.push(to);
                 if (kind !== "dfs")
                   emit("Discover " + to + " from " + node, dist);
               }
             }
+          }
+          // Include the last vertex's outgoing edges even when no new
+          // destination was discovered. Keep saved step numbers stable.
+          frames.at(-1).metrics = { ...metrics };
         }
       } else {
         if (!/^-?\d+(\s*,\s*-?\d+){0,23}$/.test(str.trim()))
@@ -158,6 +186,7 @@ for (const [kind, title] of Object.entries(titles)) {
         if (a.some((x) => Math.abs(x) > 999))
           throw Error("Use numbers between −999 and 999.");
         function swap(i, j) {
+          metrics.Writes += 2;
           [a[i], a[j]] = [a[j], a[i]];
           emit("Swap positions " + i + " and " + j, a);
         }
@@ -206,23 +235,27 @@ for (const [kind, title] of Object.entries(titles)) {
         if (kind === "bubble-sort")
           for (let i = n - 1; i > 0; i--)
             for (let j = 0; j < i; j++) {
+              const order = compare(a[j], a[j + 1]);
               emit("Compare " + a[j] + " and " + a[j + 1], a);
-              if (a[j] > a[j + 1]) swap(j, j + 1);
+              if (order > 0) swap(j, j + 1);
             }
         if (kind === "selection-sort")
           for (let i = 0; i < n; i++) {
-            let j = a.indexOf(Math.min(...a.slice(i)), i);
+            let j = i;
+            for (let k = i + 1; k < n; k++) if (compare(a[k], a[j]) < 0) j = k;
             if (i !== j) swap(i, j);
           }
         if (kind === "insertion-sort")
           for (let i = 1; i < n; i++)
-            for (let j = i; j > 0 && a[j - 1] > a[j]; j--) swap(j - 1, j);
+            for (let j = i; j > 0 && compare(a[j - 1], a[j]) > 0; j--)
+              swap(j - 1, j);
         if (kind === "quick-sort") {
           function quick(l, h) {
             if (l >= h) return;
             let i = l;
             emit("Pivot " + a[h], a);
-            for (let j = l; j < h; j++) if (a[j] < a[h]) swap(i++, j);
+            for (let j = l; j < h; j++)
+              if (compare(a[j], a[h]) < 0) swap(i++, j);
             swap(i, h);
             quick(l, i - 1);
             quick(i + 1, h);
@@ -237,9 +270,16 @@ for (const [kind, title] of Object.entries(titles)) {
             merge(m, h);
             let L = a.slice(l, m),
               R = a.slice(m, h);
-            for (let j = l; j < h; j++)
+            let left = 0,
+              right = 0;
+            for (let j = l; j < h; j++) {
               a[j] =
-                !R.length || (L.length && L[0] <= R[0]) ? L.shift() : R.shift();
+                right === R.length ||
+                (left < L.length && compare(L[left], R[right]) <= 0)
+                  ? L[left++]
+                  : R[right++];
+              metrics.Writes++;
+            }
             emit("Merge positions " + l + " to " + (h - 1), a);
           }
           merge(0, n);
@@ -253,6 +293,7 @@ for (const [kind, title] of Object.entries(titles)) {
             found = -1;
           while (l <= h) {
             let i = binary ? (l + h) >> 1 : l;
+            metrics.Probes++;
             emit("Check index " + i + " → " + a[i], a);
             if (a[i] === target) {
               found = i;
@@ -347,7 +388,8 @@ for (const [kind, title] of Object.entries(titles)) {
         input: kind === "binary-tree" ? str.split(",").map(Number) : null,
         rows: frames[0].rows,
         labels: graph ? ["Node", "Distance"] : ["Position", "Value"],
-        stats: { Snapshots: frames.length },
+        complexity: complexity(kind),
+        stats: { Snapshots: frames.length, ...metrics },
       };
     },
   };

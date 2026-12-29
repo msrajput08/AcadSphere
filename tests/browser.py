@@ -262,7 +262,15 @@ def flows(b):
     teacher.check("[name=published]")
     teacher.click("#assignment button")
     teacher.wait_for_selector("[data-bulk]")
-    print("PASS rubric, roster, assignment publish")
+    teacher.click("[data-extend]")
+    new_due = f"{date.today() + timedelta(days=35)}T12:30"
+    teacher.fill("#extendDeadline [name=due]", new_due)
+    teacher.click("#extendDeadline button.primary")
+    teacher.wait_for_selector("section:focus [data-extend]")
+    teacher.click("[data-extend]")
+    assert teacher.input_value("#extendDeadline [name=due]") == new_due
+    teacher.keyboard.press("Escape")
+    print("PASS rubric, roster, assignment publish and deadline extension")
     teacher.click("[data-link]")
     task_path = teacher.input_value("#taskUrl").removeprefix(base)
     assert task_path.startswith("/classes/#assignment-") and "/join/" not in task_path

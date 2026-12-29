@@ -489,10 +489,18 @@ def unpack(ext, data, language="eng"):
                     evenFooter=running_text(sec.even_page_footer),
                 )
             numbering = sec._sectPr.find(qn("w:pgNumType"))
-            if numbering is not None and numbering.get(qn("w:start")) is not None:
-                warnings.append(
-                    f"Section {i+1} restarts page numbering. Preview uses continuous page numbers."
-                )
+            if numbering is not None:
+                start = numbering.get(qn("w:start"))
+                if start is not None:
+                    if re.fullmatch(r"[0-9]{1,5}", start) and int(start) <= 32767:
+                        section_layout["pageStart"] = int(start)
+                    else:
+                        warnings.append(f"Check the page start in section {i+1}.")
+                fmt = numbering.get(qn("w:fmt"), "decimal")
+                if fmt in ("lowerRoman", "upperRoman"):
+                    section_layout["pageFormat"] = fmt
+                elif fmt != "decimal":
+                    warnings.append(f"Section {i+1} uses an unsupported page format. Showing decimal numbers.")
             for side, v in values.items():
                 if v is None or v < 10 or v > 40:
                     warnings.append(
@@ -899,6 +907,26 @@ def export(d):
             previous = None
             for index, section in enumerate(doc.sections, 1):
                 change = apply_geometry(section, index)
+                # add_section clones the preceding sectPr. Rebuild the page
+                # counter once, after the final break, so restarts never leak.
+                props = section._sectPr
+                for old in props.findall(qn("w:pgNumType")):
+                    props.remove(old)
+                fmt = change.get("pageFormat", "decimal")
+                if fmt not in ("lowerRoman", "upperRoman", "decimal"):
+                    raise ValueError
+                if "pageStart" in change or fmt != "decimal" or index > 1:
+                    numbering = OxmlElement("w:pgNumType")
+                    numbering.set(qn("w:fmt"), fmt)
+                    if "pageStart" in change:
+                        start = change["pageStart"]
+                        if type(start) is not int or not 0 <= start <= 32767:
+                            raise ValueError
+                        numbering.set(qn("w:start"), str(start))
+                    props.insert_element_before(
+                        numbering, "w:cols", "w:formProt", "w:vAlign", "w:titlePg",
+                        "w:textDirection", "w:docGrid", "w:sectPrChange"
+                    )
                 head = change.get("header", header)
                 foot = change.get("footer", footer)
                 if not all(isinstance(x, str) and len(x) <= 500 for x in (head, foot)):

@@ -365,4 +365,7 @@ assert "After" in pages[-1].extract_text()
     from presentation_export import check as check_slides
 
     check_slides(b)
+    from editor_resilience import check as check_editor
+
+    check_editor(b)
     b.close()

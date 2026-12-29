@@ -18,7 +18,7 @@ export function questionGroups(plan, count) {
       throw Error(
         "Start each line with All or Any followed by the number of answers to choose.",
       );
-    const labels = match[3].split(",").map((entry) => {
+    const parse = (entry) => {
       const part = /^Q([1-9]\d?|100)(?:\(([a-z])\))?$/i.exec(entry.trim());
       if (!part)
         throw Error("Use comma-separated labels such as Q1, Q2(a), Q2(b).");
@@ -32,11 +32,18 @@ export function questionGroups(plan, count) {
       parts.add(suffix);
       seen.set(base, parts);
       return suffix ? base + "(" + suffix + ")" : base;
+    };
+    const options = match[3].split(",").map((option) => {
+      const keys = option.split("+").map(parse);
+      if (new Set(keys.map((key) => key.split("(")[0])).size !== 1)
+        throw Error("Use + only for parts of the same question.");
+      return keys;
     });
-    const required = +match[2] || labels.length;
-    if (required > labels.length)
+    const labels = options.flat();
+    const required = +match[2] || options.length;
+    if (required > options.length)
       throw Error("The requested number exceeds the listed choices.");
-    groups.push({ labels, required });
+    groups.push({ labels, required, options });
   }
   if (groups.reduce((n, g) => n + g.labels.length, 0) > 100)
     throw Error("Use at most 100 question labels.");
@@ -44,7 +51,7 @@ export function questionGroups(plan, count) {
 }
 
 const instruction =
-  /^(?:answer|attempt|complete)\s+(all|any\s+([1-9]\d?|100|one|two|three|four|five|six|seven|eight|nine|ten))\s+(?:(?:of\s+)?(?:the\s+)?(?:following\s+)?)questions?(?:\s+in\s+this\s+section)?\s*[:.!]?$/i;
+  /^(?:answer|attempt|complete)\s+(all|any\s+([1-9]\d?|100|one|two|three|four|five|six|seven|eight|nine|ten))\s+(?:(?:of\s+)?(?:the\s+)?(?:following\s+)?)questions?(?:\s+in\s+this\s+section)?(?:,?\s+(including all parts|with all subparts))?\s*[:.!]?$/i;
 const numbers = [
   "",
   "one",
@@ -76,7 +83,11 @@ export function paperProposal(input) {
     const direction = instruction.exec(row);
     if (direction) {
       const n = direction[2]?.toLowerCase();
-      current = { count: n ? +n || numbers.indexOf(n) : 0, labels: [] };
+      current = {
+        count: n ? +n || numbers.indexOf(n) : 0,
+        whole: !!direction[3],
+        labels: [],
+      };
       groups.push(current);
       directions.push(row);
       continue;
@@ -109,8 +120,16 @@ export function paperProposal(input) {
     if (n === last + 1 && letter <= 1) last = n;
     else if (n !== last || !part || letter !== part + 1) return null;
     part = letter;
-    // Choosing whole questions with nested parts needs a human interpretation.
-    if (suffix && current.count) return null;
+    // Require explicit directions before interpreting multiple parts as one choice.
+    if (suffix && current.count) {
+      if (!current.whole) return null;
+      if (letter > 1) {
+        if (!current.labels.at(-1)?.startsWith("Q" + n + "(")) return null;
+        current.labels[current.labels.length - 1] +=
+          "+Q" + n + "(" + suffix + ")";
+        continue;
+      }
+    }
     current.labels.push("Q" + n + (suffix ? "(" + suffix + ")" : ""));
   }
   if (

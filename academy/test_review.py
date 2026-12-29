@@ -174,6 +174,10 @@ class ClassroomReview(TestCase):
             "All: Q1(b), Q1",
             "All: Q101",
             "Optional: Q1",
+            "Any 2: Q1(a)+Q1(b)",
+            "Any 1: Q1(a)+Q2(a), Q3",
+            "Any 1: Q1(a)+Q1(b), Q1(a)",
+            "All: Q1(a)+",
             "All: Q1(a), Q1(a)",
         ):
             with self.assertRaises(ValueError):
@@ -184,6 +188,9 @@ class ClassroomReview(TestCase):
         self.assertFalse(Task.objects.filter(title="Exam").exists())
         key = courses(self.owner, dict(task, rules=rules))["id"]
         self.assertEqual(Task.objects.get(pk=key).rules, rules)
+        grouped = dict(questionPlan="Any 1: Q1(a)+Q1(b), Q2")
+        key = courses(self.owner, dict(task, title="Makeup exam", rules=grouped))["id"]
+        self.assertEqual(Task.objects.get(pk=key).rules, grouped)
 
     def test_page_limits_persist_and_conflicts_never_publish(self):
         task = dict(
@@ -260,6 +267,71 @@ class ClassroomReview(TestCase):
         self.assertEqual(
             courses(student, dict(action="resource", task=self.task.pk)), preview
         )
+
+    def test_review_projection_and_author_original(self):
+        attempt = self.submissions[0]
+        attempt.body = {
+            "title": "Report",
+            "html": (
+                '<p data-source="private">Motion '
+                '<span data-academic="citation" data-target="one">[1]</span>'
+                '<span data-academic="footnote" data-note="The assumption">1</span></p>'
+                '<img alt="Curve" data-plot="private">'
+            ),
+            "layout": {"font": "Arial", "header": "private",
+                       "sections": [{"left": 20, "footer": "private"}]},
+            "rules": {"headings": "private"},
+            "refs": [{"id": "one", "title": "Cited", "notes": "private",
+                      "author": [{"family": "Doe", "email": "private"}]},
+                     {"id": "two", "title": "private"}],
+        }
+        attempt.save()
+        request = dict(action="read", id=attempt.pk)
+        self.assertEqual(courses(attempt.user, request), attempt.body)
+        copy = courses(self.owner, request)
+        self.assertEqual(copy, courses(self.owner, dict(request, action="review"))["body"])
+        batch = courses(self.owner, dict(self.base, action="review_set"))
+        self.assertEqual(copy, batch["work"][str(attempt.pk)])
+        self.assertNotIn("private", str(copy))
+        self.assertIn("The assumption", copy["html"])
+        self.assertEqual(copy["layout"]["sections"], [{"left": 20}])
+        self.assertEqual([r["title"] for r in copy["refs"]], ["Cited"])
+        with self.assertRaises(PermissionDenied):
+            courses(self.users[2], request)
+
+    def test_extend_deadline_propagates_and_preserves_work(self):
+        from datetime import timedelta
+
+        later = now() + timedelta(days=10)
+        data = dict(action="extend", task=self.task.pk, version=1, due=later.isoformat())
+        with self.assertRaises(Task.DoesNotExist):
+            courses(self.users[1], data)
+        with self.assertRaises(Task.DoesNotExist):
+            courses(self.other, data)
+        for due in ("invalid", "2027-02-01T10:00", self.task.due.isoformat()):
+            with self.assertRaises(ValueError):
+                courses(self.owner, dict(data, due=due))
+        self.assertEqual(courses(self.owner, data)["version"], 2)
+        with self.assertRaisesMessage(ValueError, "changed"):
+            courses(self.owner, dict(data, due=(later + timedelta(days=1)).isoformat()))
+        for user in self.users[1:3]:
+            self.assertEqual(courses(user, dict(action="deadlines"))["items"][0]["due"], later)
+            self.assertEqual(courses(user, dict(action="brief", task=self.task.pk))["due"], later)
+        self.assertEqual(self.task.submission_set.count(), 2)
+
+    def test_invalid_requirements_do_not_persist(self):
+        data = dict(action="task", course=self.course.pk, title="Assignment",
+                    due=now().isoformat(), instructions="Answer", published=True,
+                    rubric=[dict(label="Method", max=5, levels="Evidence")])
+        for rules in [
+            {"min": "42", "max": "39"}, {"max": False}, {"questions": 1.5},
+            {"size": "0"}, {"spacing": "1.111"}, {"margin": -4},
+            {"format": "exe"}, {"font": []}, {"sectionLimits": "Full | 10 | 2"},
+            {"sectionLimits": "Text | 1 | 3\\nＴＥＸＴ | 4 | 5"},
+        ]:
+            with self.assertRaises(ValueError):
+                courses(self.owner, dict(data, rules=rules))
+        self.assertFalse(Task.objects.filter(title="Assignment").exists())
 
     def test_atomic_review_and_feedback(self):
         work = courses(self.owner, dict(self.base, action="review_set"))

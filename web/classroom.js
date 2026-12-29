@@ -89,7 +89,7 @@ function calculate() {
     });
     data = model.run(...values);
     $("note").textContent = [model.note, data.guidance].filter(Boolean).join(" ");
-    $("rule").textContent = [model.formula, data.equation].filter(Boolean).join(" ");
+    $("rule").textContent = [model.formula, data.equation, data.complexity?.summary].filter(Boolean).join(" ");
     model.params.forEach(
       (p, i) =>
         ($("p" + i).parentElement.dataset.value =

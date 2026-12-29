@@ -38,6 +38,23 @@ with sync_playwright() as w:
             p.click("#stage summary")
             p.click("#record")
             assert p.locator("#recorded tr").count() > 1, path
+        if path == "/simulations/insertion-sort/":
+            p.fill("#p0", "4,3,2,1")
+            p.click("#step")
+            assert "Comparisons 1" in p.inner_text("#frame")
+            assert "Time O(n²)" in p.inner_text("#algorithmCost")
+            p.click("#algorithmCost summary")
+            p.wait_for_selector("#sortRows tbody tr")
+            assert p.locator("#sortRows tbody tr").count() == 5
+            row = p.locator("#sortRows tbody tr").filter(has_text="Insertion")
+            assert row.locator("td").all_text_contents()[1:3] == ["6", "12"]
+            with p.expect_download() as event:
+                p.click("#algorithmCost button")
+            report = event.value.path().read_text()
+            assert "4,3,2,1" in report and "Merge Sort" in report
+            p.fill("#p0", "invalid")
+            assert not p.inner_text("#algorithmCost")
+            p.click("#reset")
         if path.startswith("/templates/") and path != "/templates/":
             assert p.locator(".tiptap h2").count() >= 4, path
             p.click("#templateGuide")

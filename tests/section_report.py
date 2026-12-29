@@ -138,6 +138,27 @@ with sync_playwright() as w:
     assert "Cover header" in physical[0].extract_text()
     assert "Appendix start 4" in physical[3].extract_text()
     assert "Regular footer 6" in physical[5].extract_text()
+    p.click("#returnToText")
+    p.click("#layoutBtn")
+    p.click("#sectionDetails > summary")
+    p.locator("#sectionDetails details summary").first.click()
+    p.select_option("[name=section0_pageFormat]", "lowerRoman")
+    p.locator("#sectionDetails details summary").nth(1).click()
+    p.fill("[name=section1_pageStart]", "1")
+    p.fill("[name=section1_firstFooter]", "Appendix {page} / {sectionPages} of {pages}")
+    p.click("#layout button")
+    p.click("#previewPages")
+    p.wait_for_selector("#pageTotal:has-text('6 ')")
+    assert p.locator(".printPage .folio").all_text_contents() == [
+        "", "Even footer ii", "Regular footer iii", "Appendix 1 / 3 of 6",
+        "Regular footer 2", "Regular footer 3",
+    ]
+    assert p.locator(".printPage .running").nth(4).inner_text() == "Appendix even"
+    p.pdf(path=out / "numbered.pdf", prefer_css_page_size=True)
+    physical = PdfReader(out / "numbered.pdf").pages
+    assert len(physical) == 6
+    assert "Regular footer iii" in physical[2].extract_text()
+    assert "Appendix 1 / 3 of 6" in physical[3].extract_text()
     assert not errors, errors
     b.close()
     print(

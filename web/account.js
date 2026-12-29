@@ -1,3 +1,4 @@
+import { read, write, forget } from "./storage.js";
 import { includesPath, events } from "./agenda.js";
 import { reminders, insight } from "./progress.js";
 import {
@@ -54,8 +55,8 @@ const basics =
   field("name", "Display name", user?.name || "", "text", 'required maxlength="90" autocomplete="nickname"') +
   select("role", "Workspace role", roles, user?.role);
 function afterLogin() {
-  const path = sessionStorage.next;
-  delete sessionStorage.next;
+  const path = read("next", true);
+  forget("next", true);
   location.assign(
     /^\/(join|classes|shared|billing|workspace)\//.test(path)
       ? path
@@ -74,7 +75,7 @@ function inbox(mode, address) {
     '<div class="actions"><button id="resend">Send again</button><button id="correct">Change email</button></div>' +
     '<div role="status" id="delivery"></div><a href="/account/">Back to sign in</a></section>';
   $(".authCard h2").focus();
-  if (freeRelease && !reset && sessionStorage.next) {
+  if (freeRelease && !reset && read("next", true)) {
     const back = document.createElement("button");
     back.className = "primary";
     back.textContent = "Already verified? Continue where you left off";
@@ -168,7 +169,7 @@ async function profile() {
     "</p>" +
     form("profile", basics, "Save profile") +
     '<label><input id="analytics" type="checkbox" ' +
-    (localStorage.analytics === "yes" ? "checked" : "") +
+    (read("analytics") === "yes" ? "checked" : "") +
     '> Allow anonymous page counters on this device</label><a href="/billing/">' +
     (freeRelease ? "View workspace usage" : "Manage subscription") + "</a>" +
     (user.staff ? '<a href="/admin/">Administration</a>' : "") +
@@ -203,7 +204,12 @@ async function profile() {
     '<button id="delete" class="warn">Delete account</button></div></div>';
   on(
     "#analytics",
-    (ev) => (localStorage.analytics = ev.target.checked ? "yes" : "no"),
+    (ev) => {
+      if (!write("analytics", ev.target.checked ? "yes" : "no")) {
+        ev.target.checked = read("analytics") === "yes";
+        toast("This browser could not save the preference.");
+      }
+    },
     "change",
   );
   on("#githubLink", () => {
@@ -246,7 +252,7 @@ async function profile() {
   });
   on("#logout", async () => {
     await auth("logout");
-    sessionStorage.clear();
+    try { sessionStorage.clear(); } catch { /* Storage disabled. */ }
     location.assign("/");
   });
   on("#export", async () =>
@@ -293,7 +299,7 @@ async function profile() {
     );
     submit("#remove", async (d) => {
       await auth("delete", d);
-      sessionStorage.clear();
+      try { sessionStorage.clear(); } catch { /* Storage disabled. */ }
       location.assign("/");
     });
   });

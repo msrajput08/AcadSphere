@@ -1,3 +1,4 @@
+import { folioNumber, folioLabel } from "./folios.js";
 import { noteBody } from "./fields.js";
 import { $, toast } from "./ui.js";
 // Preview the same portrait or landscape sheets sent to the print engine.
@@ -49,10 +50,10 @@ export async function paginate(layout) {
     return { size, padding, header, footer };
   };
   const pageCounts = new Map();
-  let section = 1;
+  let section = 1, folio = 0;
   const fields = (str, num, total, part) =>
     str
-      .replaceAll("{page}", num)
+      .replaceAll("{page}", folioLabel(num, layout.sections?.[Number(part) - 1]?.pageFormat))
       .replaceAll("{pages}", total)
       .replaceAll("{section}", part)
       .replaceAll("{sectionPages}", pageCounts.get(String(part)) ?? "888")
@@ -89,7 +90,9 @@ export async function paginate(layout) {
     sheet.className = "printPage";
     sheet.dataset.section = section;
     sheet.dataset.firstPage = first ? "true" : "false";
-    const { size, padding, header, footer } = region(section, pages + 1, first);
+    folio = folioNumber(folio, first, layout.sections?.[section - 1]);
+    sheet.dataset.folio = folio;
+    const { size, padding, header, footer } = region(section, folio, first);
     sizes.add(size);
     const [name, , letter, landscape] = paperSizes[size];
     if (letter) sheet.classList.add("usLetter");
@@ -106,8 +109,8 @@ export async function paginate(layout) {
       lineHeight: Number(layout.spacing),
     });
     pages++;
-    sheet.firstChild.textContent = fields(header, pages, "888", section);
-    sheet.lastChild.textContent = fields(footer, pages, "888", section);
+    sheet.firstChild.textContent = fields(header, folio, "888", section);
+    sheet.lastChild.textContent = fields(footer, folio, "888", section);
     host.append(sheet);
   };
   const overflow = () => sheet.scrollHeight > sheet.clientHeight + 1;
@@ -288,10 +291,11 @@ export async function paginate(layout) {
     const key = p.dataset.section;
     pageCounts.set(key, 1 + (pageCounts.get(key) || 0));
   }
-  host.querySelectorAll(".printPage").forEach((p, i) => {
-    const { header, footer } = region(p.dataset.section, i + 1, p.dataset.firstPage === "true");
-    p.firstChild.textContent = fields(header, i + 1, pages, p.dataset.section);
-    p.lastChild.textContent = fields(footer, i + 1, pages, p.dataset.section);
+  host.querySelectorAll(".printPage").forEach((p) => {
+    const number = Number(p.dataset.folio);
+    const { header, footer } = region(p.dataset.section, number, p.dataset.firstPage === "true");
+    p.firstChild.textContent = fields(header, number, pages, p.dataset.section);
+    p.lastChild.textContent = fields(footer, number, pages, p.dataset.section);
   });
   $("#pageTotal").textContent =
     pages +

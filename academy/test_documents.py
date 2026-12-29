@@ -253,6 +253,34 @@ class DocumentTests(SimpleTestCase):
         for name, value in layout.items():
             self.assertEqual(copy[name], value)
 
+    def test_section_numbering_and_continuation(self):
+        from docx import Document
+        from docx.oxml.ns import qn
+
+        html = '<p><span data-academic="section">Section break</span></p>'.join(
+            f"<p>Part {i}</p>" for i in range(4)
+        )
+        sections = [
+            {"pageStart": 0, "pageFormat": "lowerRoman"},
+            {"pageStart": 1},
+            {},
+            {"pageStart": 17, "pageFormat": "upperRoman"},
+        ]
+        body = {"layout": {"sections": sections}, "html": html}
+        for _ in range(2):
+            data = write("docx", body["html"], layout=body["layout"])
+            parts = Document(io.BytesIO(data)).sections
+            self.assertEqual(len(parts), 4)
+            counters = [s._sectPr.find(qn("w:pgNumType")) for s in parts]
+            self.assertEqual([n.get(qn("w:start")) for n in counters], ["0", "1", None, "17"])
+            body = load("docx", data)
+            for i, section in enumerate(body["layout"]["sections"]):
+                for key in ("pageStart", "pageFormat"):
+                    self.assertEqual(section.get(key), sections[i].get(key))
+        for invalid in [{"pageStart": v} for v in (-1, True, 1.5, 32768, "1")] + [{"pageFormat": "unknown"}]:
+            with self.assertRaises(ValueError):
+                write("docx", "<p>Draft</p>", layout={"sections": [invalid]})
+
     def test_first_and_even_running_parts_round_trip(self):
         from docx import Document
         from docx.oxml.ns import qn
